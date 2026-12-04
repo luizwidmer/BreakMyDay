@@ -1,5 +1,7 @@
 # BreakMyDay
 
+<img src="plugin/assets/brand/breakmyday-icon.png" alt="BreakMyDay icon: a broken sun over a research graph" width="96">
+
 BreakMyDay is a local Codex plugin for planning and visualizing bounded security
 research. It is **inspired by [ARTEX](https://github.com/BaaRai/ARTEX)** and
 adapts parts of ARTEX v0.7.1's graph UI under its separate MIT frontend license.

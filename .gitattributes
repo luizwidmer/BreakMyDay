@@ -2,3 +2,4 @@
 # These package files have byte-for-byte SHA-256 manifests.
 plugin/skills/** -text -eol whitespace=cr-at-eol
 plugin/tools/** -text -eol whitespace=cr-at-eol
+*.png binary

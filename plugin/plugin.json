@@ -14,6 +14,8 @@
       "interface": {
         "displayName": "BreakMyDay",
         "developerName": "Luiz Widmer",
+        "logo": "./assets/brand/breakmyday-icon.png",
+        "composerIcon": "./assets/brand/breakmyday-icon.png",
         "shortDescription": "Research graph for Codex",
         "longDescription": "Coordinate research with independent planner and worker Daybreak settings, external provider profiles, bundled research skills, and an interactive graph view. Inspired by ARTEX.",
         "category": "Security",

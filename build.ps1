@@ -159,6 +159,14 @@ if ((Get-Content -LiteralPath (Join-Path $pluginRoot 'tools/external-api-tools/U
 if ((Get-Content -LiteralPath (Join-Path $pluginRoot 'view/THIRD_PARTY_NOTICES.md') -Raw) -notmatch 'ARTEX v0\.7\.1') {
     throw 'ARTEX graph attribution is missing'
 }
+$iconRelative = 'assets/brand/breakmyday-icon.png'
+$iconPath = Resolve-ContainedPath $pluginRoot $iconRelative
+if (-not (Test-Path -LiteralPath $iconPath -PathType Leaf)) { throw 'BreakMyDay icon is missing' }
+if ((Get-Item -LiteralPath $iconPath).Length -gt 5MB) { throw 'BreakMyDay icon exceeds the package size limit' }
+if ($pluginMeta.extensions.'com.openai'.interface.logo -ne "./$iconRelative" -or
+    $pluginMeta.extensions.'com.openai'.interface.composerIcon -ne "./$iconRelative") {
+    throw 'BreakMyDay icon references are missing from the manifest'
+}
 
 New-Item -ItemType Directory -Path $outRoot -Force | Out-Null
 $archive = Join-Path $outRoot 'breakmyday.zip'
@@ -172,8 +180,8 @@ New-Item -ItemType Directory -Path $fullStage -Force | Out-Null
 try {
     foreach ($file in Get-ChildItem -LiteralPath $pluginRoot -Recurse -File) {
         $relative = [IO.Path]::GetRelativePath($pluginRoot, $file.FullName).Replace('\', '/')
-        if ($relative -notmatch '^(LICENSE|plugin\.json|mcp\.json|server/|view/|skills/|tools/)') { continue }
-        if ($relative -match '(^|/)(assets|node_modules|credentials|evidence|__pycache__|\.env)(/|$)|\.pyc$') { continue }
+        if ($relative -notmatch '^(LICENSE|plugin\.json|mcp\.json|server/|view/|skills/|tools/|assets/brand/breakmyday-icon\.png$)') { continue }
+        if ($relative -match '(^|/)(node_modules|credentials|evidence|__pycache__|\.env)(/|$)|\.pyc$|^assets/legacy/') { continue }
         $destination = Resolve-ContainedPath $fullStage $relative
         New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
         Copy-Item -LiteralPath $file.FullName -Destination $destination -Force
@@ -189,7 +197,7 @@ Add-Type -AssemblyName System.IO.Compression
 $zip = [System.IO.Compression.ZipFile]::OpenRead($archive)
 try {
     $entries = @($zip.Entries | ForEach-Object FullName)
-    foreach ($required in @('plugin.json', 'mcp.json', 'server/index.js', 'view/mcp-app.html', 'skills/artex-codex/SKILL.md', 'skills/README.md', 'skills/SOURCE_MANIFEST.json', 'tools/catalog.json', 'tools/SOURCE_MANIFEST.json', 'tools/README.md')) {
+    foreach ($required in @('plugin.json', 'mcp.json', 'assets/brand/breakmyday-icon.png', 'server/index.js', 'view/mcp-app.html', 'skills/artex-codex/SKILL.md', 'skills/README.md', 'skills/SOURCE_MANIFEST.json', 'tools/catalog.json', 'tools/SOURCE_MANIFEST.json', 'tools/README.md')) {
         if ($required -notin $entries) { throw "Archive missing $required" }
     }
     foreach ($licenseFile in $requiredLicenseFiles) {
@@ -201,7 +209,7 @@ try {
     foreach ($tool in $toolCatalog.tools) {
         if ($tool.path -notin $entries) { throw "Archive missing bundled tool: $($tool.path)" }
     }
-    if (@($entries | Where-Object { $_ -match '(^|/)(assets|node_modules|credentials|evidence|__pycache__|\.env)(/|$)|\.pyc$' }).Count -gt 0) {
+    if (@($entries | Where-Object { $_ -match '(^|/)(node_modules|credentials|evidence|__pycache__|\.env)(/|$)|\.pyc$|^assets/(?!brand/breakmyday-icon\.png$)' }).Count -gt 0) {
         throw 'Archive contains a forbidden directory or secret file'
     }
 } finally {
