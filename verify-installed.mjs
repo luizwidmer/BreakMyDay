@@ -50,7 +50,7 @@ async function request(method, params = {}) {
 try {
   await request('initialize', {
     protocolVersion: '2025-11-25', capabilities: {},
-    clientInfo: { name: 'artex-installed-check', version: '0.1.0' },
+    clientInfo: { name: 'breakmyday-installed-check', version: '0.1.0' },
   });
   child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
   const listed = await request('tools/list');
@@ -90,7 +90,7 @@ try {
   const page = await fetch(preview.structuredContent.url);
   assert.equal(page.status, 200);
   assert.match(await page.text(), /artex-snapshot-data/);
-  console.log('Installed ARTEX plugin: bundled skills, model preferences, paused graph, MCP App, and Codex preview passed');
+  console.log('Installed BreakMyDay plugin: bundled skills, model preferences, paused graph, MCP App, and Codex preview passed');
 } finally {
   child.stdin.end();
   const exit = once(child, 'exit');
