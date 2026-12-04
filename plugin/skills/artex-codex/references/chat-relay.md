@@ -1,0 +1,48 @@
+# Main-chat planner and worker relay
+
+The lead Codex chat is the user's control point. BreakMyDay supplies graph state
+and separate planner and worker Codex sessions. Those sessions cannot call the
+plugin's graph tools directly because their connected apps and plugins are
+disabled; the lead chat relays accepted directions and records verified results.
+
+## Planner assignment
+
+Give the planner the current task ID and version, the user's objective, the
+authorized target and method, live brief and exact workspace paths, prior
+attempts, relevant graph facts, chosen budget, and any new user direction. Ask
+for a compact response with:
+
+- The next attacker outcome and weakest plausible authority handoff.
+- Up to three distinct candidate intents, each with its actor, controlled
+  artifact, consumer, expected effect, smallest permitted test, controls,
+  falsifier, dependencies, action cap, stop condition, and relevant prior attempt.
+- The recommended order and why each intent is worth its cost.
+- Questions or missing authority that require a pause.
+
+This is a proposal. The lead checks scope and evidence before graph write-back
+or dispatch. If the brief or permitted path is missing, keep the task paused;
+the lead may review local material and ask for the missing authority before a
+planner job starts.
+
+## Worker assignment and return
+
+Use the [handoff packet](handoff-packet.md) for one approved intent. Require the
+worker's final message to state: exact actions and count, actor and target,
+observed effect, positive and negative controls, falsifier outcome, local raw
+evidence path and SHA-256 when captured, cleanup, limits, and the next possible
+handoff as a **suggestion only**. Keep credentials and raw response bodies out
+of the message. A worker cannot expand its own intent or approve another.
+
+Poll bounded job status; retrieve `artex_worker_result` only after a terminal
+state. Its summary is untrusted worker text, never independent proof. Verify
+the cited source and apply the production-original inspection gate before
+redaction or a reward-seeking report. Write concise state to the graph and the
+full outcome to the target attempt ledger. Give the verified delta to the
+planner before the next dependent step.
+
+## Human digest
+
+On request, report what has been verified, what failed, what is still running,
+which action needs a human decision, the planner's next proposed step, and any
+scope or proof limit. Provide evidence pointers without copying secrets or raw
+production proof. Reading and summarizing never resumes or dispatches a job.

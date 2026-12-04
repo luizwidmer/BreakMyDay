@@ -57,7 +57,7 @@ try {
   const names = listed.tools.map(tool => tool.name);
   for (const name of ['artex_create_task', 'artex_exploration_graph', 'artex_coverage_graph',
     'artex_graph_preview', 'artex_set_task_models', 'artex_set_intent_worker_model',
-    'artex_openai_models', 'artex_launch_openai_worker',
+    'artex_openai_models', 'artex_launch_openai_worker', 'artex_worker_result',
     'artex_app_openai_models', 'artex_app_launch_openai_worker']) {
     assert.ok(names.includes(name), `${name} missing`);
   }
@@ -84,6 +84,8 @@ try {
   assert.ok(graph.structuredContent.nodes.length >= 2);
   const resource = await request('resources/read', { uri: 'ui://artex/graphs.html' });
   assert.equal(resource.contents[0].mimeType, 'text/html;profile=mcp-app');
+  assert.match(resource.contents[0].text, /id="findings-tab"/);
+  assert.match(resource.contents[0].text, /id="activity-tab"/);
   const preview = await request('tools/call', { name: 'artex_graph_preview', arguments: {
     task_id: created.structuredContent.id,
   } });

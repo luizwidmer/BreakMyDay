@@ -8,6 +8,7 @@ MIT-licensed ARTEX web code; see the notices linked in [README.md](README.md).
 
 | ARTEX concept | BreakMyDay implementation |
 | --- | --- |
+| Human-facing control | Main chat receives the user's request, checks scope, relays planner directions to workers, and gives digests on demand |
 | Planner and worker intents | Explicit Codex app-server turns using a selected OpenAI model or external Responses provider |
 | Exploration graph | SQLite task graph with typed nodes, edges, provenance, activity, and asset anchors |
 | Exploration and coverage screens | MCP App view plus a short-lived localhost panel for Codex hosts that do not mount the App |
@@ -25,6 +26,14 @@ change either choice silently. The current Codex app-server protocol reports
 acceptance of the explicit turn request but does not independently echo the
 inference-side program. External `api:` providers use their own Codex session
 and do not receive OpenAI Daybreak merely because they implement Responses.
+
+The main chat invokes BreakMyDay for an authorized pentest request, launches a
+planner turn after scope review, records accepted intents, and dispatches each
+bounded worker. It reads terminal worker summaries, verifies their cited
+evidence, updates the graph and attempt ledger, and returns verified progress
+when the user asks. Workers cannot use the plugin's graph tools directly; the
+lead chat is the relay. This loop advances while the chat is active and does
+not resume itself after restart.
 
 Default worker access is workspace-write with on-request approvals and automatic
 review. Full access is a separate user action for one run. Provider credentials

@@ -30,10 +30,17 @@ The plugin package contains the bundled `dist/index.js` as `server/index.js`, th
 | Task/model MCP tools | `artex_create_task`, `artex_list_tasks`, `artex_get_task`, `artex_set_task_models`, `artex_set_intent_worker_model`, `artex_set_task_status` |
 | Provider MCP App | `artex_provider_profiles`; app-only `artex_save_provider_profile`, `artex_delete_provider_profile`, `artex_test_provider_profile` |
 | OpenAI programs | `artex_openai_models`, `artex_launch_openai_worker`; app-only `artex_app_openai_models`, `artex_app_launch_openai_worker` |
-| External Codex jobs | `artex_launch_external_worker`, `artex_external_worker_status`, `artex_external_worker_jobs`, `artex_cancel_external_worker`; app-only `artex_app_launch_external_worker`, `artex_app_external_worker_status`, `artex_app_external_worker_jobs`, `artex_decide_external_worker_approval` |
+| External Codex jobs | `artex_launch_external_worker`, `artex_external_worker_status`, `artex_external_worker_jobs`, `artex_worker_result`, `artex_cancel_external_worker`; app-only `artex_app_launch_external_worker`, `artex_app_external_worker_status`, `artex_app_external_worker_jobs`, `artex_decide_external_worker_approval` |
 | Graphs | `artex_exploration_graph`, `artex_coverage_graph`, `artex_graph_preview`, plus node, edge, asset, activity, and anchoring tools |
 
 App-only MCP tools use `_meta.ui.visibility: ['app']` so the host hides their arguments and results from the model. The bridge also requires a separate visible Windows Yes/No confirmation for provider Save/Delete/Test, Full access launch, and approval Accept, including when invoked through app-only tools. The dialog shows the endpoint or task, model, workspace, command/file details, and a prompt excerpt where relevant. It defaults to No, has a 60-second timeout, and fails closed if unavailable. A profile endpoint change clears the old stored key unless a new key is entered and confirmed; updating a profile or intent override increments affected task versions.
+
+`artex_worker_result` lets the lead chat read a completed planner or worker
+summary by matching task and job IDs. It returns only bounded job metadata and
+the final model-written summary, explicitly marked untrusted and unverified.
+Nonterminal output, approval details, and file diffs are excluded. Reports that
+look like credentials, authentication headers, or signed URLs are withheld; the
+lead must still inspect original evidence before recording a finding.
 
 The model-visible launch tool always uses **Approve for me**. App and local Settings can choose **Full access** for one run only, with the Windows confirmation. Approve for me uses Codex's workspace-write sandbox and automatic approval review. Full access removes the sandbox and approvals for that run. A worker launch requires an open task at the expected version and an existing open intent; a planner launch uses the task planner model. The worker's actual provider/model and status are recorded in bounded job metadata. Job status and pending approvals appear in Settings; model-visible status omits final output and approval details. Bounded job transitions are also appended to graph activity, and worker intents move to running then done, blocked, or stopped.
 
@@ -51,4 +58,4 @@ Graph state is a record, not authorization for target traffic. An external Codex
 
 ## Tests
 
-`npm test` covers SQLite migration, model/version rules, secret non-disclosure, provider URL validation, loopback proxy route/model/redirect behavior, localhost Origin/CSRF checks, MCP app-only metadata, graph observer transitions, and bundled stdio MCP exchange. Fixtures use only synthetic local data. The optional Windows Codex integration test uses a loopback mock Responses endpoint to verify a native Codex function-call continuation; it makes no real provider or target request.
+`npm test` covers SQLite migration, model/version rules, secret non-disclosure, provider URL validation, loopback proxy route/model/redirect behavior, localhost Origin/CSRF checks, MCP app-only metadata, graph observer transitions, bounded worker-result handoff, and bundled stdio MCP exchange. Fixtures use only synthetic local data. A fresh end-to-end Codex worker run remains a separate host-level check.

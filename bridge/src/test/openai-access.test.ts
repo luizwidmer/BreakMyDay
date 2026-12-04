@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { test } from 'node:test';
-import { ExternalWorkerManager, openaiTurnAccess, parseOpenAIModels,
+import { ExternalWorkerManager, buildResearchAssignmentPrompt, openaiTurnAccess, parseOpenAIModels,
   requireOpenAIModelProgram } from '../codex-app-server.js';
 import { assertOpenAILaunchSelectionUnchanged, captureOpenAILaunchSelection } from '../launch-confirmation.js';
 import { GraphStore } from '../store.js';
@@ -29,6 +29,24 @@ test('Codex access-program parameter is explicit for OpenAI and absent for exter
   assert.doesNotThrow(() => requireOpenAIModelProgram(models, 'gpt-6.1-sol', 'standard'));
   assert.doesNotThrow(() => requireOpenAIModelProgram(models, 'gpt-6-luna', 'daybreakBlue'));
   assert.throws(() => requireOpenAIModelProgram(models, 'gpt-unknown', 'standard'), /unavailable/);
+});
+
+test('native and external assignments give role-specific safe handoffs to the lead chat', () => {
+  const planner = buildResearchAssignmentPrompt('planner', 'Synthetic offline workspace only',
+    'Plan a bounded check', 'daybreakBlue');
+  const worker = buildResearchAssignmentPrompt('worker', 'Synthetic offline workspace only',
+    'Run a bounded check');
+  assert.match(planner, /OpenAI access program daybreakBlue/);
+  assert.match(planner, /candidate worker intents/);
+  assert.match(planner, /Do not dispatch workers/);
+  assert.match(worker, /actions taken, observed effect/);
+  assert.doesNotMatch(worker, /OpenAI access program/);
+  for (const prompt of [planner, worker]) {
+    assert.match(prompt, /Scope and permission summary: Synthetic offline workspace only/);
+    assert.match(prompt, /Do not promote a lead to a finding without inspected proof/);
+    assert.match(prompt, /Do not include raw request or response bodies, credentials, tokens, signed URLs/);
+    assert.match(prompt, /preserve original proof locally/);
+  }
 });
 
 test('external provider dispatch refuses a Daybreak preference before contacting provider', async () => {

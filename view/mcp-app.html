@@ -18,6 +18,8 @@
         <div class="tabs" role="tablist" aria-label="BreakMyDay view">
           <button id="exploration-tab" class="active" type="button" role="tab" aria-selected="true">Exploration graph</button>
           <button id="coverage-tab" type="button" role="tab" aria-selected="false">Asset coverage</button>
+          <button id="findings-tab" type="button" role="tab" aria-selected="false">Findings</button>
+          <button id="activity-tab" type="button" role="tab" aria-selected="false">Activity</button>
           <button id="settings-tab" type="button" role="tab" aria-selected="false">Model settings</button>
         </div>
         <label class="search-label">
@@ -62,6 +64,26 @@
           <dl id="detail-fields"></dl>
         </aside>
       </section>
+      <section id="findings-area" class="findings-area" aria-label="Task findings" hidden>
+        <div class="findings-heading">
+          <div><div class="eyebrow">EVIDENCE AND IMPACT</div><h2>Findings</h2>
+            <p id="findings-count">Findings recorded in the selected exploration graph.</p></div>
+        </div>
+        <div class="findings-layout">
+          <div id="findings-list" class="findings-list" aria-live="polite"></div>
+          <section id="finding-lineage" class="finding-lineage" aria-label="Finding lineage" hidden>
+            <div class="finding-lineage-head"><h3 id="finding-lineage-title"></h3><p id="finding-lineage-description"></p></div>
+            <div id="finding-lineage-graph" class="finding-lineage-graph"></div>
+          </section>
+        </div>
+      </section>
+      <section id="activity-area" class="activity-area" aria-label="Task activity" hidden>
+        <div class="activity-heading">
+          <div><div class="eyebrow">TASK HISTORY</div><h2>Activity</h2><p id="activity-count">Latest task events, newest first.</p></div>
+          <label for="activity-search">Filter activity<input id="activity-search" type="search" placeholder="Find summary, kind, or actor" /></label>
+        </div>
+        <div id="activity-list" class="activity-list" aria-live="polite"></div>
+      </section>
       <section id="settings-area" class="settings-area" aria-label="BreakMyDay model settings" hidden>
         <div class="settings-content">
           <div class="settings-heading">
@@ -86,6 +108,7 @@
               <label for="new-task-description">Description</label><textarea id="new-task-description" maxlength="4000" rows="2" placeholder="What this task covers"></textarea>
               <label for="new-task-goal">Goal</label><textarea id="new-task-goal" maxlength="4000" rows="2" placeholder="What a successful investigation should establish"></textarea>
               <p class="field-help">The new task starts paused. Planner and worker choices below are saved with it.</p>
+              <p id="new-task-readiness" class="field-help" role="status" aria-live="polite">Choose an eligible planner and worker model.</p>
               <button id="create-task" type="button" class="primary-action">Create paused task</button>
             </div>
           </section>
@@ -114,9 +137,7 @@
               <p id="worker-daybreak-status" class="field-help">Codex checks availability for the chosen model and access program before this worker starts.</p>
             </section>
           </div>
-          <datalist id="native-model-options">
-            <option value="inherit" label="Use host default"></option>
-          </datalist>
+          <datalist id="native-model-options"></datalist>
           <div class="settings-actions">
             <button id="save-task-models" type="button" class="primary-action">Save task models</button>
             <button id="reload-models" type="button" class="secondary">Reload settings</button>
@@ -133,7 +154,7 @@
           </section>
           <section class="settings-card settings-wide" aria-labelledby="launch-heading">
             <div class="card-head"><span class="card-icon">▶</span><div><h3 id="launch-heading">Run planner or worker</h3><p>OpenAI models use the saved Standard or Daybreak Blue choice; external API profiles use their configured provider</p></div></div>
-            <div id="launch-readiness" class="provider-pending"></div>
+            <div id="launch-readiness" class="provider-pending" role="status" aria-live="polite"></div>
             <div class="launch-grid">
               <div><label for="launch-role">Role</label><select id="launch-role"><option value="worker">Worker intent</option><option value="planner">Planner</option></select></div>
               <div id="launch-intent-wrap"><label for="launch-intent">Intent</label><select id="launch-intent"></select></div>

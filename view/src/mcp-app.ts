@@ -2,8 +2,10 @@ import { App, applyDocumentTheme } from "@modelcontextprotocol/ext-apps";
 import cytoscape, { type Core } from "cytoscape";
 import * as React from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { cappedExplorationDemo, coverageDemo, coverageFoldDemo, explorationDemo, foldedDigestDemo } from "./demo-fixtures.ts";
+import { activityDemo, cappedExplorationDemo, coverageDemo, coverageFoldDemo, explorationDemo, foldedDigestDemo } from "./demo-fixtures.ts";
+import { parseActivityResult, type ActivityEntry } from "./activity-data.ts";
 import { FOLD_STEP, assetKindLabel, foldCoverageGraph } from "./coverage-fold.ts";
+import { findingLineage } from "./finding-lineage.ts";
 import { parseGraphResult, type DisplayNode, type GraphKind, type GraphSnapshot } from "./graph-data.ts";
 import { ExplorationGraph } from "./upstream-exploration-graph.tsx";
 import { SettingsPanel } from "./settings.ts";
@@ -48,7 +50,20 @@ const summaryElement = document.querySelector<HTMLSpanElement>("#summary")!;
 const searchElement = document.querySelector<HTMLInputElement>("#search")!;
 const explorationTab = document.querySelector<HTMLButtonElement>("#exploration-tab")!;
 const coverageTab = document.querySelector<HTMLButtonElement>("#coverage-tab")!;
+const findingsTab = document.querySelector<HTMLButtonElement>("#findings-tab")!;
+const activityTab = document.querySelector<HTMLButtonElement>("#activity-tab")!;
 const settingsTab = document.querySelector<HTMLButtonElement>("#settings-tab")!;
+const findingsArea = document.querySelector<HTMLElement>("#findings-area")!;
+const findingsCount = document.querySelector<HTMLElement>("#findings-count")!;
+const findingsList = document.querySelector<HTMLElement>("#findings-list")!;
+const findingLineageArea = document.querySelector<HTMLElement>("#finding-lineage")!;
+const findingLineageTitle = document.querySelector<HTMLElement>("#finding-lineage-title")!;
+const findingLineageDescription = document.querySelector<HTMLElement>("#finding-lineage-description")!;
+const findingLineageGraph = document.querySelector<HTMLElement>("#finding-lineage-graph")!;
+const activityArea = document.querySelector<HTMLElement>("#activity-area")!;
+const activityCount = document.querySelector<HTMLElement>("#activity-count")!;
+const activitySearch = document.querySelector<HTMLInputElement>("#activity-search")!;
+const activityList = document.querySelector<HTMLElement>("#activity-list")!;
 const settingsArea = document.querySelector<HTMLElement>("#settings-area")!;
 const searchLabel = document.querySelector<HTMLElement>(".search-label")!;
 const fitButton = document.querySelector<HTMLButtonElement>("#fit")!;
@@ -63,12 +78,16 @@ const coverageStats = document.querySelector<HTMLElement>("#coverage-stats")!;
 
 let taskId = "";
 let mode: GraphKind = "exploration";
-let activeTab: GraphKind | "settings" = "exploration";
+type ViewMode = GraphKind | "findings" | "activity";
+let activeTab: ViewMode | "settings" = "exploration";
 let graph: Core | null = null;
 let flowRoot: Root | null = null;
+let lineageRoot: Root | null = null;
 let fitExploration: (() => void) | null = null;
 let snapshot: GraphSnapshot | null = null;
 let pending = false;
+let queuedMode: ViewMode | null = null;
+let activityEntries: ActivityEntry[] = [];
 let foldTaskId = "";
 const foldExpanded = new Map<string, number>();
 
@@ -110,6 +129,7 @@ function statusText(data: GraphSnapshot): string {
 
 function updateTabs(): void {
   for (const [button, selected] of [[explorationTab, activeTab === "exploration"], [coverageTab, activeTab === "coverage"],
+    [findingsTab, activeTab === "findings"], [activityTab, activeTab === "activity"],
     [settingsTab, activeTab === "settings"]] as const) {
     button.classList.toggle("active", selected);
     button.setAttribute("aria-selected", String(selected));
@@ -119,12 +139,50 @@ function updateTabs(): void {
 function showGraphArea(selectedMode: GraphKind): void {
   activeTab = selectedMode;
   settingsPanel.hide();
+  clearFindingLineage();
   appShell.classList.remove("settings-view");
+  appShell.classList.remove("findings-view");
+  appShell.classList.remove("activity-view");
   graphArea.hidden = false;
+  findingsArea.hidden = true;
+  activityArea.hidden = true;
   settingsArea.hidden = true;
   searchLabel.hidden = false;
   fitButton.hidden = false;
   refreshButton.hidden = false;
+  updateTabs();
+}
+
+function showFindingsArea(): void {
+  activeTab = "findings";
+  settingsPanel.hide();
+  appShell.classList.remove("settings-view");
+  appShell.classList.add("findings-view");
+  appShell.classList.remove("activity-view");
+  graphArea.hidden = true;
+  findingsArea.hidden = false;
+  activityArea.hidden = true;
+  settingsArea.hidden = true;
+  searchLabel.hidden = true;
+  fitButton.hidden = true;
+  refreshButton.hidden = false;
+  updateTabs();
+}
+
+function showActivityArea(): void {
+  activeTab = "activity";
+  settingsPanel.hide();
+  clearFindingLineage();
+  appShell.classList.remove("settings-view", "findings-view");
+  appShell.classList.add("activity-view");
+  graphArea.hidden = true;
+  findingsArea.hidden = true;
+  activityArea.hidden = false;
+  settingsArea.hidden = true;
+  searchLabel.hidden = true;
+  fitButton.hidden = true;
+  refreshButton.hidden = offlineMode && !previewMode;
+  truncationElement.hidden = true;
   updateTabs();
 }
 
@@ -187,8 +245,13 @@ const settingsPanel = new SettingsPanel(settingsTransport, (selectedTaskId, prev
 
 async function showSettings(): Promise<void> {
   activeTab = "settings";
+  clearFindingLineage();
   appShell.classList.add("settings-view");
+  appShell.classList.remove("findings-view");
+  appShell.classList.remove("activity-view");
   graphArea.hidden = true;
+  findingsArea.hidden = true;
+  activityArea.hidden = true;
   settingsArea.hidden = false;
   searchLabel.hidden = true;
   fitButton.hidden = true;
@@ -303,12 +366,7 @@ function renderExploration(data: GraphSnapshot): void {
     graphElement.replaceChildren();
     flowRoot = createRoot(graphElement);
   }
-  const nodes: TaskNode[] = data.nodes.map((node) => ({
-    id: node.id, type: node.kind as ExploreKind, payload: node.payload,
-    priority: node.priority ?? 0, state: node.state, origin: node.origin ?? "",
-    ts: node.ts ?? "", source_task_id: node.sourceTaskId || undefined,
-    inherited: node.inherited,
-  }));
+  const nodes = toTaskNodes(data.nodes);
   const edges: TaskEdge[] = data.edges.map((edge) => ({ src: edge.source, dst: edge.target, rel: edge.label }));
   flowRoot.render(React.createElement(ExplorationGraph, {
     nodes, edges, className: "h-full", searchQuery: searchElement.value,
@@ -316,10 +374,225 @@ function renderExploration(data: GraphSnapshot): void {
   }));
 }
 
+function toTaskNodes(nodes: DisplayNode[]): TaskNode[] {
+  return nodes.map((node) => ({
+    id: node.id, type: node.kind as ExploreKind, payload: node.payload,
+    priority: node.priority ?? 0, state: node.state, origin: node.origin ?? "",
+    ts: node.ts ?? "", source_task_id: node.sourceTaskId || undefined,
+    inherited: node.inherited,
+  }));
+}
+
+function findingPayload(node: DisplayNode): Record<string, unknown> {
+  try {
+    const parsed: unknown = JSON.parse(node.payload ?? "");
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown> : {};
+  } catch { return {}; }
+}
+
+function findingField(payload: Record<string, unknown>, ...names: string[]): string {
+  for (const name of names) {
+    const value = payload[name];
+    if (typeof value === "string" && value.trim()) return value.trim().slice(0, 600);
+  }
+  return "";
+}
+
+function findingEvidenceRefs(payload: Record<string, unknown>): string[] {
+  const refs: string[] = [];
+  for (const name of ["evidence_ref", "evidence_refs", "proof_ref", "proof_refs", "report_ref"]) {
+    const value = payload[name];
+    if (typeof value === "string") refs.push(value);
+    else if (Array.isArray(value)) refs.push(...value.filter((item): item is string => typeof item === "string"));
+  }
+  return [...new Set(refs.map((ref) => ref.trim()).filter(Boolean))].slice(0, 4).map((ref) => ref.slice(0, 180));
+}
+
+function findingElement<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, label = ""):
+  HTMLElementTagNameMap[K] {
+  const element = document.createElement(tag);
+  element.className = className;
+  element.textContent = label;
+  return element;
+}
+
+function clearFindingLineage(): void {
+  lineageRoot?.unmount();
+  lineageRoot = null;
+  findingLineageGraph.replaceChildren();
+  findingLineageArea.hidden = true;
+}
+
+function selectFinding(data: GraphSnapshot, finding: DisplayNode, card: HTMLElement): void {
+  for (const item of findingsList.querySelectorAll(".finding-card")) item.classList.remove("selected");
+  card.classList.add("selected");
+  const lineage = findingLineage(data, finding.id);
+  findingLineageTitle.textContent = `Path to finding #${finding.id}`;
+  findingLineageDescription.textContent = `${lineage.nodes.length} connected nodes · ${lineage.edges.length} links`
+    + (lineage.truncated ? " · path limited to 120 nodes" : "")
+    + (data.truncated ? " · source snapshot capped" : "");
+  findingLineageArea.hidden = false;
+  if (!lineageRoot) lineageRoot = createRoot(findingLineageGraph);
+  lineageRoot.render(React.createElement(ExplorationGraph, {
+    nodes: toTaskNodes(lineage.nodes),
+    edges: lineage.edges.map((edge) => ({ src: edge.source, dst: edge.target, rel: edge.label })),
+    className: "h-full", emptyHint: "No linked path is recorded for this finding.", searchQuery: "",
+  }));
+}
+
+function renderFindings(data: GraphSnapshot): void {
+  if (data.kind !== "exploration") throw new Error("Findings require an exploration snapshot.");
+  clearRenderedGraph();
+  clearFindingLineage();
+  findingsList.replaceChildren();
+  stateElement.textContent = statusText(data);
+  stateElement.classList.toggle("paused", data.paused === true || data.taskStatus.toLowerCase() === "paused");
+  stateElement.classList.remove("error");
+  const findings = data.nodes.filter((node) => node.kind === "finding");
+  findingsCount.textContent = `Showing ${findings.length} finding ${findings.length === 1 ? "node" : "nodes"}`
+    + ` from ${data.returnedNodes} returned exploration nodes${data.truncated ? " · snapshot capped" : ""}.`;
+  summaryElement.textContent = `Findings · ${findings.length} returned · task #${data.taskId || taskId}`;
+  truncationElement.hidden = !data.truncated;
+  if (data.truncated) {
+    truncationElement.textContent = `Capped exploration snapshot: ${data.returnedNodes} of ${data.totalNodes} nodes returned. Findings outside this snapshot may not appear here.`;
+  }
+  if (!findings.length) {
+    findingsList.append(findingElement("p", "finding-empty", data.truncated
+      ? "No finding nodes appear in the returned snapshot. Other findings may exist beyond the cap."
+      : "No findings recorded for this task yet. Refresh after workers add a verified finding to the exploration graph."));
+    return;
+  }
+  for (const finding of findings) {
+    const payload = findingPayload(finding);
+    const card = findingElement("article", "finding-card");
+    const head = findingElement("div", "finding-card-head");
+    head.append(findingElement("span", "", `#${finding.id}${finding.inherited ? " · inherited" : ""}`),
+      findingElement("span", "finding-card-state", finding.state || "state unknown"));
+    card.append(head, findingElement("h3", "", finding.label));
+    const detail = [finding.origin ? `Origin: ${finding.origin}` : "", finding.ts ? `Created: ${finding.ts}` : "",
+      typeof finding.priority === "number" ? `Priority: ${finding.priority}` : ""].filter(Boolean).join(" · ");
+    if (detail) card.append(findingElement("p", "", detail));
+    const impact = findingField(payload, "impact", "attacker_impact", "effect");
+    if (impact) card.append(findingElement("p", "finding-impact", `Impact: ${impact}`));
+    const refs = findingEvidenceRefs(payload);
+    if (refs.length) card.append(findingElement("p", "finding-evidence", `Evidence references (text only): ${refs.join(" · ")}`));
+    const actions = findingElement("div", "finding-card-actions");
+    const lineageButton = findingElement("button", "", "View lineage");
+    lineageButton.type = "button";
+    lineageButton.addEventListener("click", () => selectFinding(data, finding, card));
+    const graphButton = findingElement("button", "", "Find in graph");
+    graphButton.type = "button";
+    graphButton.addEventListener("click", () => {
+      searchElement.value = finding.id;
+      void load("exploration");
+    });
+    actions.append(lineageButton, graphButton);
+    card.append(actions);
+    findingsList.append(card);
+  }
+  const first = findingsList.querySelector<HTMLElement>(".finding-card");
+  if (first) selectFinding(data, findings[0], first);
+}
+
+function showFindingsError(error: unknown, title: string, fallback: string): void {
+  clearRenderedGraph();
+  clearFindingLineage();
+  findingsList.replaceChildren(findingElement("p", "finding-empty", error instanceof Error ? error.message : fallback));
+  findingsCount.textContent = "Findings could not be loaded.";
+  stateElement.textContent = title;
+  stateElement.classList.add("error");
+  summaryElement.textContent = "Findings unavailable";
+}
+
+function drawActivityList(): void {
+  const query = activitySearch.value.trim().toLocaleLowerCase();
+  const visible = query ? activityEntries.filter((entry) =>
+    [entry.kind, entry.summary, entry.actor, entry.provenance, entry.createdAt]
+      .join(" ").toLocaleLowerCase().includes(query)) : activityEntries;
+  activityList.replaceChildren();
+  activityCount.textContent = `Showing ${visible.length} of ${activityEntries.length} recent events · newest first.`;
+  summaryElement.textContent = `Activity · ${visible.length} shown / ${activityEntries.length} recent entries · task #${taskId}`;
+  if (!visible.length) {
+    activityList.append(findingElement("p", "activity-empty", query
+      ? "No activity matches this filter."
+      : "No activity has been recorded for this task yet."));
+    return;
+  }
+  for (const entry of visible) {
+    const card = findingElement("article", "activity-item");
+    const head = findingElement("div", "activity-item-head");
+    head.append(findingElement("span", "activity-kind", entry.kind.replaceAll("_", " ")),
+      findingElement("span", "", `#${entry.id}${entry.createdAt ? ` · ${entry.createdAt}` : ""}`));
+    card.append(head, findingElement("p", "", entry.summary || "Activity recorded"));
+    const meta = [entry.actor ? `Actor: ${entry.actor}` : "", entry.provenance ? `Provenance: ${entry.provenance}` : ""]
+      .filter(Boolean).join(" · ");
+    if (meta) card.append(findingElement("div", "activity-meta", meta));
+    activityList.append(card);
+  }
+}
+
+function renderActivity(entries: ActivityEntry[]): void {
+  clearRenderedGraph();
+  activityEntries = entries;
+  activitySearch.disabled = false;
+  stateElement.textContent = "Local task activity · read only";
+  stateElement.classList.remove("error", "paused");
+  truncationElement.hidden = true;
+  drawActivityList();
+}
+
+function showActivityError(error: unknown, title: string, fallback: string): void {
+  clearRenderedGraph();
+  activityEntries = [];
+  activitySearch.disabled = false;
+  activityList.replaceChildren(findingElement("p", "activity-empty", error instanceof Error ? error.message : fallback));
+  activityCount.textContent = "Activity could not be loaded.";
+  stateElement.textContent = title;
+  stateElement.classList.remove("paused");
+  stateElement.classList.add("error");
+  summaryElement.textContent = "Activity unavailable";
+}
+
+function showOfflineActivity(): void {
+  clearRenderedGraph();
+  activityEntries = [];
+  activitySearch.disabled = true;
+  activityList.replaceChildren(findingElement("p", "activity-empty",
+    "Activity requires a live local task connection. Open this task in BreakMyDay to see its timeline."));
+  activityCount.textContent = "Activity is not included in saved graph snapshots.";
+  stateElement.textContent = "Saved snapshot · activity unavailable";
+  stateElement.classList.remove("error", "paused");
+  summaryElement.textContent = "Activity · live view required";
+}
+
 function updateSummary(data: GraphSnapshot): void {
   const kind = data.kind === "coverage" ? "asset coverage" : "exploration";
   const skipped = data.skippedEdges ? ` · ${data.skippedEdges} edges with unavailable endpoints not drawn` : "";
   summaryElement.textContent = `${kind} · ${data.returnedNodes} returned / ${data.totalNodes} total nodes · ${data.returnedEdges} returned / ${data.totalEdges} total edges${skipped}`;
+}
+
+function clearRenderedGraph(): void {
+  graph?.destroy();
+  graph = null;
+  flowRoot?.unmount();
+  flowRoot = null;
+  fitExploration = null;
+  graphElement.replaceChildren();
+  snapshot = null;
+  detailsElement.hidden = true;
+  coverageLegend.hidden = true;
+  coverageStats.textContent = "";
+  truncationElement.hidden = true;
+  summaryElement.textContent = "Graph unavailable";
+}
+
+function showGraphError(error: unknown, title: string, fallback: string): void {
+  clearRenderedGraph();
+  stateElement.textContent = title;
+  stateElement.classList.add("error");
+  emptyElement.textContent = error instanceof Error ? error.message : fallback;
+  emptyElement.hidden = false;
 }
 
 function draw(data: GraphSnapshot): void {
@@ -340,6 +613,16 @@ function draw(data: GraphSnapshot): void {
   graph = null;
 
   if (data.kind === "exploration") {
+    if (data.nodes.length === 0) {
+      flowRoot?.unmount();
+      flowRoot = null;
+      fitExploration = null;
+      graphElement.replaceChildren();
+      emptyElement.textContent = `No exploration nodes yet for task ${data.taskId || "this task"}. Open Model settings to start or resume it, then refresh after workers record progress.`;
+      emptyElement.hidden = false;
+      updateSummary(data);
+      return;
+    }
     emptyElement.hidden = true;
     renderExploration(data);
     updateSummary(data);
@@ -442,59 +725,140 @@ function draw(data: GraphSnapshot): void {
   applySearch();
 }
 
-async function load(selectedMode: GraphKind): Promise<void> {
+function present(data: GraphSnapshot, selectedView: GraphKind | "findings"): void {
+  if (selectedView === "findings") renderFindings(data);
+  else draw(data);
+}
+
+function showLoadError(error: unknown, selectedView: GraphKind | "findings", title: string, fallback: string): void {
+  if (selectedView === "findings") showFindingsError(error, title, fallback);
+  else showGraphError(error, title, fallback);
+}
+
+function finishPendingLoad(): void {
+  pending = false;
+  const next = queuedMode;
+  queuedMode = null;
+  if (next && activeTab === next) void load(next);
+}
+
+async function load(selectedView: ViewMode): Promise<void> {
+  const selectedMode: GraphKind = selectedView === "coverage" ? "coverage" : "exploration";
   mode = selectedMode;
-  showGraphArea(selectedMode);
-  if (previewMode) {
-    if (!taskId || pending) return;
+  if (selectedView === "activity") {
+    showActivityArea();
+    activityEntries = [];
+    activitySearch.disabled = true;
+    activityList.replaceChildren(findingElement("p", "activity-empty", "Loading activity…"));
+    activityCount.textContent = "Reading the latest task events…";
+  } else if (selectedView === "findings") {
+    showFindingsArea();
+    clearFindingLineage();
+    findingsList.replaceChildren(findingElement("p", "finding-empty", "Loading findings…"));
+    findingsCount.textContent = "Reading the selected exploration graph…";
+  } else showGraphArea(selectedMode);
+  if (snapshot && snapshot.kind !== selectedMode) clearRenderedGraph();
+  if (pending) {
+    queuedMode = selectedView;
+    stateElement.textContent = selectedView === "activity" ? "Loading activity…"
+      : selectedView === "findings" ? "Loading findings…" : "Loading selected graph…";
+    stateElement.classList.remove("error");
+    return;
+  }
+  if (selectedView === "activity") {
+    if (offlineMode && !previewMode) { showOfflineActivity(); return; }
+    if (demoMode) { renderActivity(parseActivityResult(activityDemo, taskId)); return; }
+    if (!taskId) {
+      showActivityError(new Error("Choose a task in Model settings first."), "No task selected", "Choose a task first.");
+      return;
+    }
     pending = true;
+    const requestedTaskId = taskId;
+    stateElement.textContent = "Loading local activity…";
+    stateElement.classList.remove("error");
     try {
-      const response = await fetch(`${window.location.pathname}/api/${selectedMode}?task_id=${encodeURIComponent(taskId)}`,
+      let result: unknown;
+      if (previewMode) {
+        const response = await fetch(`${window.location.pathname}/api/activity?task_id=${encodeURIComponent(requestedTaskId)}`,
+          { credentials: "same-origin", cache: "no-store" });
+        result = await response.json();
+        if (!response.ok) throw new Error(`Local activity request failed (${response.status}).`);
+      } else {
+        result = await app.callServerTool({ name: "artex_list_activity", arguments: { task_id: requestedTaskId, limit: 100 } });
+      }
+      const entries = parseActivityResult(result, requestedTaskId);
+      if (activeTab === "activity" && taskId === requestedTaskId) renderActivity(entries);
+    } catch (error) {
+      if (activeTab === "activity" && taskId === requestedTaskId) {
+        showActivityError(error, "Activity unavailable · read only", "Unable to load activity.");
+      }
+    } finally { finishPendingLoad(); }
+    return;
+  }
+  if (previewMode) {
+    if (!taskId) {
+      showLoadError(new Error("Choose a task in Model settings first."), selectedView, "No task selected", "Choose a task first.");
+      return;
+    }
+    pending = true;
+    const requestedTaskId = taskId;
+    try {
+      const response = await fetch(`${window.location.pathname}/api/${selectedMode}?task_id=${encodeURIComponent(requestedTaskId)}`,
         { credentials: "same-origin", cache: "no-store" });
       const result: unknown = await response.json();
       if (!response.ok) throw new Error(`Local graph request failed (${response.status}).`);
-      draw(parseGraphResult(result, selectedMode, taskId));
+      const parsed = parseGraphResult(result, selectedMode, requestedTaskId);
+      if (activeTab === selectedView && taskId === requestedTaskId) present(parsed, selectedView);
     } catch (error) {
-      stateElement.textContent = "Local graph unavailable";
-      stateElement.classList.add("error");
-      emptyElement.hidden = false;
-      emptyElement.textContent = error instanceof Error ? error.message : "Could not load the selected task graph.";
-    } finally { pending = false; }
+      if (activeTab === selectedView && taskId === requestedTaskId) {
+        showLoadError(error, selectedView, "Local graph unavailable", "Could not load the selected task graph.");
+      }
+    } finally { finishPendingLoad(); }
     return;
   }
   if (offlineMode) {
-    if (!offlineGraphs) return;
+    if (!offlineGraphs) {
+      showLoadError(new Error(offlineError || "The offline snapshot is invalid."), selectedView,
+        "Offline graph unavailable", "The offline snapshot is invalid.");
+      return;
+    }
     const value = offlineGraphs[selectedMode];
-    draw(parseGraphResult(value, selectedMode));
+    try { present(parseGraphResult(value, selectedMode), selectedView); }
+    catch (error) { showLoadError(error, selectedView, "Offline graph unavailable", "The offline snapshot is invalid."); }
     return;
   }
   if (demoMode) {
-    draw(parseGraphResult(selectedMode === "coverage" ? demoFold ? coverageFoldDemo : coverageDemo : explorationFixture(), selectedMode));
+    present(parseGraphResult(selectedMode === "coverage" ? demoFold ? coverageFoldDemo : coverageDemo : explorationFixture(), selectedMode), selectedView);
     return;
   }
-  if (!taskId || pending) return;
+  if (!taskId) {
+    showLoadError(new Error("Choose a task in Model settings first."), selectedView, "No task selected", "Choose a task first.");
+    return;
+  }
   pending = true;
+  const requestedTaskId = taskId;
   stateElement.textContent = "Loading local graph state…";
   stateElement.classList.remove("error");
   try {
-    const tool = mode === "coverage" ? "artex_coverage_graph" : "artex_exploration_graph";
-    const result = await app.callServerTool({ name: tool, arguments: { task_id: taskId } });
-    draw(parseGraphResult(result, selectedMode, taskId));
+    const tool = selectedMode === "coverage" ? "artex_coverage_graph" : "artex_exploration_graph";
+    const result = await app.callServerTool({ name: tool, arguments: { task_id: requestedTaskId } });
+    const parsed = parseGraphResult(result, selectedMode, requestedTaskId);
+    if (activeTab === selectedView && taskId === requestedTaskId) present(parsed, selectedView);
   } catch (error) {
-    stateElement.textContent = "Graph unavailable · read only";
-    stateElement.classList.add("error");
-    truncationElement.hidden = true;
-    emptyElement.hidden = false;
-    emptyElement.textContent = error instanceof Error ? error.message : "Unable to load graph.";
-  } finally {
-    pending = false;
-  }
+    if (activeTab === selectedView && taskId === requestedTaskId) {
+      showLoadError(error, selectedView, "Graph unavailable · read only", "Unable to load graph.");
+    }
+  } finally { finishPendingLoad(); }
 }
 
 explorationTab.addEventListener("click", () => { void load("exploration"); });
 coverageTab.addEventListener("click", () => { void load("coverage"); });
+findingsTab.addEventListener("click", () => { void load("findings"); });
+activityTab.addEventListener("click", () => { void load("activity"); });
 settingsTab.addEventListener("click", () => { void showSettings(); });
-document.querySelector<HTMLButtonElement>("#refresh")!.addEventListener("click", () => { void load(mode); });
+document.querySelector<HTMLButtonElement>("#refresh")!.addEventListener("click", () => {
+  void load(activeTab === "findings" || activeTab === "activity" ? activeTab : mode);
+});
 if (offlineMode && !previewMode) document.querySelector<HTMLButtonElement>("#refresh")!.textContent = "Redraw";
 document.querySelector<HTMLButtonElement>("#fit")!.addEventListener("click", () => {
   if (mode === "exploration") fitExploration?.();
@@ -521,22 +885,26 @@ fullscreenButton.addEventListener("click", async () => {
 });
 document.querySelector<HTMLButtonElement>("#close-details")!.addEventListener("click", () => { detailsElement.hidden = true; });
 searchElement.addEventListener("input", applySearch);
+activitySearch.addEventListener("input", drawActivityList);
 
 app.ontoolinput = (input) => {
   const args = input.arguments as { task_id?: unknown } | undefined;
   if (typeof args?.task_id === "string" || typeof args?.task_id === "number") taskId = String(args.task_id);
 };
 app.ontoolresult = (result) => {
+  if (pending || activeTab === "settings" || activeTab === "activity") return;
+  const envelope = toolObject(result);
+  const graphResult = envelope?.data && typeof envelope.data === "object"
+    ? envelope.data as Record<string, unknown> : envelope;
+  if (!Array.isArray(graphResult?.nodes) || !Array.isArray(graphResult.edges)) return;
   try {
     const parsed = parseGraphResult(result, mode, taskId);
     if (parsed.taskId) taskId = parsed.taskId;
-    draw(parsed);
+    if (activeTab === "findings" && parsed.kind === "exploration") renderFindings(parsed);
+    else if (activeTab === parsed.kind) draw(parsed);
   } catch (error) {
-    stateElement.textContent = "Graph unavailable · read only";
-    stateElement.classList.add("error");
-    truncationElement.hidden = true;
-    emptyElement.textContent = error instanceof Error ? error.message : "Unable to load graph.";
-    emptyElement.hidden = false;
+    if (activeTab === "findings") showFindingsError(error, "Findings unavailable · read only", "Unable to load findings.");
+    else showGraphError(error, "Graph unavailable · read only", "Unable to load graph.");
   }
 };
 app.onhostcontextchanged = (context) => {
@@ -548,6 +916,7 @@ app.onteardown = async () => {
   graph = null;
   flowRoot?.unmount();
   flowRoot = null;
+  clearFindingLineage();
   return {};
 };
 
@@ -569,7 +938,9 @@ if (offlineMode) {
   }
 } else if (demoMode) {
   taskId = "demo-1";
-  draw(parseGraphResult(explorationFixture(), "exploration"));
+  const initialView = new URLSearchParams(window.location.search).get("view");
+  if (initialView === "findings" || initialView === "activity") void load(initialView);
+  else draw(parseGraphResult(explorationFixture(), "exploration"));
 } else {
   void app.connect().catch((error) => {
     stateElement.textContent = "View disconnected";

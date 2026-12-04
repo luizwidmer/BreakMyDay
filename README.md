@@ -8,8 +8,9 @@ adapts parts of ARTEX v0.7.1's graph UI under its separate MIT frontend license.
 BreakMyDay is an independent implementation; it does not run the ARTEX server,
 database, containers, or workers.
 
-The graph shows research goals, intents, evidence-backed facts, findings, activity,
-and asset coverage. A Settings panel selects planner and worker models, provider
+The graph shows research goals, intents, evidence-backed facts, findings, and
+asset coverage; separate Findings and Activity views make results easier to
+review. A Settings panel selects planner and worker models, provider
 profiles, and each OpenAI worker's Standard or Daybreak Blue program. An intent
 can override the task's worker model and program. New tasks start paused, and
 creating or viewing a task never launches research.
@@ -39,6 +40,34 @@ stdio MCP server. On Windows, graph state lives in
 `%LOCALAPPDATA%/ARTEX-Codex/state.sqlite`; set `ARTEX_STATE_DB` to an absolute
 path to choose another database. Keep that database private. External provider
 keys are encrypted for the current Windows user with DPAPI and are not packaged.
+
+## First task
+
+In the main Codex chat, ask for a scoped pentest or security investigation and
+give the authorized target, brief, and workspace. The chat invokes BreakMyDay,
+passes the objective to its planner, relays approved intents to workers, and
+brings the results back. Ask the chat for a progress digest whenever you want;
+reading progress does not start another worker. The chat also opens the graph
+for you on request. If scope or another required boundary is missing, the task
+stays paused while the chat asks for it.
+
+The **Model settings** view is available when you want to change routing:
+
+1. Choose planner and default worker models separately. Use **Intent
+   overrides** when one worker needs a different model. Choose Standard or
+   Daybreak Blue for each OpenAI role.
+2. For an external model, add its HTTPS Responses-compatible endpoint, model,
+   and API key under **External API providers**, then run the provider Test.
+   The key is stored encrypted on this Windows account. On Test or Run, the
+   local broker sends it as authentication to the configured provider; that
+   provider receives the assignment context and may charge for usage.
+3. To start a run directly in Settings, enter an absolute workspace path, the
+   permitted scope and constraints, and a bounded instruction. Open the paused
+   task, then start the run. **Approve for me** is the default; **Full access**
+   is a separate choice for that run.
+
+The graph and Findings views show saved research state; they do not start a
+worker. Keep raw proof and credentials in local, gitignored evidence storage.
 
 ## Workers and access
 
@@ -80,6 +109,10 @@ npm test --prefix view
 
 See [PORT.md](PORT.md) for the architecture and current parity limits. Tests
 and the build do not contact research targets.
+
+For the Desktop only public-listing path and remaining review work, see
+[PUBLISHING.md](PUBLISHING.md). See [CHANGELOG.md](CHANGELOG.md) for release
+notes.
 
 ## Credits and licenses
 

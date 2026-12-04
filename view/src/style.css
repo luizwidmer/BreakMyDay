@@ -31,7 +31,7 @@ h1 { margin: 3px 0 0; font-size: 20px; letter-spacing: -.025em; }
 .truncation { padding: 7px 16px; border-bottom: 1px solid #fcd34d; color: #92400e; background: #fffbeb; font-size: 11px; font-weight: 600; }
 .truncation[hidden] { display: none; }
 .toolbar { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
-.tabs { display: flex; gap: 3px; border: 1px solid var(--border); border-radius: 9px; padding: 3px; background: var(--surface); }
+.tabs { display: flex; gap: 3px; max-width: 100%; overflow-x: auto; border: 1px solid var(--border); border-radius: 9px; padding: 3px; background: var(--surface); }
 .tabs button, .secondary { padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .tabs button.active { color: var(--ink); background: var(--panel); box-shadow: 0 1px 4px #0002; font-weight: 650; }
 .secondary { color: var(--ink); border: 1px solid var(--border); background: var(--panel); }
@@ -58,13 +58,13 @@ h1 { margin: 3px 0 0; font-size: 20px; letter-spacing: -.025em; }
 .coverage-statuses .unclassified { background: #cbd5e1; border: 1px dashed #64748b; }
 .coverage-statuses .out-scope { background: #e2e8f0; border: 1px dashed #94a3b8; }
 .coverage-legend p { margin: 10px 0 0; padding-top: 9px; border-top: 1px solid var(--border); color: var(--muted); line-height: 1.45; }
-#graph .react-flow__panel > div { border-color: var(--border) !important; }
-#graph .react-flow__minimap { border-color: var(--border) !important; background: var(--panel) !important; }
-#graph .react-flow__controls { border-color: var(--border) !important; background: var(--panel) !important; overflow: hidden; }
-#graph .react-flow__controls-button { color: var(--ink) !important; background: var(--panel) !important; border-color: var(--border) !important; }
-#graph .react-flow__controls-button:hover { background: var(--surface) !important; }
-#graph .react-flow__controls-button svg,
-#graph .react-flow__controls-button svg path { fill: var(--ink) !important; }
+#graph .react-flow__panel > div, #finding-lineage-graph .react-flow__panel > div { border-color: var(--border) !important; }
+#graph .react-flow__minimap, #finding-lineage-graph .react-flow__minimap { border-color: var(--border) !important; background: var(--panel) !important; }
+#graph .react-flow__controls, #finding-lineage-graph .react-flow__controls { border-color: var(--border) !important; background: var(--panel) !important; overflow: hidden; }
+#graph .react-flow__controls-button, #finding-lineage-graph .react-flow__controls-button { color: var(--ink) !important; background: var(--panel) !important; border-color: var(--border) !important; }
+#graph .react-flow__controls-button:hover, #finding-lineage-graph .react-flow__controls-button:hover { background: var(--surface) !important; }
+#graph .react-flow__controls-button svg, #graph .react-flow__controls-button svg path,
+#finding-lineage-graph .react-flow__controls-button svg, #finding-lineage-graph .react-flow__controls-button svg path { fill: var(--ink) !important; }
 #graph { width: 100%; height: 100%; }
 .empty { position: absolute; inset: 0; display: grid; place-content: center; padding: 20px; color: var(--muted); text-align: center; font-size: 14px; pointer-events: none; }
 .empty[hidden], .details[hidden] { display: none; }
@@ -79,6 +79,45 @@ h1 { margin: 3px 0 0; font-size: 20px; letter-spacing: -.025em; }
 .asset-refs-title { margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--border); font-size: 12px; }
 .asset-refs-warning { color: #92400e; font-size: 11px; }
 .show-more { width: 100%; margin-top: 12px; padding: 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); color: var(--ink); }
+.findings-area { flex: 1; min-height: 0; overflow: auto; padding: 22px; background: var(--surface); }
+.findings-heading { margin: 0 0 16px; }
+.findings-heading h2 { margin: 4px 0 5px; font-size: 21px; }
+.findings-heading p { margin: 0; color: var(--muted); font-size: 12px; }
+.findings-layout { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 14px; min-height: 480px; }
+.findings-list { display: grid; align-content: start; gap: 10px; }
+.finding-card, .finding-empty, .finding-lineage { border: 1px solid var(--border); border-radius: 11px; background: var(--panel); box-shadow: 0 1px 4px #0f172a09; }
+.finding-card { padding: 14px; }
+.finding-card.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.finding-card-head { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 11px; }
+.finding-card-state { padding: 2px 7px; border-radius: 999px; background: var(--surface); font-weight: 650; }
+.finding-card h3 { margin: 9px 0 6px; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.finding-card p { margin: 5px 0; color: var(--muted); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.finding-card .finding-impact { color: var(--ink); }
+.finding-card .finding-evidence { white-space: pre-wrap; }
+.finding-card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.finding-card-actions button { padding: 7px 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); color: var(--ink); font-size: 11px; }
+.finding-card-actions button:hover { border-color: var(--accent); color: var(--accent); }
+.finding-empty { padding: 18px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.finding-lineage { display: flex; flex-direction: column; min-width: 0; min-height: 480px; overflow: hidden; }
+.finding-lineage-head { padding: 12px 15px; border-bottom: 1px solid var(--border); }
+.finding-lineage-head h3 { margin: 0 0 3px; font-size: 13px; }
+.finding-lineage-head p { margin: 0; color: var(--muted); font-size: 11px; }
+.finding-lineage-graph { flex: 1; min-height: 380px; background: #f0f2f7; }
+.findings-view .footer span:last-child { display: none; }
+.activity-area { flex: 1; min-height: 0; overflow: auto; padding: 22px; background: var(--surface); }
+.activity-heading { display: flex; align-items: end; justify-content: space-between; gap: 18px; max-width: 980px; margin: 0 auto 18px; }
+.activity-heading h2 { margin: 4px 0 5px; font-size: 21px; }
+.activity-heading p { margin: 0; color: var(--muted); font-size: 12px; }
+.activity-heading label { display: grid; gap: 5px; min-width: min(300px, 100%); color: var(--muted); font-size: 11px; }
+.activity-heading input { width: 100%; min-height: 35px; padding: 7px 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--panel); color: var(--ink); font-size: 12px; outline: none; }
+.activity-heading input:focus { border-color: var(--accent); }
+.activity-list { display: grid; gap: 10px; max-width: 980px; margin: 0 auto; }
+.activity-item, .activity-empty { padding: 14px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); box-shadow: 0 1px 4px #0f172a09; }
+.activity-item-head { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 11px; }
+.activity-kind { color: var(--accent); font-weight: 700; text-transform: capitalize; }
+.activity-item p { margin: 9px 0 6px; color: var(--ink); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }
+.activity-meta, .activity-empty { color: var(--muted); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.activity-view .footer span:last-child { display: none; }
 .settings-area { flex: 1; min-height: 0; overflow: auto; background: var(--surface); }
 .settings-content { width: min(1120px, 100%); margin: 0 auto; padding: 24px 24px 42px; }
 .settings-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; margin-bottom: 18px; }
@@ -116,11 +155,12 @@ h1 { margin: 3px 0 0; font-size: 20px; letter-spacing: -.025em; }
 .new-task-grid, .provider-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .new-task-panel > .primary-action { margin-top: 12px; }
 .intent-models { display: grid; gap: 8px; }
-.intent-row { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(180px, .8fr) auto; align-items: end; gap: 10px; padding: 11px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.intent-row { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(260px, 1.35fr) auto; align-items: end; gap: 10px; padding: 11px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 .intent-row h4 { margin: 0 0 4px; font-size: 12px; }
 .intent-row p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.4; }
 .intent-row label { margin: 0; }
-.intent-controls { display: grid; gap: 8px; min-width: 0; }
+.intent-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 8px; min-width: 0; }
+.intent-controls > .field-help { grid-column: 1 / -1; }
 .intent-row input { margin-top: 5px; background: var(--panel); }
 .intent-row select { margin-top: 5px; background: var(--panel); }
 .intent-row button { min-height: 35px; padding: 7px 11px; border: 1px solid var(--border); border-radius: 7px; background: var(--panel); color: var(--ink); font-size: 11px; }
@@ -166,10 +206,16 @@ h1 { margin: 3px 0 0; font-size: 20px; letter-spacing: -.025em; }
   .toolbar { flex-wrap: wrap; }
   .search-label { order: 2; width: 100%; flex-basis: 100%; }
   .settings-content { padding: 18px 14px 28px; }
+  .findings-area { padding: 16px 12px; }
+  .findings-layout { grid-template-columns: 1fr; }
+  .finding-lineage { min-height: 440px; }
+  .activity-area { padding: 16px 12px; }
+  .activity-heading { align-items: stretch; flex-direction: column; }
   .settings-heading { flex-direction: column; gap: 10px; }
   .model-cards { grid-template-columns: 1fr; }
   .new-task-grid, .provider-form-grid, .launch-grid, .access-choice { grid-template-columns: 1fr; }
   .intent-row { grid-template-columns: 1fr; }
+  .intent-controls { grid-template-columns: 1fr; }
   .settings-actions { flex-wrap: wrap; }
   .version-note { width: 100%; margin-left: 0; }
   .footer span:last-child { display: none; }

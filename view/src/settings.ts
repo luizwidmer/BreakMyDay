@@ -199,6 +199,7 @@ export class SettingsPanel {
   private testJob: ExternalJob | null = null;
   private jobsTimer: number | undefined;
   private visible = false;
+  private nativeDraft: Record<"planner" | "worker", string> = { planner: "", worker: "" };
   private readonly feedback = element<HTMLDivElement>("settings-feedback");
   private readonly taskSelect = element<HTMLSelectElement>("settings-task-select");
   private readonly taskBadge = element<HTMLSpanElement>("settings-task-badge");
@@ -222,11 +223,17 @@ export class SettingsPanel {
       element<HTMLButtonElement>("new-task-toggle").textContent = panel.hidden ? "New task" : "Close form";
     });
     element<HTMLButtonElement>("create-task").addEventListener("click", () => { void this.createTask(); });
+    for (const id of ["new-task-name", "new-task-description", "new-task-goal"]) {
+      element<HTMLInputElement | HTMLTextAreaElement>(id).addEventListener("input", () => { this.renderNewTaskReadiness(); });
+    }
     element<HTMLButtonElement>("refresh-worker-jobs").addEventListener("click", () => { void this.refreshJobs(true); });
     element<HTMLButtonElement>("open-task").addEventListener("click", () => { void this.openTask(); });
     element<HTMLButtonElement>("launch-worker").addEventListener("click", () => { void this.launchWorker(); });
     element<HTMLSelectElement>("launch-role").addEventListener("change", () => { this.renderLaunch(); });
     element<HTMLSelectElement>("launch-intent").addEventListener("change", () => { this.renderLaunch(); });
+    for (const id of ["launch-workspace", "launch-scope", "launch-prompt"]) {
+      element<HTMLInputElement | HTMLTextAreaElement>(id).addEventListener("input", () => { this.renderLaunch(); });
+    }
     this.taskSelect.addEventListener("change", () => {
       this.currentTaskId = this.taskSelect.value;
       this.onTaskSelected(this.currentTaskId);
@@ -238,18 +245,25 @@ export class SettingsPanel {
       const profile = role === "planner" ? this.plannerProvider : this.workerProvider;
       source.addEventListener("change", () => {
         if (source.value === "external") {
+          if (model.value && !externalRef(model.value)) this.nativeDraft[role] = model.value;
           const selected = this.state?.providers.find(item => item.id === profile.value) ?? this.state?.providers[0];
           if (selected) { profile.value = selected.id; model.value = selected.model; }
-        } else if (externalRef(model.value)) model.value = "inherit";
+        } else model.value = this.nativeDraft[role] || this.preferredNativeModel(role);
         this.updateModelSource(role);
+        this.renderNewTaskReadiness();
       });
-      model.addEventListener("input", () => { this.renderModelDaybreakStatus(role); });
+      model.addEventListener("input", () => {
+        if (source.value === "native") this.nativeDraft[role] = model.value;
+        this.renderModelDaybreakStatus(role);
+        this.renderNewTaskReadiness();
+      });
       (role === "planner" ? this.plannerAccess : this.workerAccess)
-        .addEventListener("change", () => { this.renderModelDaybreakStatus(role); });
+        .addEventListener("change", () => { this.renderModelDaybreakStatus(role); this.renderNewTaskReadiness(); });
       profile.addEventListener("change", () => {
         const selected = this.state?.providers.find(item => item.id === profile.value);
         if (selected) model.value = selected.model;
         this.renderModelDaybreakStatus(role);
+        this.renderNewTaskReadiness();
       });
     }
   }
@@ -301,7 +315,8 @@ export class SettingsPanel {
   private updateEnabled(): void {
     const writable = this.transport.kind !== "readonly" && !this.busy;
     const hasTask = Boolean(this.state?.task);
-    element<HTMLButtonElement>("save-task-models").disabled = !writable || !hasTask;
+    element<HTMLButtonElement>("save-task-models").disabled = !writable || !hasTask
+      || !this.modelSelectionStatus("planner").eligible || !this.modelSelectionStatus("worker").eligible;
     element<HTMLButtonElement>("create-task").disabled = !writable;
     element<HTMLButtonElement>("new-task-toggle").disabled = !writable;
     element<HTMLButtonElement>("refresh-worker-jobs").disabled = this.busy || !hasTask;
@@ -309,7 +324,7 @@ export class SettingsPanel {
       button.disabled = !writable;
     }
     element<HTMLButtonElement>("open-task").disabled = !writable || this.state?.task?.status !== "paused";
-    element<HTMLButtonElement>("launch-worker").disabled = !writable || Boolean(this.launchPrerequisite());
+    element<HTMLButtonElement>("launch-worker").disabled = !writable || Boolean(this.launchRoutePrerequisite());
     this.taskSelect.disabled = this.busy || !this.state?.tasks.length;
     for (const role of ["planner", "worker"] as const) {
       const source = role === "planner" ? this.plannerSource : this.workerSource;
@@ -321,6 +336,7 @@ export class SettingsPanel {
       profile.disabled = !writable;
       access.disabled = !writable;
     }
+    this.renderNewTaskReadiness();
   }
 
   private populateModel(role: "planner" | "worker", value: string): void {
@@ -330,8 +346,40 @@ export class SettingsPanel {
     const ref = externalRef(value);
     source.value = ref ? "external" : "native";
     model.value = ref?.model ?? value;
+    if (!ref) this.nativeDraft[role] = value;
     if (ref) profile.value = ref.providerId;
     this.updateModelSource(role);
+  }
+
+  private preferredNativeModel(role: "planner" | "worker"): string {
+    const preferred = role === "planner"
+      ? ["gpt-6.1-sol", "gpt-6-sol", "gpt-6.2-sol"]
+      : ["gpt-6-luna", "gpt-6.1-luna", "gpt-6.2-luna"];
+    const models = this.state?.daybreak.models.filter(model => model.standard_available) ?? [];
+    return preferred.map(id => models.find(model => model.id === id)?.id).find(Boolean)
+      ?? models[0]?.id ?? "";
+  }
+
+  private modelSelectionStatus(role: "planner" | "worker"): { text: string; eligible: boolean } {
+    const source = role === "planner" ? this.plannerSource : this.workerSource;
+    const model = role === "planner" ? this.plannerModel : this.workerModel;
+    const profile = role === "planner" ? this.plannerProvider : this.workerProvider;
+    const access = role === "planner" ? this.plannerAccess : this.workerAccess;
+    const program = access.value === "daybreakBlue" ? "daybreakBlue" : "standard";
+    if (source.value !== "external") {
+      if (externalRef(model.value)) return {
+        text: "Choose External API as the model source for a provider model.", eligible: false };
+      return this.nativeAccessMessage(model.value, program);
+    }
+    const accessStatus = externalAccessEligibility(program);
+    if (!accessStatus.eligible) return accessStatus;
+    if (!this.state?.external_workers_available) return {
+      text: "The Codex external worker harness is unavailable.", eligible: false };
+    const selected = this.state.providers.find(item => item.id === profile.value);
+    if (!selected) return { text: "Choose an external provider profile.", eligible: false };
+    if (!selected.has_api_key) return { text: `${selected.name} needs a stored API key.`, eligible: false };
+    if (!model.value.trim()) return { text: "Enter the provider model ID.", eligible: false };
+    return { text: `${selected.name} will run ${model.value.trim()} through the Codex harness.`, eligible: true };
   }
 
   private renderDaybreakOptions(): void {
@@ -359,11 +407,12 @@ export class SettingsPanel {
     const external = source.value === "external" || Boolean(externalRef(model.value));
     const daybreakOption = access.querySelector<HTMLOptionElement>('option[value="daybreakBlue"]');
     if (daybreakOption) daybreakOption.disabled = external && program !== "daybreakBlue";
-    const status = source.value === "external"
-      ? externalAccessEligibility(program)
-      : this.nativeAccessMessage(model.value, program);
+    const status = this.modelSelectionStatus(role);
     target.textContent = status.text;
     target.className = status.eligible ? "field-help" : "field-help approval-warning";
+    element<HTMLButtonElement>("save-task-models").disabled = this.transport.kind === "readonly" || this.busy
+      || !this.state?.task || !this.modelSelectionStatus("planner").eligible
+      || !this.modelSelectionStatus("worker").eligible;
   }
 
   private updateModelSource(role: "planner" | "worker"): void {
@@ -389,7 +438,10 @@ export class SettingsPanel {
     const profile = role === "planner" ? this.plannerProvider : this.workerProvider;
     const modelId = model.value.trim();
     if (!modelId) throw new Error(`${role === "planner" ? "Planner" : "Worker"} model is required.`);
-    if (source.value !== "external") return modelId;
+    if (source.value !== "external") {
+      if (externalRef(modelId)) throw new Error(`Choose External API as the model source for the ${role}.`);
+      return modelId;
+    }
     const stored = role === "planner" ? this.state?.task?.planner_model : this.state?.task?.worker_model;
     const unchanged = stored === `api:${profile.value}/${modelId}`;
     if (!this.state?.external_workers_available && !unchanged)
@@ -403,6 +455,7 @@ export class SettingsPanel {
   private renderTask(): void {
     const state = this.state!;
     const task = state.task;
+    this.nativeDraft = { planner: this.preferredNativeModel("planner"), worker: this.preferredNativeModel("worker") };
     this.renderDaybreakOptions();
     this.taskSelect.replaceChildren();
     if (!state.tasks.length) this.taskSelect.append(node("option", "", "No tasks yet"));
@@ -427,10 +480,30 @@ export class SettingsPanel {
       element<HTMLSpanElement>("settings-version").textContent = "Create a paused task to save model preferences";
       this.plannerAccess.value = "standard";
       this.workerAccess.value = "standard";
-      this.populateModel("planner", "inherit");
-      this.populateModel("worker", "inherit");
+      this.populateModel("planner", this.nativeDraft.planner);
+      this.populateModel("worker", this.nativeDraft.worker);
     }
     this.updateEnabled();
+    this.renderNewTaskReadiness();
+  }
+
+  private newTaskPrerequisite(): string {
+    if (!element<HTMLInputElement>("new-task-name").value.trim()) return "Enter a task name.";
+    if (!element<HTMLTextAreaElement>("new-task-description").value.trim()) return "Describe what this task covers.";
+    if (!element<HTMLTextAreaElement>("new-task-goal").value.trim()) return "Describe the investigation goal.";
+    for (const role of ["planner", "worker"] as const) {
+      const status = this.modelSelectionStatus(role);
+      if (!status.eligible) return `${role === "planner" ? "Planner" : "Worker"}: ${status.text}`;
+    }
+    return "";
+  }
+
+  private renderNewTaskReadiness(): void {
+    const target = element<HTMLElement>("new-task-readiness");
+    const reason = this.newTaskPrerequisite();
+    target.textContent = reason || "Ready to create a paused task with the selected planner and worker models.";
+    target.className = reason ? "field-help approval-warning" : "field-help";
+    element<HTMLButtonElement>("create-task").disabled = this.transport.kind === "readonly" || this.busy || Boolean(reason);
   }
 
   private renderProfilesIntoSelects(): void {
@@ -461,14 +534,48 @@ export class SettingsPanel {
       const details = node("div");
       details.append(node("h4", "", `Intent #${intent.id} · ${intent.state}`));
       details.append(node("p", "", intent.summary));
-      const field = node("label");
-      field.textContent = "Worker model override";
+      const storedModel = intent.worker_model_override ?? "inherit";
+      const storedRef = externalRef(storedModel);
+      const sourceField = node("label");
+      sourceField.textContent = "Model source";
+      const source = node("select");
+      source.setAttribute("aria-label", `Model source for intent ${intent.id}`);
+      for (const [value, label] of [["inherit", "Use worker default"], ["native", "OpenAI via Codex"],
+        ["external", "External API via Codex"]] as const) {
+        const option = node("option", "", label);
+        option.value = value;
+        if (value === "external") option.disabled = !this.state?.external_workers_available && !storedRef;
+        source.append(option);
+      }
+      source.value = storedModel === "inherit" ? "inherit" : storedRef ? "external" : "native";
+      source.disabled = this.transport.kind === "readonly";
+      sourceField.append(source);
+      const profileField = node("label");
+      profileField.textContent = "Provider profile";
+      const profile = node("select");
+      profile.setAttribute("aria-label", `Provider profile for intent ${intent.id}`);
+      if (!this.state?.providers.length) {
+        const empty = node("option", "", "No provider profiles");
+        empty.value = "";
+        profile.append(empty);
+      }
+      for (const provider of this.state?.providers ?? []) {
+        const option = node("option", "", `${provider.name}${provider.has_api_key ? "" : " · key missing"}`);
+        option.value = provider.id;
+        profile.append(option);
+      }
+      if (storedRef) profile.value = storedRef.providerId;
+      profile.disabled = this.transport.kind === "readonly";
+      profileField.append(profile);
+      const modelField = node("label", "intent-model-field");
+      modelField.textContent = "Worker model";
       const input = node("input");
-      input.value = intent.worker_model_override ?? "inherit";
-      input.setAttribute("list", "native-model-options");
+      input.value = storedRef?.model ?? (storedModel === "inherit" ? "" : storedModel);
       input.setAttribute("aria-label", `Worker model for intent ${intent.id}`);
       input.spellcheck = false;
-      field.append(input);
+      input.autocomplete = "off";
+      input.disabled = this.transport.kind === "readonly";
+      modelField.append(input);
       const accessField = node("label");
       accessField.textContent = "Access program override";
       const access = node("select");
@@ -483,34 +590,73 @@ export class SettingsPanel {
       access.disabled = this.transport.kind === "readonly";
       accessField.append(access);
       const eligibility = node("small", "field-help");
+      let nativeDraft = source.value === "native" ? input.value : this.preferredNativeModel("worker");
+      let lastSource = source.value;
+      const updateSource = () => {
+        if (lastSource === "native") nativeDraft = input.value;
+        if (source.value === "external" && lastSource !== "external") {
+          const selected = this.state?.providers.find(item => item.id === profile.value) ?? this.state?.providers[0];
+          if (selected) { profile.value = selected.id; input.value = selected.model; }
+        } else if (source.value === "native" && lastSource !== "native") input.value = nativeDraft;
+        lastSource = source.value;
+        profileField.hidden = source.value !== "external";
+        modelField.hidden = source.value === "inherit";
+        input.disabled = this.transport.kind === "readonly" || source.value === "inherit";
+        if (source.value === "native") input.setAttribute("list", "native-model-options");
+        else input.removeAttribute("list");
+        input.placeholder = source.value === "external" ? "Provider model ID" : "OpenAI model ID";
+        updateEligibility();
+      };
       const updateEligibility = () => {
-        const requested = input.value.trim();
-        const effective = !requested || requested === "inherit" ? this.state?.task?.worker_model ?? "inherit" : requested;
+        const requested = source.value === "inherit" ? "inherit" : source.value === "external"
+          ? `api:${profile.value}/${input.value.trim()}` : input.value.trim();
+        const effective = requested === "inherit" ? this.state?.task?.worker_model ?? "inherit" : requested;
         const selectedProgram = access.value === "inherit" ? this.state?.task?.worker_access_program ?? "standard"
           : access.value === "daybreakBlue" ? "daybreakBlue" : "standard";
-        const external = Boolean(externalRef(effective));
+        const ref = externalRef(effective);
         const daybreakOption = access.querySelector<HTMLOptionElement>('option[value="daybreakBlue"]');
-        if (daybreakOption) daybreakOption.disabled = external && access.value !== "daybreakBlue";
-        const status = this.nativeAccessMessage(effective, selectedProgram);
+        if (daybreakOption) daybreakOption.disabled = (source.value === "external" || Boolean(ref)) && access.value !== "daybreakBlue";
+        let status = source.value === "native" && externalRef(input.value.trim())
+          ? { text: "Choose External API as the model source for a provider model.", eligible: false }
+          : this.nativeAccessMessage(effective, selectedProgram);
+        if (source.value === "external" && !input.value.trim()) status = {
+          text: "Enter the provider model ID.", eligible: false };
+        else if (source.value === "external" && !profile.value) status = {
+          text: "Choose an external provider profile.", eligible: false };
+        else if (ref && status.eligible) {
+          const provider = this.state?.providers.find(item => item.id === ref.providerId);
+          if (!this.state?.external_workers_available) status = { text: "The Codex external worker harness is unavailable.", eligible: false };
+          else if (!provider) status = { text: "Choose an external provider profile.", eligible: false };
+          else if (!provider.has_api_key) status = { text: `${provider.name} needs a stored API key.`, eligible: false };
+          else if (!ref.model.trim()) status = { text: "Enter the provider model ID.", eligible: false };
+        }
         eligibility.textContent = requested === "inherit" || access.value === "inherit"
           ? `Effective choice: ${status.text}` : status.text;
         eligibility.className = status.eligible ? "field-help" : "field-help approval-warning";
       };
+      source.addEventListener("change", updateSource);
+      profile.addEventListener("change", () => {
+        const selected = this.state?.providers.find(item => item.id === profile.value);
+        if (selected) input.value = selected.model;
+        updateEligibility();
+      });
       input.addEventListener("input", updateEligibility);
       access.addEventListener("change", updateEligibility);
+      profileField.hidden = source.value !== "external";
+      modelField.hidden = source.value === "inherit";
+      if (source.value === "native") input.setAttribute("list", "native-model-options");
       updateEligibility();
-      field.append(eligibility);
       const controls = node("div", "intent-controls");
-      controls.append(field, accessField);
+      controls.append(sourceField, profileField, modelField, accessField, eligibility);
       const action = node("button", "", "Save override");
       action.type = "button";
       action.disabled = this.transport.kind === "readonly";
-      action.addEventListener("click", () => { void this.saveIntent(intent, input, access, action); });
+      action.addEventListener("click", () => { void this.saveIntent(intent, source, profile, input, access, action); });
       row.append(details, controls, action);
       target.append(row);
     }
     if (intents.length > 200) target.append(node("p", "field-help", "Showing the first 200 intents. Open a narrower task graph to edit later intents."));
-    target.append(node("p", "field-help", "Use inherit to clear a model or access override. External providers use api:profile-id/model-id; their access program is managed by that provider."));
+    target.append(node("p", "field-help", "Use worker default to clear a model override. Each intent can choose its own OpenAI model or external provider; external provider access is managed by that provider."));
   }
 
   private approvalPanel(job: ExternalJob): HTMLElement | null {
@@ -593,7 +739,7 @@ export class SettingsPanel {
     }
   }
 
-  private launchPrerequisite(): string {
+  private launchRoutePrerequisite(): string {
     const task = this.state?.task;
     if (!task) return "Choose or create a task first.";
     if (task.status !== "open") return task.status === "paused"
@@ -619,6 +765,22 @@ export class SettingsPanel {
       if (!status.eligible) return status.text;
     }
     return "";
+  }
+
+  private missingLaunchField(): { element: HTMLInputElement | HTMLTextAreaElement; message: string } | null {
+    for (const [id, message] of [
+      ["launch-workspace", "Enter the Codex workspace directory."],
+      ["launch-scope", "Describe the scope and constraints for this run."],
+      ["launch-prompt", "Enter the planner or worker instructions."],
+    ] as const) {
+      const field = element<HTMLInputElement | HTMLTextAreaElement>(id);
+      if (!field.value.trim()) return { element: field, message };
+    }
+    return null;
+  }
+
+  private launchPrerequisite(): string {
+    return this.launchRoutePrerequisite() || this.missingLaunchField()?.message || "";
   }
 
   private renderLaunch(): void {
@@ -658,10 +820,13 @@ export class SettingsPanel {
     const routeName = openaiRun ? `OpenAI ${selectedProgram === "daybreakBlue" ? "Daybreak Blue" : "Standard"}` : "external API";
     const readiness = element<HTMLDivElement>("launch-readiness");
     readiness.replaceChildren();
-    readiness.append(node("strong", "", reason ? "Run unavailable" : `Ready for ${routeName} dispatch`));
-    readiness.append(node("p", "", reason || `This run uses ${selectedModel} through ${routeName}. Review workspace, scope, instructions, and access before starting.`));
-    element<HTMLButtonElement>("launch-worker").textContent = openaiRun
-      ? selectedProgram === "daybreakBlue" ? "Start Daybreak run" : "Start Standard run" : "Start external run";
+    readiness.append(node("strong", "", reason
+      ? this.launchRoutePrerequisite() ? "Run unavailable" : "Complete run details"
+      : `Ready for ${routeName} dispatch`));
+    readiness.append(node("p", "", reason || `This run uses ${selectedModel} through ${routeName}. Review access before starting.`));
+    element<HTMLButtonElement>("launch-worker").textContent = this.launchRoutePrerequisite()
+      ? "Run unavailable" : this.missingLaunchField() ? "Complete run details"
+        : openaiRun ? selectedProgram === "daybreakBlue" ? "Start Daybreak run" : "Start Standard run" : "Start external run";
     this.updateEnabled();
   }
 
@@ -680,15 +845,18 @@ export class SettingsPanel {
   private async launchWorker(): Promise<void> {
     const task = this.state?.task;
     if (!task) return;
-    const unavailable = this.launchPrerequisite();
+    const unavailable = this.launchRoutePrerequisite();
     if (unavailable) { this.setFeedback(unavailable, "error"); return; }
+    const missingField = this.missingLaunchField();
+    if (missingField) {
+      this.setFeedback(missingField.message, "error");
+      missingField.element.focus();
+      return;
+    }
     const role = element<HTMLSelectElement>("launch-role").value as LaunchInput["role"];
     const workspace_dir = element<HTMLInputElement>("launch-workspace").value.trim();
     const scope_summary = element<HTMLTextAreaElement>("launch-scope").value.trim();
     const prompt = element<HTMLTextAreaElement>("launch-prompt").value.trim();
-    if (!workspace_dir || !scope_summary || !prompt) {
-      this.setFeedback("Workspace directory, scope, and worker instructions are required.", "error"); return;
-    }
     const access_mode = this.transport.kind !== "readonly" && element<HTMLInputElement>("access-full").checked
       ? "full_access" : "approve_for_me";
     const intent_id = role === "worker" ? element<HTMLSelectElement>("launch-intent").value : undefined;
@@ -746,11 +914,22 @@ export class SettingsPanel {
     finally { this.setBusy(false); }
   }
 
-  private async saveIntent(intent: IntentSettings, input: HTMLInputElement, access: HTMLSelectElement,
+  private async saveIntent(intent: IntentSettings, source: HTMLSelectElement, profile: HTMLSelectElement,
+    input: HTMLInputElement, access: HTMLSelectElement,
     action: HTMLButtonElement): Promise<void> {
     const task = this.state?.task;
     if (!task || this.busy) return;
-    const model = input.value.trim();
+    const model = source.value === "inherit" ? "inherit" : source.value === "external"
+      ? `api:${profile.value}/${input.value.trim()}` : input.value.trim();
+    if (source.value === "external" && !this.state?.providers.some(p => p.id === profile.value)) {
+      this.setFeedback("Choose an external provider profile for this intent.", "error"); profile.focus(); return;
+    }
+    if (source.value === "native" && (model === "inherit" || externalRef(model))) {
+      this.setFeedback("Choose the matching model source for this intent.", "error"); source.focus(); return;
+    }
+    if (source.value === "external" && !input.value.trim()) {
+      this.setFeedback("Enter the provider model ID for this intent.", "error"); input.focus(); return;
+    }
     if (!model) { this.setFeedback("Enter a worker model or inherit.", "error"); return; }
     const ref = externalRef(model);
     if (ref && (!this.state?.external_workers_available || !this.state.providers.some(p => p.id === ref.providerId && p.has_api_key))) {
@@ -830,6 +1009,8 @@ export class SettingsPanel {
   private async createTask(): Promise<void> {
     if (this.busy) return;
     try {
+      const prerequisite = this.newTaskPrerequisite();
+      if (prerequisite) throw new Error(prerequisite);
       const name = element<HTMLInputElement>("new-task-name").value.trim();
       const description = element<HTMLTextAreaElement>("new-task-description").value.trim();
       const goal = element<HTMLTextAreaElement>("new-task-goal").value.trim();
@@ -961,9 +1142,7 @@ export class SettingsPanel {
     key.autocomplete = "new-password";
     keyWrap.append(key);
     form.append(keyWrap);
-    form.append(node("p", "field-help", this.transport.kind === "preview"
-      ? "The key is sent only to this same-origin loopback page. It is not shown again or included in graph data."
-      : "The key is sent through a BreakMyDay app-only tool. It is not displayed again or included in graph data."));
+    form.append(node("p", "field-help", "The key is stored locally with Windows DPAPI and is not shown again or included in graph data. Test and Run send it to your configured provider endpoint for authentication. That provider receives the run context and may charge for usage."));
     const actions = node("div", "provider-actions");
     const save = node("button", "primary-action", selected ? "Save profile" : "Create profile");
     save.type = "button";

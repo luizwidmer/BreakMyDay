@@ -5,8 +5,8 @@ export const explorationDemo = {
   paused: true,
   source: "Synthetic demo",
   graph_kind: "exploration",
-  total_nodes: 7,
-  total_edges: 7,
+  total_nodes: 8,
+  total_edges: 8,
   truncated: false,
   nodes: [
     { id: "1", type: "begin", payload: '{"text":"Owned lab authority handoff"}', priority: 5, state: "open", origin: "operator", ts: "2026-12-04T12:00:00Z" },
@@ -16,6 +16,7 @@ export const explorationDemo = {
     { id: "5", type: "fact", payload: '{"summary":"Owner can read synthetic marker LAB-ONLY-42"}', priority: 6, state: "confirmed", origin: "worker", ts: "2026-12-04T12:04:00Z" },
     { id: "6", type: "hint", payload: '{"text":"A denied response alone does not prove durable state"}', priority: 4, state: "active", origin: "reviewer", ts: "2026-12-04T12:05:00Z" },
     { id: "7", type: "digest", payload: '{"summary":"Paused before any restricted action"}', priority: 5, state: "done", origin: "reviewer", ts: "2026-12-04T12:06:00Z" },
+    { id: "8", type: "finding", payload: '{"summary":"Synthetic lab marker exposed to limited identity","impact":"The limited lab identity can read the owned synthetic marker.","evidence_ref":"synthetic lab proof #1"}', priority: 9, state: "confirmed", origin: "worker", ts: "2026-12-04T12:07:00Z" },
   ],
   edges: [
     { src: "1", dst: "2", rel: "spawns" },
@@ -25,13 +26,14 @@ export const explorationDemo = {
     { src: "4", dst: "6", rel: "derived_from" },
     { src: "5", dst: "7", rel: "covers" },
     { src: "6", dst: "7", rel: "covers" },
+    { src: "8", dst: "5", rel: "derived_from" },
   ],
 };
 
 export const cappedExplorationDemo = {
   ...explorationDemo,
-  total_nodes: 9,
-  total_edges: 8,
+  total_nodes: 10,
+  total_edges: 9,
   truncated: true,
 };
 
@@ -45,7 +47,7 @@ export const foldedDigestDemo = {
     { src: "7", dst: "3", rel: "covers" },
     { src: "7", dst: "5", rel: "covers" },
   ],
-  total_edges: 9,
+  total_edges: 10,
 };
 
 export const coverageDemo = {
@@ -92,4 +94,13 @@ export const coverageFoldDemo = {
   ],
   total_nodes: 35,
   total_edges: 34,
+};
+
+export const activityDemo = {
+  activity: [
+    { id: 1, task_id: "demo-1", kind: "task_created", summary: "Created a paused synthetic lab task", actor: "operator", provenance: "Synthetic demo", created_at: "2026-12-04T12:00:00Z" },
+    { id: 3, task_id: "demo-1", kind: "node_added", summary: "Recorded an owned-lab fact with a synthetic marker", actor: "worker", provenance: "Synthetic demo", created_at: "2026-12-04T12:04:00Z" },
+    { id: 4, task_id: "demo-1", kind: "finding_confirmed", summary: "Confirmed the synthetic lab finding and retained a text evidence reference", actor: "reviewer", provenance: "Synthetic demo", created_at: "2026-12-04T12:07:00Z" },
+    { id: 2, task_id: "demo-1", kind: "task_status", summary: "Paused before further restricted actions", actor: "operator", provenance: "Synthetic demo", created_at: "2026-12-04T12:03:00Z" },
+  ],
 };

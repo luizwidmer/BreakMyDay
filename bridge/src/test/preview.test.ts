@@ -25,6 +25,28 @@ test('localhost graph preview is current and limited to its token', async () => 
       payload: { summary: 'new synthetic node' }, actor: 'test', provenance: 'synthetic' });
     const second = await fetch(link.url);
     assert.match(await second.text(), /new synthetic node/);
+    store.appendActivity({ task_id: String(task.id), kind: 'test_event', summary: 'first task activity',
+      actor: 'test', provenance: 'synthetic' });
+    const otherTask = store.createTask({ name: 'Other task', description: 'synthetic', goal: 'Separate activity',
+      mode: 'offline', actor: 'test', provenance: 'synthetic' });
+    store.appendActivity({ task_id: String(otherTask.id), kind: 'test_event', summary: 'second task activity',
+      actor: 'test', provenance: 'synthetic' });
+    const activity = await fetch(`${link.url}/api/activity`);
+    assert.equal(activity.status, 200);
+    assert.equal(activity.headers.get('cache-control'), 'no-store, max-age=0');
+    const firstActivity = await activity.json() as { activity: Array<{ summary: string }> };
+    assert.ok(firstActivity.activity.some(item => item.summary === 'first task activity'));
+    assert.ok(firstActivity.activity.every(item => item.summary !== 'second task activity'));
+    const otherActivity = await fetch(`${link.url}/api/activity?task_id=${otherTask.id}`);
+    assert.equal(otherActivity.status, 200);
+    const secondActivity = await otherActivity.json() as { activity: Array<{ summary: string }> };
+    assert.ok(secondActivity.activity.some(item => item.summary === 'second task activity'));
+    assert.ok(secondActivity.activity.every(item => item.summary !== 'first task activity'));
+    assert.equal((await fetch(`${link.url}/api/activity?task_id=invalid`)).status, 400);
+    assert.equal((await fetch(`${link.url}/api/activity?task_id=999999`)).status, 404);
+    const tokenUrl = new URL(link.url);
+    tokenUrl.pathname = tokenUrl.pathname.replace(/.$/, char => char === 'A' ? 'B' : 'A');
+    assert.equal((await fetch(`${tokenUrl}/api/activity`)).status, 404);
     assert.equal((await fetch(link.url + '/invalid')).status, 404);
     const foreignHostStatus = await new Promise<number>((resolve, reject) => {
       httpGet(link.url, { headers: { Host: 'untrusted.invalid' } }, response => {

@@ -13,12 +13,18 @@ import { upsertProvider } from './providers.js';
 import { confirmLocalAction, reviewValue } from './user-presence.js';
 import { assertOpenAILaunchSelectionUnchanged, assertLaunchSelectionUnchanged,
   captureOpenAILaunchSelection, captureLaunchSelection } from './launch-confirmation.js';
+import { workerResult } from './worker-result.js';
 
 const id = z.string().regex(/^[1-9]\d*$/);
 const actor = z.string().min(1).max(120);
 const provenance = z.string().min(1).max(512);
 const attribution = { actor, provenance };
 const graphUri = 'ui://artex/graphs.html';
+const localRead = { readOnlyHint: true, destructiveHint: false, openWorldHint: false } as const;
+const localWrite = { readOnlyHint: false, destructiveHint: false, openWorldHint: false } as const;
+const localOverwrite = { readOnlyHint: false, destructiveHint: true, openWorldHint: false } as const;
+const providerRequest = { readOnlyHint: false, destructiveHint: false, openWorldHint: true } as const;
+const workerAction = { readOnlyHint: false, destructiveHint: true, openWorldHint: true } as const;
 
 function result(value: Record<string, unknown>) {
   return { content: [{ type: 'text' as const, text: JSON.stringify(value) }], structuredContent: value };
@@ -54,15 +60,15 @@ function graphHtml(): string {
 }
 
 export function createMcpServer(store: GraphStore): McpServer {
-  const server = new McpServer({ name: 'artex-codex', version: '0.6.0' }, { capabilities: { tools: {}, resources: {} } });
+  const server = new McpServer({ name: 'artex-codex', version: '0.7.0' }, { capabilities: { tools: {}, resources: {} } });
   const workers = new ObservedWorkers(store, new ExternalWorkerManager(store));
   const preview = new GraphPreview(store, graphHtml, workers);
 
   server.registerTool('artex_health', {
     title: 'BreakMyDay local state health',
     description: 'Check local graph storage and external Codex harness availability. Workers start only on explicit dispatch.',
-    inputSchema: z.object({}), annotations: { readOnlyHint: true },
-  }, async () => result({ ok: true, plugin_version: '0.6.0', storage: 'local SQLite',
+    inputSchema: z.object({}), annotations: localRead,
+  }, async () => result({ ok: true, plugin_version: '0.7.0', storage: 'local SQLite',
     autonomous_execution: false, external_workers_available: workers.available() }));
 
   server.registerTool('artex_create_task', {
@@ -73,18 +79,19 @@ export function createMcpServer(store: GraphStore): McpServer {
       planner_model: z.string().min(1).max(160).optional(), worker_model: z.string().min(1).max(160).optional(),
       planner_access_program: z.enum(['standard', 'daybreakBlue']).optional(),
       worker_access_program: z.enum(['standard', 'daybreakBlue']).optional(), ...attribution }),
+    annotations: localWrite,
   }, async args => guarded(() => store.createTask(args)));
 
   server.registerTool('artex_list_tasks', {
     title: 'List BreakMyDay tasks', description: 'List task metadata and pause state from local graph storage.',
-    inputSchema: z.object({ limit: z.number().int().min(1).max(200).optional() }), annotations: { readOnlyHint: true },
+    inputSchema: z.object({ limit: z.number().int().min(1).max(200).optional() }), annotations: localRead,
   }, async ({ limit }) => guarded(() => ({ tasks: store.listTasks(limit).map(t => ({
     id: t.id, name: t.name, mode: t.mode, status: t.status, paused: t.paused, version: t.version, updated_at: t.updated_at,
   })) })));
 
   server.registerTool('artex_get_task', {
     title: 'Get BreakMyDay task', description: 'Read task metadata, model preferences, and current version; model availability is not confirmed by this tool.',
-    inputSchema: z.object({ task_id: id }), annotations: { readOnlyHint: true },
+    inputSchema: z.object({ task_id: id }), annotations: localRead,
   }, async ({ task_id }) => guarded(() => store.getTask(task_id)));
 
   server.registerTool('artex_set_task_models', {
@@ -95,6 +102,7 @@ export function createMcpServer(store: GraphStore): McpServer {
       planner_access_program: z.enum(['standard', 'daybreakBlue']).optional(),
       worker_access_program: z.enum(['standard', 'daybreakBlue']).optional(),
       expected_version: z.number().int().positive(), ...attribution }),
+    annotations: localOverwrite,
   }, async args => guarded(() => store.setTaskModels(args)));
 
   server.registerTool('artex_set_task_status', {
@@ -102,12 +110,14 @@ export function createMcpServer(store: GraphStore): McpServer {
     description: 'Change task status metadata after explicit operator decision; never launches a worker. Requires the current version.',
     inputSchema: z.object({ task_id: id, status: z.enum(['paused', 'open', 'done', 'failed']),
       reason: z.string().min(1).max(1000), expected_version: z.number().int().positive(), ...attribution }),
+    annotations: localOverwrite,
   }, async args => guarded(() => store.setTaskStatus(args)));
 
   server.registerTool('artex_pause_task', {
     title: 'Pause BreakMyDay task metadata',
     description: 'Mark a task paused; does not signal or manage a separate Codex worker.',
     inputSchema: z.object({ task_id: id, reason: z.string().min(1).max(1000), ...attribution }),
+    annotations: localOverwrite,
   }, async args => guarded(() => {
     const task = store.getTask(args.task_id);
     if (task.status === 'paused') return task;
@@ -117,14 +127,14 @@ export function createMcpServer(store: GraphStore): McpServer {
   registerAppTool(server, 'artex_exploration_graph', {
     title: 'BreakMyDay exploration graph',
     description: 'Read the bounded live local graph snapshot for a task. Read-only; node payloads are short research notes, not raw proof.',
-    inputSchema: z.object({ task_id: id }), annotations: { readOnlyHint: true },
+    inputSchema: z.object({ task_id: id }), annotations: localRead,
     _meta: { ui: { resourceUri: graphUri } },
   }, async ({ task_id }) => guarded(() => store.explorationGraph(task_id)));
 
   registerAppTool(server, 'artex_coverage_graph', {
     title: 'BreakMyDay asset coverage graph',
     description: 'Read task-linked asset nodes and their containing ancestors. Read-only; never contacts the assets.',
-    inputSchema: z.object({ task_id: id }), annotations: { readOnlyHint: true },
+    inputSchema: z.object({ task_id: id }), annotations: localRead,
     _meta: { ui: { resourceUri: graphUri } },
   }, async ({ task_id }) => guarded(() => store.coverageGraph(task_id)));
 
@@ -132,12 +142,13 @@ export function createMcpServer(store: GraphStore): McpServer {
     title: 'Open BreakMyDay graph in Codex panel',
     description: 'Return a short-lived bearer localhost URL for interactive graphs and model settings in the Codex panel. The URL exposes same-origin settings routes; privileged actions require a Windows Yes confirmation. Opening the page does not contact a target.',
     inputSchema: z.object({ task_id: id }),
+    annotations: localWrite,
   }, async ({ task_id }) => guardedAsync(() => preview.open(task_id)));
 
   server.registerTool('artex_provider_profiles', {
     title: 'List BreakMyDay model providers',
     description: 'List public provider profile metadata and whether a key is stored. Never returns a key.',
-    inputSchema: z.object({}), annotations: { readOnlyHint: true },
+    inputSchema: z.object({}), annotations: localRead,
   }, async () => guarded(() => ({ providers: store.listProviderProfiles(),
     external_workers_available: workers.available(), default_workspace_dir: process.cwd() })));
 
@@ -147,6 +158,7 @@ export function createMcpServer(store: GraphStore): McpServer {
     inputSchema: z.object({ id: z.string().max(32).optional(), name: z.string().min(1).max(80),
       base_url: z.string().min(1).max(2048), model: z.string().min(1).max(120),
       api_key: z.string().min(1).max(1024).optional(), expected_version: z.number().int().positive().optional() }),
+    annotations: localOverwrite,
     _meta: { ui: { resourceUri: graphUri, visibility: ['app'] } },
   }, async args => guardedAsync(async () => {
     await requireUserPresence(`Save provider profile ${reviewValue(args.id ?? '(new)')}\nName: ${reviewValue(args.name)}\nEndpoint: ${reviewValue(args.base_url)}\nModel: ${reviewValue(args.model)}\nAPI key entered: ${args.api_key ? 'Yes' : 'No'}`);
@@ -157,6 +169,7 @@ export function createMcpServer(store: GraphStore): McpServer {
     title: 'Delete BreakMyDay model provider in app',
     description: 'App-only settings action. Requires matching profile version and no task references.',
     inputSchema: z.object({ profile_id: z.string().max(32), expected_version: z.number().int().positive() }),
+    annotations: localOverwrite,
     _meta: { ui: { resourceUri: graphUri, visibility: ['app'] } },
   }, async ({ profile_id, expected_version }) => guardedAsync(async () => {
     const profile = store.getProviderProfile(profile_id);
@@ -168,6 +181,7 @@ export function createMcpServer(store: GraphStore): McpServer {
     title: 'Test BreakMyDay model provider in app',
     description: 'App-only user-triggered Codex harness connection test to the configured provider. May incur provider usage.',
     inputSchema: z.object({ profile_id: z.string().max(32) }),
+    annotations: providerRequest,
     _meta: { ui: { resourceUri: graphUri, visibility: ['app'] } },
   }, async ({ profile_id }) => guardedAsync(async () => {
     const profile = store.getProviderProfile(profile_id);
@@ -178,13 +192,13 @@ export function createMcpServer(store: GraphStore): McpServer {
   server.registerTool('artex_openai_models', {
     title: 'Check OpenAI model and Daybreak availability',
     description: 'Read this account’s Codex model list and Standard/Daybreak Blue eligibility. Does not start a model turn or grant access.',
-    inputSchema: z.object({}), annotations: { readOnlyHint: true },
+    inputSchema: z.object({}), annotations: localRead,
   }, async () => guardedAsync(() => workers.listOpenAIModels()));
 
   registerAppTool(server, 'artex_app_openai_models', {
     title: 'Show OpenAI model availability in app',
     description: 'App-only read of this account’s Codex model list and Standard/Daybreak Blue eligibility.',
-    inputSchema: z.object({}), annotations: { readOnlyHint: true },
+    inputSchema: z.object({}), annotations: localRead,
     _meta: { ui: { resourceUri: graphUri, visibility: ['app'] } },
   }, async () => guardedAsync(() => workers.listOpenAIModels()));
 
@@ -194,6 +208,7 @@ export function createMcpServer(store: GraphStore): McpServer {
     inputSchema: z.object({ task_id: id, intent_id: id.optional(), role: z.enum(['planner', 'worker']),
       prompt: z.string().min(1).max(4000), scope_summary: z.string().min(1).max(2000),
       workspace_dir: z.string().min(1).max(1024), expected_version: z.number().int().positive() }),
+    annotations: workerAction,
   }, async args => guardedAsync(async () => workerMetadata(await workers.launchOpenAI({ ...args,
     access_mode: 'approve_for_me' }))));
 
@@ -204,6 +219,7 @@ export function createMcpServer(store: GraphStore): McpServer {
       prompt: z.string().min(1).max(4000), scope_summary: z.string().min(1).max(2000),
       workspace_dir: z.string().min(1).max(1024), expected_version: z.number().int().positive(),
       access_mode: z.enum(['approve_for_me', 'full_access']).optional() }),
+    annotations: workerAction,
     _meta: { ui: { resourceUri: graphUri, visibility: ['app'] } },
   }, async args => guardedAsync(async () => {
     if (args.access_mode === 'full_access') {
@@ -221,6 +237,7 @@ export function createMcpServer(store: GraphStore): McpServer {
     inputSchema: z.object({ task_id: id, intent_id: id.optional(), role: z.enum(['planner', 'worker']),
       prompt: z.string().min(1).max(4000), scope_summary: z.string().min(1).max(2000),
       workspace_dir: z.string().min(1).max(1024), expected_version: z.number().int().positive() }),
+    annotations: workerAction,
   }, async args => guardedAsync(async () => workerMetadata(await workers.launch({ ...args,
     access_mode: 'approve_for_me' }))));
 
@@ -231,6 +248,7 @@ export function createMcpServer(store: GraphStore): McpServer {
       prompt: z.string().min(1).max(4000), scope_summary: z.string().min(1).max(2000),
       workspace_dir: z.string().min(1).max(1024), expected_version: z.number().int().positive(),
       access_mode: z.enum(['approve_for_me', 'full_access']).optional() }),
+    annotations: workerAction,
     _meta: { ui: { resourceUri: graphUri, visibility: ['app'] } },
   }, async args => guardedAsync(async () => {
     if (args.access_mode === 'full_access') {
@@ -245,27 +263,34 @@ export function createMcpServer(store: GraphStore): McpServer {
   server.registerTool('artex_external_worker_status', {
     title: 'Read external Codex worker status',
     description: 'Read bounded job status and approval request metadata. Never returns an API key or raw proof.',
-    inputSchema: z.object({ job_id: z.string().min(1).max(128) }), annotations: { readOnlyHint: true },
+    inputSchema: z.object({ job_id: z.string().min(1).max(128) }), annotations: localRead,
   }, async ({ job_id }) => guarded(() => workerMetadata(workers.status(job_id))));
+
+  server.registerTool('artex_worker_result', {
+    title: 'Read completed BreakMyDay worker report',
+    description: 'Read job status and, after completion, a bounded untrusted planner or worker summary. Requires matching task and job IDs. A report is not proof; inspect original evidence before recording a finding. Suspected credentials are withheld.',
+    inputSchema: z.object({ task_id: id, job_id: z.string().min(1).max(128) }),
+    annotations: localRead,
+  }, async ({ task_id, job_id }) => guarded(() => workerResult(workers.status(job_id), task_id)));
 
   server.registerTool('artex_external_worker_jobs', {
     title: 'List external Codex worker jobs',
     description: 'Read bounded status metadata for recent jobs in one task. Raw output and approval details remain app-only.',
-    inputSchema: z.object({ task_id: id }), annotations: { readOnlyHint: true },
+    inputSchema: z.object({ task_id: id }), annotations: localRead,
   }, async ({ task_id }) => guarded(() => ({ jobs: (workers.listJobs(task_id).jobs as Array<Record<string, unknown>>)
     .map(workerMetadata) })));
 
   registerAppTool(server, 'artex_app_external_worker_jobs', {
     title: 'Show external worker jobs in app',
     description: 'App-only task job list including bounded approval details for direct user review.',
-    inputSchema: z.object({ task_id: id }), annotations: { readOnlyHint: true },
+    inputSchema: z.object({ task_id: id }), annotations: localRead,
     _meta: { ui: { resourceUri: graphUri, visibility: ['app'] } },
   }, async ({ task_id }) => guarded(() => workers.listJobs(task_id)));
 
   registerAppTool(server, 'artex_app_external_worker_status', {
     title: 'Show external worker status in app',
     description: 'App-only bounded job status including current approval request for direct user review.',
-    inputSchema: z.object({ job_id: z.string().min(1).max(128) }), annotations: { readOnlyHint: true },
+    inputSchema: z.object({ job_id: z.string().min(1).max(128) }), annotations: localRead,
     _meta: { ui: { resourceUri: graphUri, visibility: ['app'] } },
   }, async ({ job_id }) => guarded(() => workers.status(job_id)));
 
@@ -273,12 +298,14 @@ export function createMcpServer(store: GraphStore): McpServer {
     title: 'Cancel external Codex worker',
     description: 'Interrupt a running external Codex worker session.',
     inputSchema: z.object({ job_id: z.string().min(1).max(128) }),
+    annotations: localOverwrite,
   }, async ({ job_id }) => guarded(() => workerMetadata(workers.cancel(job_id))));
 
   registerAppTool(server, 'artex_app_cancel_external_worker', {
     title: 'Cancel external Codex worker in app',
     description: 'App-only user action to stop one running worker in the selected task.',
     inputSchema: z.object({ job_id: z.string().min(1).max(128), task_id: id }),
+    annotations: localOverwrite,
     _meta: { ui: { resourceUri: graphUri, visibility: ['app'] } },
   }, async ({ job_id, task_id }) => guarded(() => {
     const job = workers.status(job_id);
@@ -291,6 +318,7 @@ export function createMcpServer(store: GraphStore): McpServer {
     description: 'App-only decision for one bounded Codex tool approval request. Never exposed to a worker model.',
     inputSchema: z.object({ job_id: z.string().min(1).max(128), approval_id: z.string().min(1).max(128),
       decision: z.enum(['accept', 'decline']) }),
+    annotations: workerAction,
     _meta: { ui: { resourceUri: graphUri, visibility: ['app'] } },
   }, async ({ job_id, approval_id, decision }) => guardedAsync(async () => {
     if (decision === 'accept') {
@@ -315,6 +343,7 @@ export function createMcpServer(store: GraphStore): McpServer {
     inputSchema: z.object({ task_id: id, kind: z.enum(Object.keys(NODE_STATES) as [keyof typeof NODE_STATES, ...(keyof typeof NODE_STATES)[]]),
       state: z.string().min(1).max(24), payload: z.record(z.string(), z.unknown()),
       priority: z.number().int().min(-100).max(100).optional(), origin: z.string().min(1).max(120).optional(), ...attribution }),
+    annotations: localWrite,
   }, async args => guarded(() => store.addNode(args)));
 
   server.registerTool('artex_update_node', {
@@ -323,6 +352,7 @@ export function createMcpServer(store: GraphStore): McpServer {
     inputSchema: z.object({ task_id: id, node_id: id, expected_version: z.number().int().positive(),
       state: z.string().min(1).max(24).optional(), payload: z.record(z.string(), z.unknown()).optional(),
       priority: z.number().int().min(-100).max(100).optional(), ...attribution }),
+    annotations: localOverwrite,
   }, async args => guarded(() => store.updateNode(args)));
 
   server.registerTool('artex_set_intent_worker_model', {
@@ -331,6 +361,7 @@ export function createMcpServer(store: GraphStore): McpServer {
     inputSchema: z.object({ task_id: id, intent_id: id, model: z.string().min(1).max(160).optional(),
       access_program_override: z.enum(['standard', 'daybreakBlue']).nullable().optional(),
       expected_version: z.number().int().positive(), ...attribution }),
+    annotations: localOverwrite,
   }, async args => guarded(() => store.setIntentWorkerModel(args)));
 
   server.registerTool('artex_add_edge', {
@@ -338,17 +369,19 @@ export function createMcpServer(store: GraphStore): McpServer {
     description: 'Add one typed edge between nodes in the same task. Does not execute a workflow.',
     inputSchema: z.object({ task_id: id, src: id, dst: id,
       rel: z.enum(['spawns', 'derived_from', 'yields', 'proves', 'covers']), ...attribution }),
+    annotations: localWrite,
   }, async args => guarded(() => store.addEdge(args)));
 
   server.registerTool('artex_append_activity', {
     title: 'Append BreakMyDay activity',
     description: 'Add an attributed audit note. Store safe summaries and local proof references only.',
     inputSchema: z.object({ task_id: id, kind: z.string().min(1).max(64), summary: z.string().min(1).max(2000), ...attribution }),
+    annotations: localWrite,
   }, async args => guarded(() => store.appendActivity(args)));
 
   server.registerTool('artex_list_activity', {
     title: 'List BreakMyDay activity', description: 'Read recent attributed activity for one task.',
-    inputSchema: z.object({ task_id: id, limit: z.number().int().min(1).max(200).optional() }), annotations: { readOnlyHint: true },
+    inputSchema: z.object({ task_id: id, limit: z.number().int().min(1).max(200).optional() }), annotations: localRead,
   }, async ({ task_id, limit }) => guarded(() => ({ activity: store.listActivity(task_id, limit) })));
 
   server.registerTool('artex_upsert_asset', {
@@ -363,37 +396,41 @@ export function createMcpServer(store: GraphStore): McpServer {
         service_type: z.string().min(1).max(120).optional(), app_name: z.string().min(1).max(200).optional(),
         page_title: z.string().min(1).max(300).optional(), status_code: z.number().int().min(100).max(599).optional(),
       }).strict().optional(), ...attribution }),
+    annotations: localOverwrite,
   }, async args => guarded(() => store.upsertAsset(args)));
 
   server.registerTool('artex_list_assets', {
     title: 'List BreakMyDay assets', description: 'List bounded metadata records from the shared local asset graph.',
     inputSchema: z.object({ limit: z.number().int().min(1).max(200).optional(),
       kind: z.enum(['company', 'root_domain', 'subdomain', 'ip', 'service', 'app', 'endpoint']).optional() }),
-    annotations: { readOnlyHint: true },
+    annotations: localRead,
   }, async ({ limit, kind }) => guarded(() => ({ assets: store.listAssets(limit, kind) })));
 
   server.registerTool('artex_add_asset_edge', {
     title: 'Link BreakMyDay assets', description: 'Record a typed edge between existing asset nodes without contacting them.',
     inputSchema: z.object({ src_asset_id: id, dst_asset_id: id,
       rel: z.enum(['contains', 'resolves_to', 'related_to']), ...attribution }),
+    annotations: localWrite,
   }, async args => guarded(() => store.addAssetEdge(args)));
 
   server.registerTool('artex_link_task_asset', {
     title: 'Link BreakMyDay task to asset',
     description: 'Record task scope and coverage flags as metadata. This does not authorize or execute target traffic.',
     inputSchema: z.object({ task_id: id, asset_id: id, in_scope: z.boolean(), tested: z.boolean(), ...attribution }),
+    annotations: localOverwrite,
   }, async args => guarded(() => store.linkTaskAsset(args)));
 
   server.registerTool('artex_anchor_node_asset', {
     title: 'Anchor BreakMyDay node to asset',
     description: 'Link a task graph node to an asset already linked to that task.',
     inputSchema: z.object({ task_id: id, node_id: id, asset_id: id, ...attribution }),
+    annotations: localWrite,
   }, async args => guarded(() => store.anchorNodeAsset(args)));
 
   server.registerTool('artex_asset_refs', {
     title: 'BreakMyDay asset references',
     description: 'Read up to 200 short summaries of intents, facts, and findings anchored to one task asset.',
-    inputSchema: z.object({ task_id: id, asset_id: id }), annotations: { readOnlyHint: true },
+    inputSchema: z.object({ task_id: id, asset_id: id }), annotations: localRead,
   }, async ({ task_id, asset_id }) => guarded(() => store.assetRefs(task_id, asset_id)));
 
   return server;

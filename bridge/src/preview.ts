@@ -167,6 +167,8 @@ export class GraphPreview {
       this.store.explorationGraph(this.selectedTask(url, link)));
     if (req.method === 'GET' && route === 'coverage') return json(res, 200,
       this.store.coverageGraph(this.selectedTask(url, link)));
+    if (req.method === 'GET' && route === 'activity') return json(res, 200,
+      { activity: this.store.listActivity(this.selectedTask(url, link), 100) });
     if (req.method === 'GET' && route === 'openai-models') {
       if (!this.workers) throw new Error('Codex workers unavailable');
       return json(res, 200, await this.workers.listOpenAIModels());

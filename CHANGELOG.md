@@ -1,0 +1,22 @@
+# Changelog
+
+## 0.7.0 — 2026-12-04
+
+- Added Findings and Activity views alongside exploration and asset coverage.
+  Findings show the recorded claim and its ancestor path in the research graph;
+  Activity shows recent task events in live views.
+- Made the main chat the BreakMyDay coordinator for authorized pentest requests:
+  it relays scoped work through a planner and workers and can give a digest on
+  request. Completed job reports are available through a task-bound MCP tool
+  and are labeled unverified until the evidence is checked.
+- Improved the model Settings GUI with source and provider selectors for each
+  intent, eligible defaults for new tasks, live run readiness, and clearer
+  external API key guidance.
+- Fixed graph tab changes during loading, empty exploration guidance, and stale
+  interaction after a failed refresh.
+- Added explicit risk annotations to all MCP tools and regression checks for
+  the listed tool metadata.
+
+The local worker harness, graph store, and packaged skills remain within the
+desktop plugin. ChatGPT desktop host integration and public listing review
+still require separate validation; see [PUBLISHING.md](PUBLISHING.md).

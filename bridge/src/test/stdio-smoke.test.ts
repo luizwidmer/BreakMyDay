@@ -44,7 +44,9 @@ test('bundled stdio server lists tools, calls health, and serves graph App resou
     assert.ok(init.capabilities);
     child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
     const listed = await request('tools/list', {});
-    const tools = listed.tools as { name: string; _meta?: { ui?: { resourceUri?: string; visibility?: string[] } } }[];
+    const tools = listed.tools as { name: string;
+      annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; openWorldHint?: boolean };
+      _meta?: { ui?: { resourceUri?: string; visibility?: string[] } } }[];
     const names = tools.map(t => t.name);
     assert.ok(names.includes('artex_exploration_graph'));
     assert.ok(names.includes('artex_coverage_graph'));
@@ -53,6 +55,25 @@ test('bundled stdio server lists tools, calls health, and serves graph App resou
     assert.ok(names.includes('artex_set_intent_worker_model'));
     assert.ok(names.includes('artex_graph_preview'));
     assert.ok(names.includes('artex_provider_profiles'));
+    assert.ok(names.includes('artex_worker_result'));
+    for (const tool of tools) {
+      assert.equal(typeof tool.annotations?.readOnlyHint, 'boolean', `${tool.name} readOnlyHint`);
+      assert.equal(typeof tool.annotations?.destructiveHint, 'boolean', `${tool.name} destructiveHint`);
+      assert.equal(typeof tool.annotations?.openWorldHint, 'boolean', `${tool.name} openWorldHint`);
+    }
+    const hints = (name: string) => {
+      const annotations = tools.find(t => t.name === name)?.annotations;
+      assert.ok(annotations, `missing ${name} annotations`);
+      return [annotations.readOnlyHint, annotations.destructiveHint, annotations.openWorldHint];
+    };
+    assert.deepEqual(hints('artex_health'), [true, false, false]);
+    assert.deepEqual(hints('artex_worker_result'), [true, false, false]);
+    assert.deepEqual(hints('artex_create_task'), [false, false, false]);
+    assert.deepEqual(hints('artex_set_task_models'), [false, true, false]);
+    assert.deepEqual(hints('artex_delete_provider_profile'), [false, true, false]);
+    assert.deepEqual(hints('artex_test_provider_profile'), [false, false, true]);
+    assert.deepEqual(hints('artex_launch_external_worker'), [false, true, true]);
+    assert.deepEqual(hints('artex_decide_external_worker_approval'), [false, true, true]);
     for (const name of ['artex_save_provider_profile', 'artex_delete_provider_profile',
       'artex_test_provider_profile', 'artex_app_external_worker_status',
       'artex_app_external_worker_jobs', 'artex_decide_external_worker_approval']) {
