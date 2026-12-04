@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>BreakMyDay graphs</title>
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="topbar">
+        <div>
+          <div class="eyebrow">BREAKMYDAY WORKBENCH</div>
+          <h1>Research graphs</h1>
+        </div>
+        <div id="state" class="state">Waiting for BreakMyDay data</div>
+      </header>
+      <div class="toolbar">
+        <div class="tabs" role="tablist" aria-label="BreakMyDay view">
+          <button id="exploration-tab" class="active" type="button" role="tab" aria-selected="true">Exploration graph</button>
+          <button id="coverage-tab" type="button" role="tab" aria-selected="false">Asset coverage</button>
+          <button id="settings-tab" type="button" role="tab" aria-selected="false">Model settings</button>
+        </div>
+        <label class="search-label">
+          <span>Find node</span>
+          <input id="search" type="search" placeholder="Search label, state, or ID" />
+        </label>
+        <button id="fit" type="button" class="secondary">Fit</button>
+        <button id="fullscreen" type="button" class="secondary">Expand</button>
+        <button id="refresh" type="button" class="secondary">Refresh</button>
+      </div>
+      <div id="truncation" class="truncation" role="status" hidden></div>
+      <section class="graph-area" aria-label="BreakMyDay graph">
+        <div id="graph"></div>
+        <div id="coverage-legend" class="coverage-legend" hidden>
+          <div id="coverage-stats" class="coverage-stats"></div>
+          <div class="coverage-kinds">
+            <span><i style="background:#64748b">▣</i>Company</span>
+            <span><i style="background:#6366f1">◎</i>Root domain</span>
+            <span><i style="background:#3b82f6">✣</i>Subdomain</span>
+            <span><i style="background:#0891b2">▤</i>IP</span>
+            <span><i style="background:#f59e0b">◉</i>Service</span>
+            <span><i style="background:#d946ef">▣</i>App</span>
+            <span><i style="background:#f43f5e">🔗</i>Endpoint</span>
+          </div>
+          <div class="coverage-statuses">
+            <span><i class="tested"></i>Tested</span>
+            <span><i class="untested"></i>Untested</span>
+            <span><i class="unclassified"></i>Scope unclassified</span>
+            <span><i class="out-scope"></i>Out of scope</span>
+          </div>
+          <p>Force-directed layout; drag nodes and scroll to zoom. The gray “⋯” is a fold node — click it to expand more.</p>
+        </div>
+        <div id="empty" class="empty">Choose a task graph in chat to view it here.</div>
+        <aside id="details" class="details" hidden>
+          <div class="details-head">
+            <div>
+              <div id="detail-kind" class="eyebrow"></div>
+              <h2 id="detail-title"></h2>
+            </div>
+            <button id="close-details" type="button" aria-label="Close details">×</button>
+          </div>
+          <dl id="detail-fields"></dl>
+        </aside>
+      </section>
+      <section id="settings-area" class="settings-area" aria-label="BreakMyDay model settings" hidden>
+        <div class="settings-content">
+          <div class="settings-heading">
+            <div>
+              <div class="eyebrow">MODEL ROUTING</div>
+              <h2>Planner and workers</h2>
+              <p>Choose models for future BreakMyDay intents. Saving a choice does not launch a worker or change this chat’s model.</p>
+            </div>
+            <span id="settings-task-badge" class="settings-task-badge">No task selected</span>
+          </div>
+          <div id="settings-feedback" class="settings-feedback" role="status" aria-live="polite" hidden></div>
+          <section class="task-switcher settings-card" aria-label="Choose BreakMyDay task">
+            <div class="task-switcher-main">
+              <div><label for="settings-task-select">Current task</label><select id="settings-task-select"><option value="">Loading tasks…</option></select></div>
+              <button id="new-task-toggle" type="button" class="secondary">New task</button>
+            </div>
+            <div id="new-task-panel" class="new-task-panel" hidden>
+              <div class="new-task-grid">
+                <div><label for="new-task-name">Name</label><input id="new-task-name" maxlength="160" placeholder="Research task" /></div>
+                <div><label for="new-task-mode">Research mode</label><select id="new-task-mode"><option value="offline">Offline</option><option value="owned_lab">Owned lab</option><option value="production">Production</option></select></div>
+              </div>
+              <label for="new-task-description">Description</label><textarea id="new-task-description" maxlength="4000" rows="2" placeholder="What this task covers"></textarea>
+              <label for="new-task-goal">Goal</label><textarea id="new-task-goal" maxlength="4000" rows="2" placeholder="What a successful investigation should establish"></textarea>
+              <p class="field-help">The new task starts paused. Planner and worker choices below are saved with it.</p>
+              <button id="create-task" type="button" class="primary-action">Create paused task</button>
+            </div>
+          </section>
+          <p class="field-help">Choose Standard or Daybreak Blue separately for BreakMyDay's OpenAI planner and workers. These selections do not change the current lead chat; use <code>/daybreak</code> in Codex for that chat.</p>
+          <div class="model-cards">
+            <section class="settings-card" aria-labelledby="planner-heading">
+              <div class="card-head"><span class="card-icon">◇</span><div><h3 id="planner-heading">Planner</h3><p>Research strategy and next intents</p></div></div>
+              <label for="planner-source">Model source</label>
+              <select id="planner-source"><option value="native">OpenAI via Codex</option><option value="external" disabled>External API — pending harness support</option></select>
+              <div id="planner-provider-row" hidden><label for="planner-provider">Provider profile</label><select id="planner-provider"></select></div>
+              <label for="planner-model">Model</label>
+              <input id="planner-model" list="native-model-options" spellcheck="false" autocomplete="off" placeholder="gpt-6-sol" />
+              <label for="planner-access-program">Access program</label>
+              <select id="planner-access-program"><option value="standard">Standard</option><option value="daybreakBlue">Daybreak Blue</option></select>
+              <p id="planner-daybreak-status" class="field-help">Codex checks availability for the chosen model and access program before this planner starts.</p>
+            </section>
+            <section class="settings-card" aria-labelledby="worker-heading">
+              <div class="card-head"><span class="card-icon">✧</span><div><h3 id="worker-heading">Worker default</h3><p>Applied to new and unoverridden intents</p></div></div>
+              <label for="worker-source">Model source</label>
+              <select id="worker-source"><option value="native">OpenAI via Codex</option><option value="external" disabled>External API — pending harness support</option></select>
+              <div id="worker-provider-row" hidden><label for="worker-provider">Provider profile</label><select id="worker-provider"></select></div>
+              <label for="worker-model">Model</label>
+              <input id="worker-model" list="native-model-options" spellcheck="false" autocomplete="off" placeholder="gpt-6-luna" />
+              <label for="worker-access-program">Access program</label>
+              <select id="worker-access-program"><option value="standard">Standard</option><option value="daybreakBlue">Daybreak Blue</option></select>
+              <p id="worker-daybreak-status" class="field-help">Codex checks availability for the chosen model and access program before this worker starts.</p>
+            </section>
+          </div>
+          <datalist id="native-model-options">
+            <option value="inherit" label="Use host default"></option>
+          </datalist>
+          <div class="settings-actions">
+            <button id="save-task-models" type="button" class="primary-action">Save task models</button>
+            <button id="reload-models" type="button" class="secondary">Reload settings</button>
+            <span id="settings-version" class="version-note"></span>
+          </div>
+          <section class="settings-card settings-wide" aria-labelledby="intent-models-heading">
+            <div class="card-head"><span class="card-icon">↳</span><div><h3 id="intent-models-heading">Intent overrides</h3><p>Assign a different model to a particular Codex worker</p></div></div>
+            <div id="intent-models" class="intent-models"><p class="field-help">Choose a BreakMyDay task to see its intents.</p></div>
+          </section>
+          <section class="settings-card settings-wide" aria-labelledby="worker-jobs-heading">
+            <div class="card-head"><span class="card-icon">▤</span><div><h3 id="worker-jobs-heading">Codex worker runs</h3><p>Actual model, access program, and requests awaiting your approval</p></div></div>
+            <div id="worker-jobs" class="worker-jobs"><p class="field-help">No worker runs loaded.</p></div>
+            <button id="refresh-worker-jobs" type="button" class="secondary">Refresh runs</button>
+          </section>
+          <section class="settings-card settings-wide" aria-labelledby="launch-heading">
+            <div class="card-head"><span class="card-icon">▶</span><div><h3 id="launch-heading">Run planner or worker</h3><p>OpenAI models use the saved Standard or Daybreak Blue choice; external API profiles use their configured provider</p></div></div>
+            <div id="launch-readiness" class="provider-pending"></div>
+            <div class="launch-grid">
+              <div><label for="launch-role">Role</label><select id="launch-role"><option value="worker">Worker intent</option><option value="planner">Planner</option></select></div>
+              <div id="launch-intent-wrap"><label for="launch-intent">Intent</label><select id="launch-intent"></select></div>
+            </div>
+            <label for="launch-workspace">Codex workspace directory</label><input id="launch-workspace" spellcheck="false" autocomplete="off" placeholder="Absolute local workspace path" />
+            <label for="launch-scope">Scope and constraints</label><textarea id="launch-scope" rows="3" maxlength="2000" placeholder="What the worker may investigate or change"></textarea>
+            <label for="launch-prompt">Worker instructions</label><textarea id="launch-prompt" rows="4" maxlength="4000" placeholder="The specific task for this run"></textarea>
+            <div class="access-choice" role="group" aria-label="Access for this run">
+              <label><input id="access-approve" type="radio" name="access-mode" value="approve_for_me" checked /><span><strong>Approve for me</strong><small>Can edit this workspace; an automatic reviewer checks sandbox escapes. Custom providers may need Codex auto-review support.</small></span></label>
+              <label><input id="access-full" type="radio" name="access-mode" value="full_access" /><span><strong>Full access</strong><small>No Codex sandbox or approval prompts for this run; can access files and network beyond this workspace.</small></span></label>
+            </div>
+            <div class="launch-actions"><button id="open-task" type="button" class="secondary">Open paused task</button><button id="launch-worker" type="button" class="primary-action">Start Codex run</button></div>
+          </section>
+          <section class="settings-card settings-wide provider-card" aria-labelledby="provider-heading">
+            <div class="card-head"><span class="card-icon">◎</span><div><h3 id="provider-heading">External API providers</h3><p>OpenAI Responses-compatible endpoints and models</p></div></div>
+            <div id="provider-settings" class="provider-settings">
+              <div class="provider-pending"><strong>Provider worker support is being checked.</strong><p>External workers must run end to end through a Codex-compatible harness. No API key or provider is active from this view yet.</p></div>
+            </div>
+          </section>
+        </div>
+      </section>
+      <footer class="footer">
+        <span id="summary">Read-only view · graph data has not been loaded.</span>
+        <span>Drag to pan · scroll to zoom · select a node for details</span>
+      </footer>
+    </main>
+    <script type="module" src="./src/mcp-app.ts"></script>
+  </body>
+</html>

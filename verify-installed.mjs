@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
+import { createInterface } from 'node:readline';
+
+const serverPath = process.argv[2];
+if (!serverPath || !isAbsolute(serverPath)) {
+  throw new Error('Pass the absolute installed server/index.js path');
+}
+const projectRoot = resolve(import.meta.dirname);
+const temp = mkdtempSync(join(projectRoot, '.test-tmp-'));
+const resolvedTemp = resolve(temp);
+if (!resolvedTemp.startsWith(projectRoot + sep)) throw new Error('Unsafe test directory');
+const pluginRoot = dirname(dirname(serverPath));
+const child = spawn(process.execPath, [serverPath], {
+  cwd: pluginRoot,
+  env: { ...process.env, ARTEX_STATE_DB: join(temp, 'state.sqlite') },
+  stdio: ['pipe', 'pipe', 'pipe'],
+});
+let stderr = '';
+child.stderr.on('data', chunk => { stderr += String(chunk); });
+const lines = createInterface({ input: child.stdout });
+const pending = new Map();
+lines.on('line', line => {
+  let response;
+  try { response = JSON.parse(line); } catch { return; }
+  if (typeof response.id === 'number') {
+    pending.get(response.id)?.(response);
+    pending.delete(response.id);
+  }
+});
+let seq = 0;
+async function request(method, params = {}) {
+  const id = ++seq;
+  const answer = new Promise((resolveAnswer, reject) => {
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      reject(new Error(`MCP ${method} timed out: ${stderr}`));
+    }, 5000);
+    pending.set(id, response => { clearTimeout(timer); resolveAnswer(response); });
+  });
+  child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+  const response = await answer;
+  if (response.error) throw new Error(`MCP ${method}: ${JSON.stringify(response.error)}`);
+  return response.result;
+}
+
+try {
+  await request('initialize', {
+    protocolVersion: '2025-11-25', capabilities: {},
+    clientInfo: { name: 'artex-installed-check', version: '0.1.0' },
+  });
+  child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
+  const listed = await request('tools/list');
+  const names = listed.tools.map(tool => tool.name);
+  for (const name of ['artex_create_task', 'artex_exploration_graph', 'artex_coverage_graph',
+    'artex_graph_preview', 'artex_set_task_models', 'artex_set_intent_worker_model',
+    'artex_openai_models', 'artex_launch_openai_worker',
+    'artex_app_openai_models', 'artex_app_launch_openai_worker']) {
+    assert.ok(names.includes(name), `${name} missing`);
+  }
+  for (const skill of ['artex-codex', 'api-pentesting-toolkit', 'bug-bounty-research']) {
+    assert.ok(existsSync(join(pluginRoot, 'skills', skill, 'SKILL.md')), `${skill} missing`);
+  }
+  const health = await request('tools/call', { name: 'artex_health', arguments: {} });
+  assert.equal(health.structuredContent.autonomous_execution, false);
+  const created = await request('tools/call', { name: 'artex_create_task', arguments: {
+    name: 'Synthetic install check', description: 'Local fixture only',
+    goal: 'Check graph persistence without target requests', mode: 'offline',
+    planner_model: 'SOL 6.1', worker_model: 'Luna 6',
+    actor: 'installer', provenance: 'synthetic package check',
+  } });
+  assert.equal(created.structuredContent.status, 'paused');
+  assert.equal(created.structuredContent.planner_model, 'gpt-6.1-sol');
+  assert.equal(created.structuredContent.worker_model, 'gpt-6-luna');
+  assert.equal(created.structuredContent.planner_access_program, 'standard');
+  assert.equal(created.structuredContent.worker_access_program, 'standard');
+  const graph = await request('tools/call', { name: 'artex_exploration_graph', arguments: {
+    task_id: created.structuredContent.id,
+  } });
+  assert.equal(graph.structuredContent.paused, true);
+  assert.ok(graph.structuredContent.nodes.length >= 2);
+  const resource = await request('resources/read', { uri: 'ui://artex/graphs.html' });
+  assert.equal(resource.contents[0].mimeType, 'text/html;profile=mcp-app');
+  const preview = await request('tools/call', { name: 'artex_graph_preview', arguments: {
+    task_id: created.structuredContent.id,
+  } });
+  const page = await fetch(preview.structuredContent.url);
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /artex-snapshot-data/);
+  console.log('Installed ARTEX plugin: bundled skills, model preferences, paused graph, MCP App, and Codex preview passed');
+} finally {
+  child.stdin.end();
+  const exit = once(child, 'exit');
+  child.kill();
+  await exit;
+  lines.close();
+  rmSync(resolvedTemp, { recursive: true, force: true });
+}

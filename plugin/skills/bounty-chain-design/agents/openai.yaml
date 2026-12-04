@@ -1,0 +1,4 @@
+interface:
+  display_name: "Bounty Chain Design"
+  short_description: "Compose proven capabilities without borrowing authority"
+  default_prompt: "Use $bounty-chain-design to test whether these observed capabilities form a real, scoped chain."

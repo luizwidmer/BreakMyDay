@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { join, resolve, sep } from 'node:path';
+import { test } from 'node:test';
+import { ExternalWorkerManager, openaiTurnAccess, parseOpenAIModels,
+  requireOpenAIModelProgram } from '../codex-app-server.js';
+import { assertOpenAILaunchSelectionUnchanged, captureOpenAILaunchSelection } from '../launch-confirmation.js';
+import { GraphStore } from '../store.js';
+
+test('Codex access-program parameter is explicit for OpenAI and absent for external providers', () => {
+  assert.deepEqual(openaiTurnAccess('standard'), { cyberAccessProgram: 'standard' });
+  assert.deepEqual(openaiTurnAccess('daybreakBlue'), { cyberAccessProgram: 'daybreakBlue' });
+  assert.deepEqual(openaiTurnAccess(undefined), {});
+  const models = parseOpenAIModels({ data: [
+    { id: 'gpt-6.1-sol', displayName: 'GPT-6.1-Sol',
+      availableAccessPrograms: { cyber: ['standard'] } },
+    { id: 'gpt-6-luna', displayName: 'GPT-6-Luna',
+      availableAccessPrograms: { cyber: ['standard', 'daybreakBlue'] } },
+    { id: 'gpt-daybreak-blue-latest', displayName: 'Daybreak Blue',
+      availableAccessPrograms: { cyber: ['daybreakBlue'] } },
+  ] });
+  assert.deepEqual(models.map(model => [model.id, model.standard_available, model.daybreak_blue_available]), [
+    ['gpt-6.1-sol', true, false], ['gpt-6-luna', true, true],
+    ['gpt-daybreak-blue-latest', false, true],
+  ]);
+  assert.equal(models.some(model => model.id === 'gpt-6.1-sol' && model.daybreak_blue_available), false);
+  assert.throws(() => requireOpenAIModelProgram(models, 'gpt-6.1-sol', 'daybreakBlue'),
+    /daybreakBlue is unavailable for gpt-6\.1-sol/);
+  assert.doesNotThrow(() => requireOpenAIModelProgram(models, 'gpt-6.1-sol', 'standard'));
+  assert.doesNotThrow(() => requireOpenAIModelProgram(models, 'gpt-6-luna', 'daybreakBlue'));
+  assert.throws(() => requireOpenAIModelProgram(models, 'gpt-unknown', 'standard'), /unavailable/);
+});
+
+test('external provider dispatch refuses a Daybreak preference before contacting provider', async () => {
+  const dir = mkdtempSync(join(process.cwd(), '.test-tmp-external-daybreak-'));
+  const store = new GraphStore(join(dir, 'state.sqlite'));
+  try {
+    const meta = { actor: 'test', provenance: 'synthetic offline' };
+    store.upsertProviderProfile({ id: 'p_synthetic', name: 'Synthetic',
+      base_url: 'http://127.0.0.1:1234/v1', model: 'test-model' });
+    const task = store.createTask({ name: 'External mismatch', description: 'No target',
+      goal: 'Refuse implicit fallback', mode: 'offline',
+      worker_model: 'api:p_synthetic/test-model', worker_access_program: 'daybreakBlue', ...meta });
+    const taskId = String(task.id);
+    const intent = store.addNode({ task_id: taskId, kind: 'intent', state: 'open',
+      payload: { summary: 'Synthetic intent' }, ...meta });
+    const open = store.setTaskStatus({ task_id: taskId, status: 'open', reason: 'Synthetic check',
+      expected_version: Number(task.version), ...meta });
+    await assert.rejects(new ExternalWorkerManager(store).launch({ task_id: taskId,
+      intent_id: String(intent.id), role: 'worker', prompt: 'No action',
+      scope_summary: 'Synthetic local policy check only.', workspace_dir: process.cwd(),
+      expected_version: Number(open.version) }), /Daybreak Blue cannot be used/);
+  } finally {
+    store.close();
+    const target = resolve(dir);
+    if (!target.startsWith(resolve(process.cwd()) + sep)) throw new Error('unsafe external test cleanup');
+    rmSync(target, { recursive: true, force: true });
+  }
+});
+
+test('planner and worker OpenAI programs are independent and intent override is versioned', () => {
+  const dir = mkdtempSync(join(process.cwd(), '.test-tmp-openai-access-'));
+  const store = new GraphStore(join(dir, 'state.sqlite'));
+  try {
+    const meta = { actor: 'test', provenance: 'synthetic offline' };
+    const task = store.createTask({ name: 'Separate access modes', description: 'No target',
+      goal: 'Check exact saved model and access selection', mode: 'offline',
+      planner_model: 'gpt-6.1-sol', planner_access_program: 'standard',
+      worker_model: 'gpt-6-luna', worker_access_program: 'daybreakBlue', ...meta });
+    const taskId = String(task.id);
+    const intent = store.addNode({ task_id: taskId, kind: 'intent', state: 'open',
+      payload: { summary: 'Synthetic intent' }, ...meta });
+    const plannerInput = { task_id: taskId, role: 'planner' as const,
+      expected_version: Number(task.version) };
+    const workerInput = { task_id: taskId, role: 'worker' as const, intent_id: String(intent.id),
+      expected_version: Number(task.version) };
+    const planner = captureOpenAILaunchSelection(store, plannerInput);
+    assert.deepEqual([planner.model, planner.access_program], ['gpt-6.1-sol', 'standard']);
+    const beforeOverride = captureOpenAILaunchSelection(store, workerInput);
+    assert.deepEqual([beforeOverride.model, beforeOverride.access_program], ['gpt-6-luna', 'daybreakBlue']);
+    const changed = store.setIntentWorkerModel({ task_id: taskId, intent_id: String(intent.id),
+      access_program_override: 'standard', expected_version: Number(intent.version), ...meta });
+    assert.equal(changed.worker_access_program_override, 'standard');
+    assert.throws(() => assertOpenAILaunchSelectionUnchanged(store, workerInput, beforeOverride),
+      /version conflict|changed/);
+    const afterOverride = { ...workerInput, expected_version: Number(store.getTask(taskId).version) };
+    const selected = captureOpenAILaunchSelection(store, afterOverride);
+    assert.equal(selected.model, 'gpt-6-luna');
+    assert.equal(selected.access_program, 'standard');
+    const nodes = store.explorationGraph(taskId).nodes as Array<{ id: string; requested_worker_access_program: string }>;
+    assert.equal(nodes.find(node => node.id === String(intent.id))?.requested_worker_access_program, 'standard');
+    store.setIntentWorkerModel({ task_id: taskId, intent_id: String(intent.id),
+      access_program_override: null, expected_version: Number(changed.version), ...meta });
+    const restored = captureOpenAILaunchSelection(store,
+      { ...workerInput, expected_version: Number(store.getTask(taskId).version) });
+    assert.equal(restored.access_program, 'daybreakBlue');
+    assert.throws(() => store.setTaskModels({ task_id: taskId, planner_access_program: 'unsupported' as never,
+      expected_version: Number(store.getTask(taskId).version), ...meta }), /access program/);
+  } finally {
+    store.close();
+    const target = resolve(dir);
+    if (!target.startsWith(resolve(process.cwd()) + sep)) throw new Error('unsafe access test cleanup');
+    rmSync(target, { recursive: true, force: true });
+  }
+});

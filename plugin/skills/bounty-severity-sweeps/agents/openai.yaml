@@ -1,0 +1,3 @@
+interface:
+  display_name: "Bounty Severity Sweeps"
+  short_description: "Trace CVE methods across every severity level"

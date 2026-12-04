@@ -1,0 +1,3 @@
+interface:
+  display_name: "Bounty Workflow Invariants"
+  short_description: "Test approval, revocation, replay, and lasting state"

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "artex-codex",
+  "version": "0.6.0",
+  "description": "BreakMyDay research graph with per-role OpenAI Daybreak settings and external providers. Inspired by ARTEX.",
+  "homepage": "https://github.com/luizwidmer/BreakMyDay",
+  "repository": "https://github.com/luizwidmer/BreakMyDay",
+  "license": "MIT",
+  "author": { "name": "Luiz Widmer" },
+  "keywords": ["breakmyday", "artex", "codex", "research", "graph"],
+  "extensions": {
+    "com.openai": {
+      "requires_local_executor": true,
+      "interface": {
+        "displayName": "BreakMyDay",
+        "developerName": "Luiz Widmer",
+        "shortDescription": "Research graph for Codex",
+        "longDescription": "Coordinate research with independent planner and worker Daybreak settings, external provider profiles, bundled research skills, and an interactive graph view. Inspired by ARTEX.",
+        "category": "Security",
+        "capabilities": ["Interactive"],
+        "defaultPrompt": "Open my BreakMyDay research graph and show the paused tasks."
+      }
+    }
+  }
+}

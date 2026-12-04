@@ -1,0 +1,24 @@
+{
+  "name": "artex-mcp-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local ARTEX-style graph state for native Codex workers",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "npm run typecheck && esbuild src/stdio.ts --bundle --platform=node --format=esm --target=node26 --outfile=dist/index.js",
+    "test": "npm run build && tsx --test src/test/*.test.ts",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/ext-apps": "2.0.4",
+    "@modelcontextprotocol/server": "2.4.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "esbuild": "0.28.2",
+    "tsx": "4.20.6",
+    "typescript": "6.0.2"
+  }
+}

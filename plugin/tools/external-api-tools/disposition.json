@@ -1,0 +1,611 @@
+{
+  "schema_version": 1,
+  "classifications": {
+    "http://www.cookiecadger.com": {
+      "kind": "desktop",
+      "local_install": "conditional",
+      "use_mode": "target-bound",
+      "note": "Local application. Use only with scoped traffic and check its separate license."
+    },
+    "https://cirt.net/nikto2": {
+      "kind": "cli",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "CLI project. Network use requires an explicit scoped target and bounded inputs."
+    },
+    "https://crt.sh": {
+      "kind": "web-service",
+      "local_install": "no",
+      "use_mode": "site",
+      "note": "Hosted site or SaaS; no local package at this link."
+    },
+    "https://csp-evaluator.withgoogle.com": {
+      "kind": "web-service",
+      "local_install": "no",
+      "use_mode": "site",
+      "note": "Hosted site or SaaS; no local package at this link."
+    },
+    "https://curl.se": {
+      "kind": "cli",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "CLI project. Network use requires an explicit scoped target and bounded inputs."
+    },
+    "https://editor.swagger.io": {
+      "kind": "web-app",
+      "local_install": "conditional",
+      "use_mode": "offline",
+      "note": "Browser application. Optional local hosting is separate from a CLI install."
+    },
+    "https://gatling.io": {
+      "kind": "cli",
+      "local_install": "conditional",
+      "use_mode": "target-bound",
+      "note": "Load platform; installation and use depend on license and permitted traffic volume."
+    },
+    "https://gchq.github.io/cyberchef": {
+      "kind": "web-app",
+      "local_install": "conditional",
+      "use_mode": "offline",
+      "note": "Browser application. Optional local hosting is separate from a CLI install."
+    },
+    "https://gettaurus.org": {
+      "kind": "cli",
+      "local_install": "conditional",
+      "use_mode": "target-bound",
+      "note": "Load-test orchestrator; restrict to isolated lab or expressly permitted volume."
+    },
+    "https://github.com/0xzdh/tokenspray": {
+      "kind": "invalid-link",
+      "local_install": "no",
+      "use_mode": "none",
+      "note": "Linked GitHub project returned HTTP 404 in the 2026-12-02 upstream check."
+    },
+    "https://github.com/aivist/aivist-verify": {
+      "kind": "cli",
+      "local_install": "conditional",
+      "use_mode": "target-bound",
+      "note": "Review the repository license and packaging before installation."
+    },
+    "https://github.com/antichown/sessionhijackingtoolkit": {
+      "kind": "invalid-link",
+      "local_install": "no",
+      "use_mode": "none",
+      "note": "Linked GitHub project returned HTTP 404 in the 2026-12-02 upstream check."
+    },
+    "https://github.com/antirez/hping": {
+      "kind": "cli",
+      "local_install": "conditional",
+      "use_mode": "target-bound",
+      "note": "Raw-packet generator needs elevated privileges; lab use only."
+    },
+    "https://github.com/apis-guru/graphql-voyager": {
+      "kind": "web-app",
+      "local_install": "conditional",
+      "use_mode": "offline",
+      "note": "Browser application. Optional local hosting is separate from a CLI install."
+    },
+    "https://github.com/ascit31/dark-moon": {
+      "kind": "server-platform",
+      "local_install": "conditional",
+      "use_mode": "self-hosted",
+      "note": "Autonomous multi-agent platform; deploy only in an isolated lab after source and dependency review."
+    },
+    "https://github.com/assetnote/kiterunner": {
+      "kind": "cli",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "CLI project. Network use requires an explicit scoped target and bounded inputs."
+    },
+    "https://github.com/awslabs/cors-scanner": {
+      "kind": "invalid-link",
+      "local_install": "no",
+      "use_mode": "none",
+      "note": "Linked GitHub project returned HTTP 404 in the 2026-12-02 upstream check."
+    },
+    "https://github.com/azure/api-hammer": {
+      "kind": "invalid-link",
+      "local_install": "no",
+      "use_mode": "none",
+      "note": "Linked GitHub project returned HTTP 404 in the 2026-12-02 upstream check."
+    },
+    "https://github.com/bishopfox/gadgetprobe": {
+      "kind": "extension",
+      "local_install": "conditional",
+      "use_mode": "target-bound",
+      "note": "Burp extension and Java library, not a standalone CLI; use requires a compatible Burp environment and scoped traffic."
+    },
+    "https://github.com/blechschmidt/massdns": {
+      "kind": "cli",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "CLI project. Network use requires an explicit scoped target and bounded inputs."
+    },
+    "https://github.com/bola-detector": {
+      "kind": "invalid-link",
+      "local_install": "no",
+      "use_mode": "none",
+      "note": "Linked GitHub project returned HTTP 404 in the 2026-12-02 upstream check."
+    },
+    "https://github.com/brendan-rius/c-jwt-cracker": {
+      "kind": "cli",
+      "local_install": "conditional",
+      "use_mode": "offline-lab",
+      "note": "Offline JWT secret guessing; use only owned synthetic keys or expressly authorized material."
+    },
+    "https://github.com/codingo/nosqlmap": {
+      "kind": "cli",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "Older source; confirm maintenance and dependencies before running."
+    },
+    "https://github.com/codingo/sessionfixationtester": {
+      "kind": "invalid-link",
+      "local_install": "no",
+      "use_mode": "none",
+      "note": "Linked GitHub project returned HTTP 404 in the 2026-12-02 upstream check."
+    },
+    "https://github.com/commixproject/commix": {
+      "kind": "cli",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "CLI project. Network use requires an explicit scoped target and bounded inputs."
+    },
+    "https://github.com/cure53/csrf-tester": {
+      "kind": "invalid-link",
+      "local_install": "no",
+      "use_mode": "none",
+      "note": "Linked GitHub project returned HTTP 404 in the 2026-12-02 upstream check."
+    },
+    "https://github.com/doyensec/graphql-raider": {
+      "kind": "invalid-link",
+      "local_install": "no",
+      "use_mode": "none",
+      "note": "Linked GitHub project returned HTTP 404 in the 2026-12-02 upstream check."
+    },
+    "https://github.com/escape-technologies/cloudfinder": {
+      "kind": "cli",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "CLI project. Network use requires an explicit scoped target and bounded inputs."
+    },
+    "https://github.com/escape-technologies/goctopus": {
+      "kind": "cli",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "CLI project. Network use requires an explicit scoped target and bounded inputs."
+    },
+    "https://github.com/escape-technologies/graphman": {
+      "kind": "cli",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "CLI project. Network use requires an explicit scoped target and bounded inputs."
+    },
+    "https://github.com/ffuf/ffuf": {
+      "kind": "cli",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "CLI project. Network use requires an explicit scoped target and bounded inputs."
+    },
+    "https://github.com/fuzzapi": {
+      "kind": "invalid-link",
+      "local_install": "no",
+      "use_mode": "none",
+      "note": "Organization page, not an installable repository."
+    },
+    "https://github.com/gkbrk/slowloris": {
+      "kind": "cli",
+      "local_install": "conditional",
+      "use_mode": "isolated-lab",
+      "note": "Denial-of-service utility; isolated lab only."
+    },
+    "https://github.com/google/gfuzz": {
+      "kind": "invalid-link",
+      "local_install": "no",
+      "use_mode": "none",
+      "note": "Linked GitHub project returned HTTP 404 in the 2026-12-02 upstream check."
+    },
+    "https://github.com/google/tsunami-security-scanner": {
+      "kind": "cli",
+      "local_install": "conditional",
+      "use_mode": "target-bound",
+      "note": "Scanner plugins may be intrusive; review each plugin and constrain the target."
+    },
+    "https://github.com/jtpereyda/boofuzz": {
+      "kind": "cli",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "Fuzzing can affect availability; use an isolated lab or expressly permitted bounded target."
+    },
+    "https://github.com/laluka/fuzzapi": {
+      "kind": "invalid-link",
+      "local_install": "no",
+      "use_mode": "none",
+      "note": "Linked GitHub project returned HTTP 404 in the 2026-12-02 upstream check."
+    },
+    "https://github.com/lc/gau": {
+      "kind": "cli",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "CLI project. Network use requires an explicit scoped target and bounded inputs."
+    },
+    "https://github.com/michenriksen/aquatone": {
+      "kind": "cli",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "Archived upstream project; inspect its release and dependencies before use."
+    },
+    "https://github.com/microsoft/restler-fuzzer": {
+      "kind": "cli",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "Stateful REST fuzzer can mutate resources; constrain to a lab or authorized target."
+    },
+    "https://github.com/moond4rk/hackbrowserdata": {
+      "kind": "cli",
+      "local_install": "conditional",
+      "use_mode": "owned-disposable-profile",
+      "note": "Extracts local browser credentials; use only on an owned disposable profile."
+    },
+    "https://github.com/nccgroup/iam-vulnerability-scanner": {
+      "kind": "invalid-link",
+      "local_install": "no",
+      "use_mode": "none",
+      "note": "Linked GitHub project returned HTTP 404 in the 2026-12-02 upstream check."
+    },
+    "https://github.com/oauth2-proxy/oauth2-proxy": {
+      "kind": "server-platform",
+      "local_install": "conditional",
+      "use_mode": "self-hosted",
+      "note": "Authentication reverse proxy, not an OAuth testing tool despite the list description."
+    },
+    "https://github.com/owasp/amass": {
+      "kind": "cli",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "CLI project. Network use requires an explicit scoped target and bounded inputs."
+    },
+    "https://github.com/projectdiscovery/subfinder": {
+      "kind": "cli",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "CLI project. Network use requires an explicit scoped target and bounded inputs."
+    },
+    "https://github.com/qllone/authanalyzer": {
+      "kind": "invalid-link",
+      "local_install": "no",
+      "use_mode": "none",
+      "note": "Linked GitHub project returned HTTP 404 in the 2026-12-02 upstream check."
+    },
+    "https://github.com/quitten/autorize": {
+      "kind": "extension",
+      "local_install": "conditional",
+      "use_mode": "target-bound",
+      "note": "Requires a host app. Review the extension and target scope before enabling it."
+    },
+    "https://github.com/retirejs/retire.js": {
+      "kind": "cli",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "CLI project. Network use requires an explicit scoped target and bounded inputs."
+    },
+    "https://github.com/ropnop/kerbrute": {
+      "kind": "cli",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "CLI project. Network use requires an explicit scoped target and bounded inputs."
+    },
+    "https://github.com/s0md3v/arjun": {
+      "kind": "cli",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "Parameter discovery sends requests; set a bounded authorized target."
+    },
+    "https://github.com/s0md3v/authanalyzer": {
+      "kind": "invalid-link",
+      "local_install": "no",
+      "use_mode": "none",
+      "note": "Linked GitHub project returned HTTP 404 in the 2026-12-02 upstream check."
+    },
+    "https://github.com/s0md3v/xsstrike": {
+      "kind": "cli",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "CLI project. Network use requires an explicit scoped target and bounded inputs."
+    },
+    "https://github.com/samlraider/samlraider": {
+      "kind": "extension",
+      "local_install": "conditional",
+      "use_mode": "target-bound",
+      "note": "Requires a host app. Review the extension and target scope before enabling it."
+    },
+    "https://github.com/securityinnovation/authmatrix": {
+      "kind": "extension",
+      "local_install": "conditional",
+      "use_mode": "target-bound",
+      "note": "Requires a host app. Review the extension and target scope before enabling it."
+    },
+    "https://github.com/ticarpi/jwt_tool": {
+      "kind": "cli",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "CLI project. Network use requires an explicit scoped target and bounded inputs."
+    },
+    "https://github.com/tomnomnom/httprobe": {
+      "kind": "cli",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "CLI project. Network use requires an explicit scoped target and bounded inputs."
+    },
+    "https://github.com/tomnomnom/waybackurls": {
+      "kind": "cli",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "CLI project. Network use requires an explicit scoped target and bounded inputs."
+    },
+    "https://github.com/xmendez/wfuzz": {
+      "kind": "cli",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "CLI project. Network use requires an explicit scoped target and bounded inputs."
+    },
+    "https://gitlab.com/akihe/radamsa": {
+      "kind": "cli",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "CLI project. Network use requires an explicit scoped target and bounded inputs."
+    },
+    "https://grafana.com": {
+      "kind": "server-platform",
+      "local_install": "conditional",
+      "use_mode": "self-hosted",
+      "note": "Service platform; deployment requires separate resources and configuration."
+    },
+    "https://hoppscotch.io": {
+      "kind": "web-app",
+      "local_install": "conditional",
+      "use_mode": "offline",
+      "note": "Browser application. Optional local hosting is separate from a CLI install."
+    },
+    "https://httptoolkit.tech": {
+      "kind": "desktop",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "Local application. Use only with scoped traffic and check its separate license."
+    },
+    "https://jmeter.apache.org": {
+      "kind": "desktop",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "Local application. Use only with scoped traffic and check its separate license."
+    },
+    "https://jwt.io": {
+      "kind": "web-service",
+      "local_install": "no",
+      "use_mode": "site",
+      "note": "Hosted site or SaaS; no local package at this link."
+    },
+    "https://k6.io": {
+      "kind": "cli",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "Load generator; use only where the live brief permits the volume."
+    },
+    "https://knoxss.me": {
+      "kind": "web-service",
+      "local_install": "no",
+      "use_mode": "site",
+      "note": "Hosted site or SaaS; no local package at this link."
+    },
+    "https://llvm.org/docs/libfuzzer.html": {
+      "kind": "documentation",
+      "local_install": "no",
+      "use_mode": "none",
+      "note": "Concept and LibFuzzer documentation, not a single API testing package."
+    },
+    "https://locust.io": {
+      "kind": "cli",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "Load generator; use only where the live brief permits the volume."
+    },
+    "https://mitmproxy.org": {
+      "kind": "cli",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "CLI project. Network use requires an explicit scoped target and bounded inputs."
+    },
+    "https://modheader.com": {
+      "kind": "extension",
+      "local_install": "conditional",
+      "use_mode": "target-bound",
+      "note": "Requires a host app. Review the extension and target scope before enabling it."
+    },
+    "https://newrelic.com": {
+      "kind": "web-service",
+      "local_install": "no",
+      "use_mode": "site",
+      "note": "Hosted site or SaaS; no local package at this link."
+    },
+    "https://nmap.org": {
+      "kind": "cli",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "CLI project. Network use requires an explicit scoped target and bounded inputs."
+    },
+    "https://nmap.org/nsedoc/scripts/http-headers.html": {
+      "kind": "documentation",
+      "local_install": "no",
+      "use_mode": "none",
+      "note": "Nmap NSE script documentation; bundled with Nmap."
+    },
+    "https://nmap.org/nsedoc/scripts/http-sessions.html": {
+      "kind": "invalid-link",
+      "local_install": "no",
+      "use_mode": "none",
+      "note": "Upstream URL returns HTTP 404; http-sessions.nse is absent from the verified Nmap 7.993 install."
+    },
+    "https://observatory.mozilla.org": {
+      "kind": "web-service",
+      "local_install": "no",
+      "use_mode": "site",
+      "note": "Hosted site or SaaS; no local package at this link."
+    },
+    "https://opentelemetry.io": {
+      "kind": "server-platform",
+      "local_install": "conditional",
+      "use_mode": "self-hosted",
+      "note": "Service platform; deployment requires separate resources and configuration."
+    },
+    "https://owasp.org/www-project-csrfguard": {
+      "kind": "documentation",
+      "local_install": "no",
+      "use_mode": "none",
+      "note": "OWASP CSRFGuard is a protection library, not the cited CSRF Tester."
+    },
+    "https://portswigger.net/bappstore/745fb476395d4973b7ac09b1df5c8dc8": {
+      "kind": "extension",
+      "local_install": "conditional",
+      "use_mode": "target-bound",
+      "note": "BApp Store listing for the same AuthMatrix extension."
+    },
+    "https://portswigger.net/burp": {
+      "kind": "desktop",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "Local application. Use only with scoped traffic and check its separate license."
+    },
+    "https://portswigger.net/burp/documentation/desktop/tools/intruder": {
+      "kind": "documentation",
+      "local_install": "no",
+      "use_mode": "none",
+      "note": "Built-in Burp Suite feature; no separate package."
+    },
+    "https://prometheus.io": {
+      "kind": "server-platform",
+      "local_install": "conditional",
+      "use_mode": "self-hosted",
+      "note": "Service platform; deployment requires separate resources and configuration."
+    },
+    "https://secapps.com": {
+      "kind": "web-service",
+      "local_install": "no",
+      "use_mode": "site",
+      "note": "Hosted site or SaaS; no local package at this link."
+    },
+    "https://securityheaders.com": {
+      "kind": "web-service",
+      "local_install": "no",
+      "use_mode": "site",
+      "note": "Hosted site or SaaS; no local package at this link."
+    },
+    "https://sqlmap.org": {
+      "kind": "cli",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "CLI project. Network use requires an explicit scoped target and bounded inputs."
+    },
+    "https://testcors.com": {
+      "kind": "web-service",
+      "local_install": "no",
+      "use_mode": "site",
+      "note": "Hosted site or SaaS; no local package at this link."
+    },
+    "https://wazuh.com": {
+      "kind": "server-platform",
+      "local_install": "conditional",
+      "use_mode": "self-hosted",
+      "note": "Service platform; deployment requires separate resources and configuration."
+    },
+    "https://webverselabs-pro.com": {
+      "kind": "lab",
+      "local_install": "no",
+      "use_mode": "site",
+      "note": "Hosted practice lab, not an API test utility."
+    },
+    "https://www.artillery.io": {
+      "kind": "cli",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "Load generator; use only where the live brief permits the volume."
+    },
+    "https://www.datadoghq.com": {
+      "kind": "web-service",
+      "local_install": "no",
+      "use_mode": "site",
+      "note": "Hosted site or SaaS; no local package at this link."
+    },
+    "https://www.elastic.co/what-is/elk-stack": {
+      "kind": "server-platform",
+      "local_install": "conditional",
+      "use_mode": "self-hosted",
+      "note": "Service platform; deployment requires separate resources and configuration."
+    },
+    "https://www.ettercap-project.org": {
+      "kind": "desktop",
+      "local_install": "conditional",
+      "use_mode": "target-bound",
+      "note": "Local application. Use only with scoped traffic and check its separate license."
+    },
+    "https://www.exploit-db.com/google-hacking-database": {
+      "kind": "web-service",
+      "local_install": "no",
+      "use_mode": "site",
+      "note": "Hosted site or SaaS; no local package at this link."
+    },
+    "https://www.graylog.org": {
+      "kind": "server-platform",
+      "local_install": "conditional",
+      "use_mode": "self-hosted",
+      "note": "Service platform; deployment requires separate resources and configuration."
+    },
+    "https://www.metasploit.com": {
+      "kind": "cli",
+      "local_install": "conditional",
+      "use_mode": "target-bound",
+      "note": "Large framework; review each module effect before use."
+    },
+    "https://www.owasp.org/index.php/owasp_jbrofuzz": {
+      "kind": "documentation",
+      "local_install": "no",
+      "use_mode": "none",
+      "note": "Historical OWASP page; no supported package identified by the link."
+    },
+    "https://www.postman.com": {
+      "kind": "desktop",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "Local application. Use only with scoped traffic and check its separate license."
+    },
+    "https://www.shodan.io": {
+      "kind": "web-service",
+      "local_install": "no",
+      "use_mode": "site",
+      "note": "Hosted site or SaaS; no local package at this link."
+    },
+    "https://www.splunk.com": {
+      "kind": "server-platform",
+      "local_install": "conditional",
+      "use_mode": "self-hosted",
+      "note": "Service platform; deployment requires separate resources and configuration."
+    },
+    "https://www.sumologic.com": {
+      "kind": "web-service",
+      "local_install": "no",
+      "use_mode": "site",
+      "note": "Hosted site or SaaS; no local package at this link."
+    },
+    "https://www.wireshark.org": {
+      "kind": "desktop",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "Packet capture may require a driver or elevation; capture owned traffic only."
+    },
+    "https://www.zaproxy.org": {
+      "kind": "desktop",
+      "local_install": "yes",
+      "use_mode": "target-bound",
+      "note": "Local application. Use only with scoped traffic and check its separate license."
+    }
+  }
+}

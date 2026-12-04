@@ -1,0 +1,263 @@
+{
+  "schema_version": 3,
+  "snapshot_date": "2026-12-04",
+  "source": "public bundled skill files",
+  "skills": {
+    "api-pentesting-toolkit": [
+      {
+        "path": "SKILL.md",
+        "sha256": "316fdb2c94f7eb811b9ed8dd1b009dab518ee4fbd89799fb2512b6b0c406e6ba"
+      }
+    ],
+    "artex-codex": [
+      {
+        "path": "references/graph-lifecycle.md",
+        "sha256": "179a2c0af03bce9871cdf8c7d623cf075361a2a04ef8aec09fbbe6c7a8fae1ff"
+      },
+      {
+        "path": "references/handoff-packet.md",
+        "sha256": "ce0af4f604119183e1880909bb03dd541c7e5345df265a7e6345103da75eed62"
+      },
+      {
+        "path": "references/research-modes.md",
+        "sha256": "d96603b255ed56da68f92505e2af2cf8a1b23676bf9c7f011be235805eb0d4ad"
+      },
+      {
+        "path": "references/research-operating-model-snapshot.md",
+        "sha256": "253dcda30d2695bc2a9d351d069d755875c824992b22855183008871e0a031c1"
+      },
+      {
+        "path": "references/tooling.md",
+        "sha256": "431eac100d033124031b45e60872368b6e39b0fa6812283d363b7d3332192b93"
+      },
+      {
+        "path": "references/workspace-policy-snapshot.md",
+        "sha256": "b095a7c320550407355bdc78e9167b785abe7938de83bd31245f8d3c8d567c0b"
+      },
+      {
+        "path": "SKILL.md",
+        "sha256": "ffd29a75f199449382c8b408461960c7f2862ae6cdaba93764eb64868b4759df"
+      }
+    ],
+    "bounty-agent-tool-boundaries": [
+      {
+        "path": "agents/openai.yaml",
+        "sha256": "db21c271274e272930c88aa9dc7b8d1376b1f9335fd7ce07350ebb307d7ba266"
+      },
+      {
+        "path": "SKILL.md",
+        "sha256": "622b1ea735b85afb1b5a2d310e5efac0c5ac64724a3fd92fc2b9d0c34c3f147d"
+      }
+    ],
+    "bounty-api-authorization": [
+      {
+        "path": "agents/openai.yaml",
+        "sha256": "b9c980f6937427e8c9d3f78c8e99f6d23072e0e5261c8363a5a871194c862384"
+      },
+      {
+        "path": "SKILL.md",
+        "sha256": "eee5a88efec6961d6df1f98c5ac2d3f26b5b459d02dfd8746b9ae1625e17c6fc"
+      }
+    ],
+    "bounty-chain-design": [
+      {
+        "path": "agents/openai.yaml",
+        "sha256": "1e8ee726b5f1b0bc174308e57bc0701daf9c8ebbda5e40e2921ee87c8c555ad1"
+      },
+      {
+        "path": "references/chain-lenses.md",
+        "sha256": "ad3680d9d58f72cd227a449936db95b5c2f2d3918b8faab882f80a32da0ad58e"
+      },
+      {
+        "path": "SKILL.md",
+        "sha256": "60b4f5ed0ac9e02758b91917ab81951d571bfed8b483887c775289df692c47c7"
+      }
+    ],
+    "bounty-cve-analogies": [
+      {
+        "path": "agents/openai.yaml",
+        "sha256": "86cf7cc072ba21e590d4f16f95f30bb6fcafd2990ab0eedcf081eaa499324071"
+      },
+      {
+        "path": "references/2026-critical-mechanisms.md",
+        "sha256": "5fefdd399e138bc5007ca739c00e7813f9953079e2a082c4bda1a962ad13b74a"
+      },
+      {
+        "path": "references/2026-cross-boundary.md",
+        "sha256": "df0f0c34f5df035eee81a13f52c86dbb57e28d72a8cf5674469257d2901a305e"
+      },
+      {
+        "path": "references/delegation-parsing.md",
+        "sha256": "cbdb7f4c4d95360bf0b665ad509fe7bafc36d6cc89c1e2fcd08150d1dcc6dc36"
+      },
+      {
+        "path": "references/identity-routing.md",
+        "sha256": "eff124f20c20cfa25831603a5761b548e22157d7140debe0ee7842c58ee6eb6c"
+      },
+      {
+        "path": "references/state-cache.md",
+        "sha256": "b2c9e32e110e0608627036426fff8ba67046756d2be84d7ce5777b29b1daa834"
+      },
+      {
+        "path": "SKILL.md",
+        "sha256": "d816d9b12e52bb3810bdf0d62b13ad77672e6b07be3ba958382cb80f8e5c23a5"
+      }
+    ],
+    "bounty-cve-corpus-review": [
+      {
+        "path": "agents/openai.yaml",
+        "sha256": "196455af915eb41cc48162c4f0504948e95d031fcd4d195c98d33b23901dde24"
+      },
+      {
+        "path": "references/2024-2025-case-cards.md",
+        "sha256": "ad7fb165de5bf4e64d989f0b5c1c276517ebdb22c5c30baf2a2b47e726b1f7a9"
+      },
+      {
+        "path": "references/2024-2026-snapshot.md",
+        "sha256": "8e19695d16ac9fc2b7475cfc30fd4dc12154627ee3ec37f07167f28ea79e288b"
+      },
+      {
+        "path": "references/2026-snapshot.md",
+        "sha256": "c951133656cf6c57a923a427c4c19d16a8e50217ee9302187c307462d01ff543"
+      },
+      {
+        "path": "references/query-ledger.md",
+        "sha256": "931447603297ae6e4905e34ee3cb9fe9c21c0e7f0b27d57e23a17ecd83528d9d"
+      },
+      {
+        "path": "scripts/compare_year_snapshots.py",
+        "sha256": "c847b561d7900dd2d875c3ea9fe62874003fe6ef1113f37d9f7019774fb8bc01"
+      },
+      {
+        "path": "scripts/query_cve_corpus.py",
+        "sha256": "02bb54edeae4d627457ceb3e5eb7c2e30d29233610a42fc3c436357ee02cb7ad"
+      },
+      {
+        "path": "scripts/query_year_ledger.py",
+        "sha256": "56d3fb9c386986f7b5de8bbb3e101801a19ad8dcb7cdbc91fd068cc87032fdda"
+      },
+      {
+        "path": "scripts/screen_critical_year.py",
+        "sha256": "58f6556b8188fc18727ffaa304176ef458191eb40d23e83ca1f1080531229843"
+      },
+      {
+        "path": "scripts/screen_cvelist_year.py",
+        "sha256": "8913c7da736bd9bcc130f1cba76813de7093377caeed4ec72f2c104b6b433079"
+      },
+      {
+        "path": "SKILL.md",
+        "sha256": "3dd22d2c342f4c2acb731750a5dffe383ac6448a6ee1a01d432b2cfa7e43acf4"
+      }
+    ],
+    "bounty-oauth-boundaries": [
+      {
+        "path": "agents/openai.yaml",
+        "sha256": "1cc569f32fc5689513f727db2532c67e3781237f4a8e6b07c8293c630e5b50b7"
+      },
+      {
+        "path": "SKILL.md",
+        "sha256": "e23f74dbf9c82b05bc1ca753a5d6a3eb6ef420ddaf1874c70e58e717d7a4446e"
+      }
+    ],
+    "bounty-report-verification": [
+      {
+        "path": "agents/openai.yaml",
+        "sha256": "47c8d7be346c2b926061ff74e7816c426e25a9312c491cd98948083d8b056ee9"
+      },
+      {
+        "path": "SKILL.md",
+        "sha256": "ac3c67c6cfdcfe9fb3ca003d90c2168c7d95deadde7587e93608e320ea4c553a"
+      }
+    ],
+    "bounty-retrieval-boundaries": [
+      {
+        "path": "agents/openai.yaml",
+        "sha256": "a144b38b77eace7bf6e8c0fc0d2a72cac5402c2785de3034ed829fb78ec8761b"
+      },
+      {
+        "path": "SKILL.md",
+        "sha256": "9c8cfd943588d592c4043e429adad3f8b0d6cf172f0cb84852293a4fb6e1dcd0"
+      }
+    ],
+    "bounty-severity-sweeps": [
+      {
+        "path": "agents/openai.yaml",
+        "sha256": "e3e849d00a45928372f34cd02c6f6db9c36c7aad1bb81f6e697e4aedf5adca78"
+      },
+      {
+        "path": "references/critical.md",
+        "sha256": "67c2d0967c2d81bfd34dfb8db10a199f9a8d04ed0307134182e31955c5a12176"
+      },
+      {
+        "path": "references/cross-severity-methods.md",
+        "sha256": "b463e6b0e9596af218806b9c7a8a46890df56457de710d4d930ee5d9426db3f4"
+      },
+      {
+        "path": "references/high.md",
+        "sha256": "c3bcad715dfc66650c8fbff8660955c1ab6203a3ab0506e8a46df86fc72944e6"
+      },
+      {
+        "path": "references/informational.md",
+        "sha256": "e8d43bf4569b9e1b9e2716497c4381ac66e83a4718be83788417e6a147677298"
+      },
+      {
+        "path": "references/low.md",
+        "sha256": "791aceae8dcce78da1eed1067a82c3fc1db01d552f863ecccc363a3193bf1333"
+      },
+      {
+        "path": "references/medium.md",
+        "sha256": "115a7f6f4c1c3f55324f32cd390865a2e623b65e334f6aad935068583fc9f46c"
+      },
+      {
+        "path": "references/source-method-rule.md",
+        "sha256": "9b495b5c77148a60b0106c901cdf616e20e9d135a6a65a777f20ab008322d3dc"
+      },
+      {
+        "path": "references/sweep-ledger.md",
+        "sha256": "1669db05c5d9f93e04a199a3c0be87a7fc3ffdf4c4d87566f354652efc24c5d6"
+      },
+      {
+        "path": "SKILL.md",
+        "sha256": "4dc7a2bd42b5a27c2f409982a840d626f71863f4afa3d2873bce97755dd47201"
+      }
+    ],
+    "bounty-variant-hunting": [
+      {
+        "path": "agents/openai.yaml",
+        "sha256": "c9f2c81aa4fe6fff11221f4b8da1cbe88393ddc613d32686229f6bbd465cdb6a"
+      },
+      {
+        "path": "SKILL.md",
+        "sha256": "f184fde32af4b50ad5372573b2b283ade024af179e2fd9d6f33670f110f9950a"
+      }
+    ],
+    "bounty-workflow-invariants": [
+      {
+        "path": "agents/openai.yaml",
+        "sha256": "7d28be8959cfecb64495f9e7f79fb3bab87b6fd8b2c700c9b0e5e8f04f3508b1"
+      },
+      {
+        "path": "SKILL.md",
+        "sha256": "d44568b49934351f6c569bf4f675b68ddf826dac5abdcd711a8f7dedee801695"
+      }
+    ],
+    "bug-bounty-research": [
+      {
+        "path": "agents/openai.yaml",
+        "sha256": "c7baca8d889d9f31d4f2814a0874f16a1b0e4bdc23a67b0e32a712f38e918c49"
+      },
+      {
+        "path": "references/evolution.md",
+        "sha256": "09f246e6ec032719c158fec07e1558763583ccb45db56c3cc81d7ba9dd9f6a92"
+      },
+      {
+        "path": "references/source-notes.md",
+        "sha256": "0254a531fa5f0d7d0793090005b9306ab970f593ed1768ed38734054ec20f20b"
+      },
+      {
+        "path": "SKILL.md",
+        "sha256": "9358d3b9c37fd7dada747aa1b94b57569104130181c0df428519678ff8ae839f"
+      }
+    ]
+  }
+}

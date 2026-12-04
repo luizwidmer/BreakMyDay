@@ -1,0 +1,3 @@
+interface:
+  display_name: "Bounty Agent Tool Boundaries"
+  short_description: "Prove unapproved agent tool actions and effects"

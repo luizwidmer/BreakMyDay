@@ -1,0 +1,716 @@
+import { DatabaseSync } from 'node:sqlite';
+import { mkdirSync } from 'node:fs';
+import { dirname, isAbsolute } from 'node:path';
+import { normalizeModelPreference, normalizeOpenAIAccessProgram, parseExternalModelRef,
+  type OpenAIAccessProgram } from './models.js';
+import { validateProviderBaseUrl } from './providers.js';
+
+export const NODE_STATES = {
+  begin: ['open'],
+  goal: ['open', 'met', 'abandoned'],
+  intent: ['open', 'running', 'paused', 'done', 'blocked', 'exhausted', 'stopped', 'deleted'],
+  fact: ['confirmed', 'dismissed', 'origin'],
+  finding: ['confirmed', 'dismissed'],
+  hint: ['active', 'consumed'],
+  digest: ['active', 'superseded'],
+} as const;
+export type NodeKind = keyof typeof NODE_STATES;
+export type EdgeRel = 'spawns' | 'derived_from' | 'yields' | 'proves' | 'covers';
+export type AssetKind = 'company' | 'root_domain' | 'subdomain' | 'ip' | 'service' | 'app' | 'endpoint';
+export type TaskStatus = 'paused' | 'open' | 'done' | 'failed';
+export type TaskMode = 'offline' | 'owned_lab' | 'production';
+export type Attribution = { actor: string; provenance: string };
+export type AssetMetadata = Partial<{
+  domain: string; root_domain: string; ip: string; url: string; port: number;
+  service_type: string; app_name: string; page_title: string; status_code: number;
+}>;
+
+const sensitiveValue = /\b(?:Bearer\s+[A-Za-z0-9._~+/-]{12,}|sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{8,})\b/;
+const authParam = /^(?:access_token|refresh_token|id_token|token|api_key|apikey|key|secret|client_secret|password|passwd|signature|sig|x_amz_signature|x_amz_credential|x_amz_security_token|x_goog_signature|x_goog_credential|aws_access_key_id|google_access_id|session|session_id|jwt|auth|authorization|code)$/;
+
+function normalizedKey(key: string): string {
+  return key.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+}
+
+function sensitivePayloadKey(key: string): boolean {
+  const normalized = normalizedKey(key);
+  if (/^(?:raw|request|response|headers?|body|proof)$/.test(normalized)) return true;
+  if (authParam.test(normalized)) return true;
+  const parts = normalized.split('_');
+  if (parts.some(part => ['password', 'passwd', 'secret', 'token', 'cookie', 'authorization', 'credential', 'signature', 'session', 'jwt', 'apikey'].includes(part))) return true;
+  if (/(?:^|_)(?:api|private|access|client)_key(?:_|$)/.test(normalized)) return true;
+  if (/(?:^|_)(?:signed|presigned|sas)_url(?:_|$)/.test(normalized)) return true;
+  return false;
+}
+
+function containsSensitiveQuery(text: string): boolean {
+  // URLSearchParams decodes percent-encoded parameter names before inspection.
+  for (const match of text.matchAll(/https?:\/\/[^\s<>"'`]+/gi)) {
+    try {
+      const url = new URL(match[0].replace(/[),.;\]]+$/, ''));
+      for (const [name, value] of url.searchParams) {
+        if (value && authParam.test(normalizedKey(name))) return true;
+      }
+    } catch { /* A malformed URL is still checked by the key=value pattern below. */ }
+  }
+  return /(?:^|[?&#;\s])(?:access[_-]?token|refresh[_-]?token|id[_-]?token|client[_-]?secret|api[_-]?key|password|passwd|x[_-]?amz[_-]?(?:signature|credential|security[_-]?token)|x[_-]?goog[_-]?(?:signature|credential)|aws[_-]?access[_-]?key[_-]?id|signature|sig|session[_-]?id|authorization|auth|jwt|code)\s*=\s*[^&#\s]+/i.test(text);
+}
+
+function hasSensitiveValue(text: string): boolean {
+  return sensitiveValue.test(text) || containsSensitiveQuery(text);
+}
+function safeStoredText(raw: unknown): string {
+  const text = String(raw ?? '');
+  return hasSensitiveValue(text) ? '[redacted]' : text;
+}
+
+export function validateText(value: string, label: string, max: number): string {
+  const out = value.trim();
+  if (!out || out.length > max || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(out)) {
+    throw new Error(`${label} must contain 1-${max} printable characters`);
+  }
+  if (hasSensitiveValue(out)) throw new Error(`${label} appears to contain a credential or signed URL`);
+  return out;
+}
+
+function checkedPayload(payload: Record<string, unknown>): string {
+  const walk = (v: unknown, depth: number): void => {
+    if (depth > 8) throw new Error('payload nesting exceeds 8 levels');
+    if (Array.isArray(v)) { v.forEach(x => walk(x, depth + 1)); return; }
+    if (v !== null && typeof v === 'object') {
+      for (const [key, value] of Object.entries(v)) {
+        if (sensitivePayloadKey(key)) throw new Error(`payload field ${key} is not allowed; store only a safe reference`);
+        walk(value, depth + 1);
+      }
+      return;
+    }
+    if (typeof v === 'string') {
+      if (v.length > 4000 || hasSensitiveValue(v)) throw new Error('payload contains oversized text, a credential, or a signed URL');
+    }
+    if (typeof v === 'number' && !Number.isFinite(v)) throw new Error('payload contains a non-finite number');
+  };
+  walk(payload, 0);
+  const json = JSON.stringify(payload);
+  if (json.length > 8192) throw new Error('payload exceeds 8192 characters');
+  return json;
+}
+function safeStoredPayload(raw: unknown): string {
+  try {
+    const parsed = JSON.parse(String(raw)) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return '{"summary":"[redacted]"}';
+    return checkedPayload(parsed);
+  } catch { return '{"summary":"[redacted]"}'; }
+}
+
+const assetTextLimits: Record<string, number> = {
+  domain: 255, root_domain: 255, ip: 64, url: 1024,
+  service_type: 120, app_name: 200, page_title: 300,
+};
+function checkedAssetMetadata(metadata: AssetMetadata): string {
+  const out: Record<string, string | number> = {};
+  for (const [key, value] of Object.entries(metadata)) {
+    if (key === 'port') {
+      if (!Number.isInteger(value) || Number(value) < 1 || Number(value) > 65535) throw new Error('port must be 1-65535');
+      out.port = Number(value);
+    } else if (key === 'status_code') {
+      if (!Number.isInteger(value) || Number(value) < 100 || Number(value) > 599) throw new Error('status_code must be 100-599');
+      out.status_code = Number(value);
+    } else if (Object.hasOwn(assetTextLimits, key)) {
+      if (typeof value !== 'string') throw new Error(`${key} must be text`);
+      out[key] = validateText(value, key, assetTextLimits[key]);
+    } else {
+      throw new Error(`asset metadata field ${key} is not allowed`);
+    }
+  }
+  return JSON.stringify(out);
+}
+function safeAssetMetadata(raw: unknown): AssetMetadata {
+  try {
+    const parsed = JSON.parse(String(raw)) as AssetMetadata;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return JSON.parse(checkedAssetMetadata(parsed)) as AssetMetadata;
+  } catch { return {}; }
+}
+function safeSummary(raw: unknown, kind: string): string {
+  try {
+    const payload = JSON.parse(String(raw)) as Record<string, unknown>;
+    for (const key of ['summary', 'title', 'text', 'name', 'description', 'claim']) {
+      const value = payload[key];
+      if (typeof value === 'string' && value.trim()) {
+        return hasSensitiveValue(value) ? '[redacted]' : value.trim().slice(0, 300);
+      }
+    }
+  } catch { /* Fall through to a neutral label. */ }
+  return `${kind} node`;
+}
+
+function positiveId(id: string | number, label = 'id'): number {
+  const n = typeof id === 'string' && /^\d+$/.test(id) ? Number(id) : id;
+  if (typeof n !== 'number' || !Number.isSafeInteger(n) || n <= 0) throw new Error(`${label} must be a positive integer`);
+  return n;
+}
+
+function validState(kind: NodeKind, state: string): void {
+  if (!(NODE_STATES[kind] as readonly string[]).includes(state)) throw new Error(`invalid ${kind} state: ${state}`);
+}
+
+const schema = `
+CREATE TABLE IF NOT EXISTS tasks (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL,
+  goal TEXT NOT NULL,
+  mode TEXT NOT NULL CHECK (mode IN ('offline','owned_lab','production')),
+  planner_model TEXT NOT NULL DEFAULT 'inherit',
+  worker_model TEXT NOT NULL DEFAULT 'inherit',
+  planner_access_program TEXT NOT NULL DEFAULT 'standard' CHECK (planner_access_program IN ('standard','daybreakBlue')),
+  worker_access_program TEXT NOT NULL DEFAULT 'standard' CHECK (worker_access_program IN ('standard','daybreakBlue')),
+  status TEXT NOT NULL DEFAULT 'paused' CHECK (status IN ('paused','open','done','failed')),
+  version INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS graph_nodes (
+  id INTEGER PRIMARY KEY,
+  task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('begin','goal','intent','fact','finding','hint','digest')),
+  payload TEXT NOT NULL,
+  priority INTEGER NOT NULL DEFAULT 0 CHECK (priority BETWEEN -100 AND 100),
+  state TEXT NOT NULL,
+  origin TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  provenance TEXT NOT NULL,
+  worker_model TEXT,
+  worker_access_program_override TEXT CHECK (worker_access_program_override IS NULL OR worker_access_program_override IN ('standard','daybreakBlue')),
+  version INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_graph_nodes_task ON graph_nodes(task_id,id);
+CREATE TABLE IF NOT EXISTS graph_edges (
+  task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  src_id INTEGER NOT NULL REFERENCES graph_nodes(id) ON DELETE CASCADE,
+  dst_id INTEGER NOT NULL REFERENCES graph_nodes(id) ON DELETE CASCADE,
+  rel TEXT NOT NULL CHECK (rel IN ('spawns','derived_from','yields','proves','covers')),
+  actor TEXT NOT NULL,
+  provenance TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  CHECK (src_id <> dst_id),
+  PRIMARY KEY (task_id,src_id,rel,dst_id)
+);
+CREATE TABLE IF NOT EXISTS activity (
+  id INTEGER PRIMARY KEY,
+  task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  provenance TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_activity_task ON activity(task_id,id);
+CREATE TABLE IF NOT EXISTS assets (
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('company','root_domain','subdomain','ip','service','app','endpoint')),
+  value TEXT NOT NULL,
+  label TEXT NOT NULL,
+  metadata_json TEXT NOT NULL DEFAULT '{}',
+  actor TEXT NOT NULL,
+  provenance TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(kind,value)
+);
+CREATE TABLE IF NOT EXISTS asset_edges (
+  src_id INTEGER NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+  dst_id INTEGER NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+  rel TEXT NOT NULL CHECK (rel IN ('contains','resolves_to','related_to')),
+  actor TEXT NOT NULL,
+  provenance TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  CHECK (src_id <> dst_id),
+  PRIMARY KEY(src_id,dst_id,rel)
+);
+CREATE TABLE IF NOT EXISTS task_assets (
+  task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  asset_id INTEGER NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+  in_scope INTEGER NOT NULL CHECK (in_scope IN (0,1)),
+  tested INTEGER NOT NULL CHECK (tested IN (0,1)),
+  actor TEXT NOT NULL,
+  provenance TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY(task_id,asset_id)
+);
+CREATE TABLE IF NOT EXISTS node_anchors (
+  task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  node_id INTEGER NOT NULL REFERENCES graph_nodes(id) ON DELETE CASCADE,
+  asset_id INTEGER NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+  actor TEXT NOT NULL,
+  provenance TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY(node_id,asset_id)
+);
+CREATE TABLE IF NOT EXISTS provider_profiles (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  base_url TEXT NOT NULL,
+  model TEXT NOT NULL,
+  secret_blob TEXT,
+  version INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+`;
+
+type Row = Record<string, unknown>;
+function asRow(value: unknown): Row { return value as Row; }
+
+export class GraphStore {
+  private db: DatabaseSync;
+  constructor(path: string) {
+    if (path !== ':memory:' && !isAbsolute(path)) throw new Error('state database path must be absolute');
+    if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
+    this.db = new DatabaseSync(path, { timeout: 5000 });
+    this.db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;');
+    this.db.exec(schema);
+    const assetColumns = this.db.prepare('PRAGMA table_info(assets)').all();
+    if (!assetColumns.some(column => column.name === 'metadata_json')) {
+      this.db.exec("ALTER TABLE assets ADD COLUMN metadata_json TEXT NOT NULL DEFAULT '{}'");
+    }
+    const taskColumns = this.db.prepare('PRAGMA table_info(tasks)').all();
+    if (!taskColumns.some(column => column.name === 'planner_model')) {
+      this.db.exec("ALTER TABLE tasks ADD COLUMN planner_model TEXT NOT NULL DEFAULT 'inherit'");
+    }
+    if (!taskColumns.some(column => column.name === 'worker_model')) {
+      this.db.exec("ALTER TABLE tasks ADD COLUMN worker_model TEXT NOT NULL DEFAULT 'inherit'");
+    }
+    if (!taskColumns.some(column => column.name === 'planner_access_program')) {
+      this.db.exec("ALTER TABLE tasks ADD COLUMN planner_access_program TEXT NOT NULL DEFAULT 'standard' CHECK (planner_access_program IN ('standard','daybreakBlue'))");
+    }
+    if (!taskColumns.some(column => column.name === 'worker_access_program')) {
+      this.db.exec("ALTER TABLE tasks ADD COLUMN worker_access_program TEXT NOT NULL DEFAULT 'standard' CHECK (worker_access_program IN ('standard','daybreakBlue'))");
+    }
+    const nodeColumns = this.db.prepare('PRAGMA table_info(graph_nodes)').all();
+    if (!nodeColumns.some(column => column.name === 'worker_model')) {
+      this.db.exec('ALTER TABLE graph_nodes ADD COLUMN worker_model TEXT');
+    }
+    if (!nodeColumns.some(column => column.name === 'worker_access_program_override')) {
+      this.db.exec("ALTER TABLE graph_nodes ADD COLUMN worker_access_program_override TEXT CHECK (worker_access_program_override IS NULL OR worker_access_program_override IN ('standard','daybreakBlue'))");
+    }
+  }
+  close(): void { this.db.close(); }
+  private tx<T>(fn: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE');
+    try { const result = fn(); this.db.exec('COMMIT'); return result; }
+    catch (error) { this.db.exec('ROLLBACK'); throw error; }
+  }
+  private now(): string { return new Date().toISOString(); }
+  private attribution(meta: Attribution): Attribution {
+    return {
+      actor: validateText(meta.actor, 'actor', 120),
+      provenance: validateText(meta.provenance, 'provenance', 512),
+    };
+  }
+  private requireTask(taskId: string | number): Row {
+    const row = this.db.prepare('SELECT * FROM tasks WHERE id=?').get(positiveId(taskId, 'task_id'));
+    if (!row) throw new Error('task not found');
+    return asRow(row);
+  }
+  private activity(taskId: number, kind: string, summary: string, meta: Attribution): void {
+    this.db.prepare('INSERT INTO activity(task_id,kind,summary,actor,provenance,created_at) VALUES(?,?,?,?,?,?)')
+      .run(taskId, kind, summary, meta.actor, meta.provenance, this.now());
+  }
+  createTask(input: { name: string; description: string; goal: string; mode: TaskMode;
+    planner_model?: string; worker_model?: string;
+    planner_access_program?: OpenAIAccessProgram; worker_access_program?: OpenAIAccessProgram } & Attribution): Row {
+    const name = validateText(input.name, 'name', 160);
+    const description = validateText(input.description, 'description', 4000);
+    const goal = validateText(input.goal, 'goal', 4000);
+    const plannerModel = normalizeModelPreference(input.planner_model ?? 'inherit');
+    const workerModel = normalizeModelPreference(input.worker_model ?? 'inherit');
+    const plannerAccess = normalizeOpenAIAccessProgram(input.planner_access_program ?? 'standard');
+    const workerAccess = normalizeOpenAIAccessProgram(input.worker_access_program ?? 'standard');
+    const meta = this.attribution(input);
+    const now = this.now();
+    return this.tx(() => {
+      for (const model of [plannerModel, workerModel]) {
+        const external = parseExternalModelRef(model);
+        if (external) this.getProviderProfile(external.profile_id);
+      }
+      const id = Number(this.db.prepare('INSERT INTO tasks(name,description,goal,mode,planner_model,worker_model,planner_access_program,worker_access_program,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
+        .run(name, description, goal, input.mode, plannerModel, workerModel, plannerAccess, workerAccess, 'paused', now, now).lastInsertRowid);
+      const beginId = Number(this.db.prepare('INSERT INTO graph_nodes(task_id,kind,payload,state,origin,actor,provenance,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)')
+        .run(id, 'begin', checkedPayload({ description }), 'open', 'codex', meta.actor, meta.provenance, now, now).lastInsertRowid);
+      const goalId = Number(this.db.prepare('INSERT INTO graph_nodes(task_id,kind,payload,state,origin,actor,provenance,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)')
+        .run(id, 'goal', checkedPayload({ text: goal }), 'open', 'codex', meta.actor, meta.provenance, now, now).lastInsertRowid);
+      this.db.prepare('INSERT INTO graph_edges(task_id,src_id,dst_id,rel,actor,provenance,created_at) VALUES(?,?,?,?,?,?,?)')
+        .run(id, beginId, goalId, 'spawns', meta.actor, meta.provenance, now);
+      this.activity(id, 'task_created', `Created paused ${input.mode} task; planner ${plannerModel} (${plannerAccess}); workers ${workerModel} (${workerAccess})`, meta);
+      return this.getTask(id);
+    });
+  }
+  getTask(taskId: string | number): Row {
+    const row = this.requireTask(taskId);
+    return { ...row, id: String(row.id), name: safeStoredText(row.name),
+      description: safeStoredText(row.description), goal: safeStoredText(row.goal),
+      planner_model: safeStoredText(row.planner_model), worker_model: safeStoredText(row.worker_model),
+      planner_access_program: row.planner_access_program,
+      worker_access_program: row.worker_access_program,
+      paused: row.status === 'paused' };
+  }
+  listTasks(limit = 50): Row[] {
+    const rows = this.db.prepare('SELECT * FROM tasks ORDER BY id DESC LIMIT ?').all(Math.min(Math.max(limit, 1), 200));
+    return rows.map(row => ({ ...row, id: String(row.id), name: safeStoredText(row.name),
+      description: safeStoredText(row.description), goal: safeStoredText(row.goal),
+      planner_model: safeStoredText(row.planner_model), worker_model: safeStoredText(row.worker_model),
+      planner_access_program: row.planner_access_program,
+      worker_access_program: row.worker_access_program,
+      paused: row.status === 'paused' }));
+  }
+  listProviderProfiles(): Row[] {
+    return this.db.prepare('SELECT id,name,base_url,model,secret_blob IS NOT NULL AS has_api_key,version,created_at,updated_at FROM provider_profiles ORDER BY name,id LIMIT 100')
+      .all().map(asRow).map(row => ({ ...row, has_api_key: row.has_api_key === 1 }));
+  }
+  getProviderProfile(profileId: string): Row {
+    if (!/^[a-z][a-z0-9_-]{0,31}$/.test(profileId)) throw new Error('invalid provider profile ID');
+    const row = this.db.prepare('SELECT id,name,base_url,model,secret_blob IS NOT NULL AS has_api_key,version,created_at,updated_at FROM provider_profiles WHERE id=?').get(profileId);
+    if (!row) throw new Error('provider profile not found');
+    return { ...asRow(row), has_api_key: row.has_api_key === 1 };
+  }
+  getProviderSecretBlob(profileId: string): string | null {
+    this.getProviderProfile(profileId);
+    const row = asRow(this.db.prepare('SELECT secret_blob FROM provider_profiles WHERE id=?').get(profileId));
+    return row.secret_blob == null ? null : String(row.secret_blob);
+  }
+  upsertProviderProfile(input: { id: string; name: string; base_url: string; model: string;
+    secret_blob?: string; expected_version?: number }): Row {
+    if (!/^[a-z][a-z0-9_-]{0,31}$/.test(input.id)) throw new Error('invalid provider profile ID');
+    const name = validateText(input.name, 'provider name', 80);
+    const model = validateText(input.model, 'provider model', 120);
+    if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(model)) throw new Error('invalid provider model ID');
+    const baseUrl = validateProviderBaseUrl(input.base_url);
+    if (input.secret_blob !== undefined && !/^dpapi:[A-Za-z0-9+/]+={0,2}$/.test(input.secret_blob)) throw new Error('invalid encrypted key');
+    return this.tx(() => {
+      const existing = this.db.prepare('SELECT version,base_url,secret_blob FROM provider_profiles WHERE id=?').get(input.id);
+      if (existing) {
+        if (input.expected_version !== existing.version) throw new Error('provider profile version conflict');
+        const secret = input.secret_blob !== undefined ? input.secret_blob
+          : existing.base_url !== baseUrl ? null : existing.secret_blob;
+        this.db.prepare('UPDATE provider_profiles SET name=?,base_url=?,model=?,secret_blob=?,version=version+1,updated_at=? WHERE id=?')
+          .run(name, baseUrl, model, secret, this.now(), input.id);
+        const prefix = `api:${input.id}/`;
+        const now = this.now();
+        this.db.prepare('UPDATE tasks SET version=version+1,updated_at=? WHERE substr(planner_model,1,?)=? OR substr(worker_model,1,?)=? OR id IN (SELECT task_id FROM graph_nodes WHERE worker_model IS NOT NULL AND substr(worker_model,1,?)=?)')
+          .run(now, prefix.length, prefix, prefix.length, prefix, prefix.length, prefix);
+        this.db.prepare('UPDATE graph_nodes SET version=version+1,updated_at=? WHERE worker_model IS NOT NULL AND substr(worker_model,1,?)=?')
+          .run(now, prefix.length, prefix);
+      } else {
+        if (input.expected_version !== undefined) throw new Error('provider profile does not exist');
+        const now = this.now();
+        this.db.prepare('INSERT INTO provider_profiles(id,name,base_url,model,secret_blob,created_at,updated_at) VALUES(?,?,?,?,?,?,?)')
+          .run(input.id, name, baseUrl, model, input.secret_blob ?? null, now, now);
+      }
+      return this.getProviderProfile(input.id);
+    });
+  }
+  deleteProviderProfile(profileId: string, expectedVersion: number): Row {
+    return this.tx(() => {
+      const profile = this.getProviderProfile(profileId);
+      if (profile.version !== expectedVersion) throw new Error('provider profile version conflict');
+      const prefix = `api:${profileId}/`;
+      const referenced = this.db.prepare('SELECT 1 FROM tasks WHERE substr(planner_model,1,?)=? OR substr(worker_model,1,?)=? LIMIT 1')
+        .get(prefix.length, prefix, prefix.length, prefix)
+        || this.db.prepare('SELECT 1 FROM graph_nodes WHERE worker_model IS NOT NULL AND substr(worker_model,1,?)=? LIMIT 1')
+          .get(prefix.length, prefix);
+      if (referenced) throw new Error('provider profile is used by a task or intent');
+      this.db.prepare('DELETE FROM provider_profiles WHERE id=?').run(profileId);
+      return { id: profileId, deleted: true };
+    });
+  }
+  setTaskStatus(input: { task_id: string; status: TaskStatus; reason: string; expected_version: number } & Attribution): Row {
+    const taskId = positiveId(input.task_id, 'task_id');
+    const reason = validateText(input.reason, 'reason', 1000);
+    const meta = this.attribution(input);
+    return this.tx(() => {
+      const task = this.requireTask(taskId);
+      if (task.version !== input.expected_version) throw new Error('task version conflict');
+      if (task.status === 'done' || task.status === 'failed') throw new Error('terminal task cannot be reopened');
+      this.db.prepare('UPDATE tasks SET status=?,version=version+1,updated_at=? WHERE id=?')
+        .run(input.status, this.now(), taskId);
+      this.activity(taskId, 'task_status', `${String(task.status)} -> ${input.status}: ${reason}`, meta);
+      return this.getTask(taskId);
+    });
+  }
+  setTaskModels(input: { task_id: string; planner_model?: string; worker_model?: string;
+    planner_access_program?: OpenAIAccessProgram; worker_access_program?: OpenAIAccessProgram;
+    expected_version: number } & Attribution): Row {
+    const taskId = positiveId(input.task_id, 'task_id');
+    if (input.planner_model === undefined && input.worker_model === undefined &&
+        input.planner_access_program === undefined && input.worker_access_program === undefined) {
+      throw new Error('no model or access-program change supplied');
+    }
+    const plannerModel = input.planner_model === undefined ? undefined : normalizeModelPreference(input.planner_model);
+    const workerModel = input.worker_model === undefined ? undefined : normalizeModelPreference(input.worker_model);
+    const plannerAccess = input.planner_access_program === undefined ? undefined : normalizeOpenAIAccessProgram(input.planner_access_program);
+    const workerAccess = input.worker_access_program === undefined ? undefined : normalizeOpenAIAccessProgram(input.worker_access_program);
+    const meta = this.attribution(input);
+    return this.tx(() => {
+      const task = this.requireTask(taskId);
+      if (task.version !== input.expected_version) throw new Error('task version conflict');
+      if (task.status === 'done' || task.status === 'failed') throw new Error('terminal task model settings cannot be changed');
+      const nextPlanner = plannerModel ?? String(task.planner_model);
+      const nextWorker = workerModel ?? String(task.worker_model);
+      const nextPlannerAccess = plannerAccess ?? String(task.planner_access_program);
+      const nextWorkerAccess = workerAccess ?? String(task.worker_access_program);
+      for (const model of [nextPlanner, nextWorker]) {
+        const external = parseExternalModelRef(model);
+        if (external) this.getProviderProfile(external.profile_id);
+      }
+      this.db.prepare('UPDATE tasks SET planner_model=?,worker_model=?,planner_access_program=?,worker_access_program=?,version=version+1,updated_at=? WHERE id=?')
+        .run(nextPlanner, nextWorker, nextPlannerAccess, nextWorkerAccess, this.now(), taskId);
+      this.activity(taskId, 'models_changed', `Requested planner ${nextPlanner} (${nextPlannerAccess}); workers ${nextWorker} (${nextWorkerAccess})`, meta);
+      return this.getTask(taskId);
+    });
+  }
+  addNode(input: { task_id: string; kind: NodeKind; state: string; payload: Record<string, unknown>; priority?: number; origin?: string } & Attribution): Row {
+    const taskId = positiveId(input.task_id, 'task_id');
+    validState(input.kind, input.state);
+    const payload = checkedPayload(input.payload);
+    const meta = this.attribution(input);
+    const origin = validateText(input.origin ?? 'codex', 'origin', 120);
+    const priority = input.priority ?? 0;
+    if (!Number.isInteger(priority) || priority < -100 || priority > 100) throw new Error('priority must be -100 to 100');
+    return this.tx(() => {
+      this.requireTask(taskId);
+      const now = this.now();
+      const id = Number(this.db.prepare('INSERT INTO graph_nodes(task_id,kind,payload,priority,state,origin,actor,provenance,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
+        .run(taskId, input.kind, payload, priority, input.state, origin, meta.actor, meta.provenance, now, now).lastInsertRowid);
+      this.activity(taskId, 'node_added', `${input.kind} node ${id} (${input.state})`, meta);
+      return this.getNode(taskId, id);
+    });
+  }
+  getNode(taskId: string | number, nodeId: string | number): Row {
+    const row = this.db.prepare('SELECT * FROM graph_nodes WHERE task_id=? AND id=?').get(positiveId(taskId, 'task_id'), positiveId(nodeId, 'node_id'));
+    if (!row) throw new Error('node not found in task');
+    return { ...row, worker_model: row.worker_model == null ? null : safeStoredText(row.worker_model),
+      worker_access_program_override: row.worker_access_program_override ?? null };
+  }
+  setIntentWorkerModel(input: { task_id: string; intent_id: string; model?: string;
+    access_program_override?: OpenAIAccessProgram | null;
+    expected_version: number } & Attribution): Row {
+    const taskId = positiveId(input.task_id, 'task_id');
+    const nodeId = positiveId(input.intent_id, 'intent_id');
+    if (input.model === undefined && input.access_program_override === undefined) {
+      throw new Error('no intent model or access-program change supplied');
+    }
+    const model = input.model === undefined ? undefined : normalizeModelPreference(input.model);
+    const accessOverride = input.access_program_override == null ? input.access_program_override
+      : normalizeOpenAIAccessProgram(input.access_program_override);
+    const meta = this.attribution(input);
+    return this.tx(() => {
+      const node = this.getNode(taskId, nodeId);
+      if (node.kind !== 'intent') throw new Error('worker model override requires an intent node');
+      if (node.version !== input.expected_version) throw new Error('node version conflict');
+      const override = model === undefined ? node.worker_model as string | null : model === 'inherit' ? null : model;
+      const nextAccessOverride = accessOverride === undefined
+        ? node.worker_access_program_override as OpenAIAccessProgram | null : accessOverride;
+      if (override) {
+        const external = parseExternalModelRef(override);
+        if (external) this.getProviderProfile(external.profile_id);
+      }
+      this.db.prepare('UPDATE graph_nodes SET worker_model=?,worker_access_program_override=?,actor=?,provenance=?,version=version+1,updated_at=? WHERE id=? AND task_id=?')
+        .run(override, nextAccessOverride, meta.actor, meta.provenance, this.now(), nodeId, taskId);
+      this.db.prepare('UPDATE tasks SET version=version+1,updated_at=? WHERE id=?').run(this.now(), taskId);
+      this.activity(taskId, 'intent_model_changed', `Intent ${nodeId} worker model ${override ?? 'task default'}; access ${nextAccessOverride ?? 'task default'}`, meta);
+      return this.getNode(taskId, nodeId);
+    });
+  }
+  updateNode(input: { task_id: string; node_id: string; expected_version: number; state?: string; payload?: Record<string, unknown>; priority?: number } & Attribution): Row {
+    const taskId = positiveId(input.task_id, 'task_id');
+    const nodeId = positiveId(input.node_id, 'node_id');
+    const meta = this.attribution(input);
+    if (input.state === undefined && input.payload === undefined && input.priority === undefined) throw new Error('no node change supplied');
+    return this.tx(() => {
+      const node = this.getNode(taskId, nodeId);
+      if (node.version !== input.expected_version) throw new Error('node version conflict');
+      const kind = node.kind as NodeKind;
+      const state = input.state ?? String(node.state);
+      validState(kind, state);
+      const payload = input.payload === undefined ? String(node.payload) : checkedPayload(input.payload);
+      const priority = input.priority ?? Number(node.priority);
+      if (!Number.isInteger(priority) || priority < -100 || priority > 100) throw new Error('priority must be -100 to 100');
+      this.db.prepare('UPDATE graph_nodes SET state=?,payload=?,priority=?,actor=?,provenance=?,version=version+1,updated_at=? WHERE id=? AND task_id=?')
+        .run(state, payload, priority, meta.actor, meta.provenance, this.now(), nodeId, taskId);
+      this.activity(taskId, 'node_updated', `${kind} node ${nodeId}: ${String(node.state)} -> ${state}`, meta);
+      return this.getNode(taskId, nodeId);
+    });
+  }
+  addEdge(input: { task_id: string; src: string; dst: string; rel: EdgeRel } & Attribution): Row {
+    const taskId = positiveId(input.task_id, 'task_id');
+    const src = positiveId(input.src, 'src');
+    const dst = positiveId(input.dst, 'dst');
+    if (src === dst) throw new Error('self edge is not allowed');
+    const meta = this.attribution(input);
+    return this.tx(() => {
+      this.getNode(taskId, src); this.getNode(taskId, dst);
+      const created = this.db.prepare('INSERT OR IGNORE INTO graph_edges(task_id,src_id,dst_id,rel,actor,provenance,created_at) VALUES(?,?,?,?,?,?,?)')
+        .run(taskId, src, dst, input.rel, meta.actor, meta.provenance, this.now()).changes > 0;
+      if (created) this.activity(taskId, 'edge_added', `${src} -${input.rel}-> ${dst}`, meta);
+      return { task_id: String(taskId), src: String(src), dst: String(dst), rel: input.rel, created };
+    });
+  }
+  explorationGraph(taskIdInput: string | number): Row {
+    const task = this.getTask(taskIdInput);
+    const taskId = positiveId(taskIdInput, 'task_id');
+    const totalNodes = Number(asRow(this.db.prepare('SELECT COUNT(*) AS n FROM graph_nodes WHERE task_id=?').get(taskId)).n);
+    const totalEdges = Number(asRow(this.db.prepare('SELECT COUNT(*) AS n FROM graph_edges WHERE task_id=?').get(taskId)).n);
+    const nodes = this.db.prepare('SELECT * FROM graph_nodes WHERE task_id=? ORDER BY id LIMIT 2000').all(taskId).map(n => ({
+      id: String(n.id), type: n.kind, payload: safeStoredPayload(n.payload), priority: n.priority, state: n.state,
+      origin: n.origin, actor: n.actor, provenance: n.provenance, version: n.version, ts: n.created_at,
+      worker_model_override: n.kind === 'intent' && n.worker_model != null ? safeStoredText(n.worker_model) : null,
+      requested_worker_model: n.kind === 'intent' ? (n.worker_model == null ? task.worker_model : safeStoredText(n.worker_model)) : null,
+      worker_access_program_override: n.kind === 'intent' ? n.worker_access_program_override ?? null : null,
+      requested_worker_access_program: n.kind === 'intent'
+        ? n.worker_access_program_override ?? task.worker_access_program : null,
+    }));
+    const edges = this.db.prepare('SELECT * FROM graph_edges WHERE task_id=? ORDER BY src_id,dst_id LIMIT 5000').all(taskId)
+      .map(e => ({ src: String(e.src_id), dst: String(e.dst_id), rel: e.rel }));
+    const anchors = this.db.prepare('SELECT node_id,asset_id FROM node_anchors WHERE task_id=? ORDER BY node_id,asset_id LIMIT 5000').all(taskId)
+      .map(a => ({ node_id: String(a.node_id), asset_id: String(a.asset_id) }));
+    return { graph_kind: 'exploration', task_id: String(taskId), task_status: task.status, paused: task.paused, task_version: task.version,
+      planner_model: task.planner_model, worker_model: task.worker_model,
+      planner_access_program: task.planner_access_program, worker_access_program: task.worker_access_program,
+      model_availability: 'unverified',
+      nodes, edges, anchors, total_nodes: totalNodes, total_edges: totalEdges,
+      truncated: totalNodes > nodes.length || totalEdges > edges.length, source: 'local ARTEX Codex graph' };
+  }
+  appendActivity(input: { task_id: string; kind: string; summary: string } & Attribution): Row {
+    const taskId = positiveId(input.task_id, 'task_id');
+    const kind = validateText(input.kind, 'kind', 64);
+    if (!/^[a-z][a-z0-9_]*$/.test(kind)) throw new Error('activity kind must be snake_case');
+    const summary = validateText(input.summary, 'summary', 2000);
+    const meta = this.attribution(input);
+    return this.tx(() => {
+      this.requireTask(taskId);
+      const id = Number(this.db.prepare('INSERT INTO activity(task_id,kind,summary,actor,provenance,created_at) VALUES(?,?,?,?,?,?)')
+        .run(taskId, kind, summary, meta.actor, meta.provenance, this.now()).lastInsertRowid);
+      return asRow(this.db.prepare('SELECT * FROM activity WHERE id=?').get(id));
+    });
+  }
+  listActivity(taskIdInput: string | number, limit = 100): Row[] {
+    const taskId = positiveId(taskIdInput, 'task_id'); this.requireTask(taskId);
+    return this.db.prepare('SELECT * FROM activity WHERE task_id=? ORDER BY id DESC LIMIT ?').all(taskId, Math.min(Math.max(limit, 1), 200))
+      .map(row => ({ ...row, summary: safeStoredText(row.summary) }));
+  }
+  upsertAsset(input: { kind: AssetKind; value: string; label: string; metadata?: AssetMetadata } & Attribution): Row {
+    const value = validateText(input.value, 'asset value', 512);
+    const label = validateText(input.label, 'asset label', 256);
+    const metadata = input.metadata === undefined ? '{}' : checkedAssetMetadata(input.metadata);
+    const meta = this.attribution(input);
+    return this.tx(() => {
+      const now = this.now();
+      this.db.prepare('INSERT INTO assets(kind,value,label,metadata_json,actor,provenance,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(kind,value) DO UPDATE SET label=excluded.label,metadata_json=CASE WHEN ?=1 THEN excluded.metadata_json ELSE assets.metadata_json END,actor=excluded.actor,provenance=excluded.provenance,updated_at=excluded.updated_at')
+        .run(input.kind, value, label, metadata, meta.actor, meta.provenance, now, now, Number(input.metadata !== undefined));
+      const row = asRow(this.db.prepare('SELECT * FROM assets WHERE kind=? AND value=?').get(input.kind, value));
+      const { metadata_json, ...rest } = row;
+      return { ...rest, value: safeStoredText(rest.value), label: safeStoredText(rest.label), metadata: safeAssetMetadata(metadata_json) };
+    });
+  }
+  listAssets(limit = 100, kind?: AssetKind): Row[] {
+    const bounded = Math.min(Math.max(limit, 1), 200);
+    const rows = kind
+      ? this.db.prepare('SELECT * FROM assets WHERE kind=? ORDER BY id DESC LIMIT ?').all(kind, bounded).map(asRow)
+      : this.db.prepare('SELECT * FROM assets ORDER BY id DESC LIMIT ?').all(bounded).map(asRow);
+    return rows.map(row => {
+      const { metadata_json, ...rest } = row;
+      return { ...rest, value: safeStoredText(rest.value), label: safeStoredText(rest.label), metadata: safeAssetMetadata(metadata_json) };
+    });
+  }
+  private requireAsset(assetId: string | number): Row {
+    const row = this.db.prepare('SELECT * FROM assets WHERE id=?').get(positiveId(assetId, 'asset_id'));
+    if (!row) throw new Error('asset not found');
+    return asRow(row);
+  }
+  addAssetEdge(input: { src_asset_id: string; dst_asset_id: string; rel: 'contains' | 'resolves_to' | 'related_to' } & Attribution): Row {
+    const src = positiveId(input.src_asset_id, 'src_asset_id');
+    const dst = positiveId(input.dst_asset_id, 'dst_asset_id');
+    if (src === dst) throw new Error('self asset edge is not allowed');
+    const meta = this.attribution(input);
+    return this.tx(() => {
+      this.requireAsset(src); this.requireAsset(dst);
+      const created = this.db.prepare('INSERT OR IGNORE INTO asset_edges(src_id,dst_id,rel,actor,provenance,created_at) VALUES(?,?,?,?,?,?)')
+        .run(src, dst, input.rel, meta.actor, meta.provenance, this.now()).changes > 0;
+      return { src: `a:${src}`, dst: `a:${dst}`, rel: input.rel, created };
+    });
+  }
+  linkTaskAsset(input: { task_id: string; asset_id: string; in_scope: boolean; tested: boolean } & Attribution): Row {
+    const taskId = positiveId(input.task_id, 'task_id');
+    const assetId = positiveId(input.asset_id, 'asset_id');
+    const meta = this.attribution(input);
+    return this.tx(() => {
+      this.requireTask(taskId); this.requireAsset(assetId);
+      this.db.prepare('INSERT INTO task_assets(task_id,asset_id,in_scope,tested,actor,provenance,updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(task_id,asset_id) DO UPDATE SET in_scope=excluded.in_scope,tested=excluded.tested,actor=excluded.actor,provenance=excluded.provenance,updated_at=excluded.updated_at')
+        .run(taskId, assetId, Number(input.in_scope), Number(input.tested), meta.actor, meta.provenance, this.now());
+      return { task_id: String(taskId), asset_id: String(assetId), in_scope: input.in_scope, tested: input.tested };
+    });
+  }
+  anchorNodeAsset(input: { task_id: string; node_id: string; asset_id: string } & Attribution): Row {
+    const taskId = positiveId(input.task_id, 'task_id');
+    const nodeId = positiveId(input.node_id, 'node_id');
+    const assetId = positiveId(input.asset_id, 'asset_id');
+    const meta = this.attribution(input);
+    return this.tx(() => {
+      this.getNode(taskId, nodeId); this.requireAsset(assetId);
+      const linked = this.db.prepare('SELECT 1 FROM task_assets WHERE task_id=? AND asset_id=?').get(taskId, assetId);
+      if (!linked) throw new Error('asset must be linked to the task before anchoring');
+      const created = this.db.prepare('INSERT OR IGNORE INTO node_anchors(task_id,node_id,asset_id,actor,provenance,created_at) VALUES(?,?,?,?,?,?)')
+        .run(taskId, nodeId, assetId, meta.actor, meta.provenance, this.now()).changes > 0;
+      return { task_id: String(taskId), node_id: String(nodeId), asset_id: String(assetId), created };
+    });
+  }
+  assetRefs(taskIdInput: string | number, assetIdInput: string | number): Row {
+    const taskId = positiveId(taskIdInput, 'task_id');
+    const assetId = positiveId(assetIdInput, 'asset_id');
+    this.requireTask(taskId); this.requireAsset(assetId);
+    const where = `FROM node_anchors anchor JOIN graph_nodes node ON node.id=anchor.node_id
+      WHERE anchor.task_id=? AND anchor.asset_id=? AND node.task_id=?
+      AND node.kind IN ('intent','fact','finding')`;
+    const total = Number(asRow(this.db.prepare(`SELECT COUNT(*) AS n ${where}`).get(taskId, assetId, taskId)).n);
+    const rows = this.db.prepare(`SELECT node.id,node.kind,node.state,node.payload,node.origin,node.created_at,node.version
+      ${where} ORDER BY node.id LIMIT 200`).all(taskId, assetId, taskId);
+    const groups: Record<'intent' | 'fact' | 'finding', Row[]> = { intent: [], fact: [], finding: [] };
+    for (const row of rows) {
+      const kind = row.kind as 'intent' | 'fact' | 'finding';
+      groups[kind].push({ id: String(row.id), kind, state: row.state,
+        summary: safeSummary(row.payload, kind), origin: row.origin, ts: row.created_at, version: row.version });
+    }
+    return { task_id: String(taskId), asset_id: String(assetId), intents: groups.intent,
+      facts: groups.fact, findings: groups.finding, total, truncated: total > rows.length };
+  }
+  coverageGraph(taskIdInput: string | number): Row {
+    const task = this.getTask(taskIdInput);
+    const taskId = positiveId(taskIdInput, 'task_id');
+    const visible = `WITH RECURSIVE visible(id) AS (
+      SELECT asset_id FROM task_assets WHERE task_id=?
+      UNION SELECT e.dst_id FROM asset_edges e JOIN visible v ON e.src_id=v.id WHERE e.rel='contains'
+    )`;
+    const totalNodes = Number(asRow(this.db.prepare(`${visible} SELECT COUNT(*) AS n FROM visible`).get(taskId)).n);
+    const rows = this.db.prepare(`${visible} SELECT a.*,ta.in_scope,ta.tested FROM assets a JOIN visible v ON v.id=a.id LEFT JOIN task_assets ta ON ta.asset_id=a.id AND ta.task_id=? ORDER BY a.id LIMIT 2000`).all(taskId, taskId);
+    const nodes = rows.map(a => ({ key: `a:${a.id}`, kind: a.kind, label: safeStoredText(a.label),
+      value: safeStoredText(a.value), asset_id: a.id, ...safeAssetMetadata(a.metadata_json),
+      tested: a.tested == null ? null : a.tested === 1,
+      in_scope: a.in_scope == null ? null : a.in_scope === 1 }));
+    const edgeSelect = `${visible} SELECT src_id,dst_id,rel FROM asset_edges
+      WHERE src_id IN (SELECT id FROM visible) AND dst_id IN (SELECT id FROM visible)
+      ORDER BY src_id,dst_id LIMIT 5000`;
+    const edges = this.db.prepare(edgeSelect).all(taskId)
+      .map(e => ({ src: `a:${e.src_id}`, dst: `a:${e.dst_id}`, rel: e.rel }));
+    const totalEdges = Number(asRow(this.db.prepare(`${visible} SELECT COUNT(*) AS n FROM asset_edges
+      WHERE src_id IN (SELECT id FROM visible) AND dst_id IN (SELECT id FROM visible)`).get(taskId)).n);
+    return { graph_kind: 'coverage', task_id: String(taskId), task_status: task.status, paused: task.paused, task_version: task.version,
+      planner_model: task.planner_model, worker_model: task.worker_model,
+      planner_access_program: task.planner_access_program, worker_access_program: task.worker_access_program,
+      model_availability: 'unverified',
+      nodes, edges, total_nodes: totalNodes, total_edges: totalEdges,
+      truncated: totalNodes > nodes.length || totalEdges > edges.length, source: 'local ARTEX Codex asset graph' };
+  }
+}

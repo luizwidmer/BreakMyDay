@@ -1,0 +1,21 @@
+---
+name: bounty-variant-hunting
+description: Review an authorized target's source, patch, or documented behavior for sibling paths that may repeat a CVE-like security mistake. Use when implementation evidence exists; not for broad endpoint fuzzing or live exploitation.
+---
+
+# Bounty Variant Hunting
+
+Find **the invariant a documented fix restored or the target operation must preserve**, then look for a different path that still breaks it. A matching CVE name or vulnerable dependency version alone is not a new program finding. First use `bug-bounty-research` for live scope and prior-art checks; use `bounty-cve-analogies` if the mechanism is not yet clear.
+
+Work backward from the attacker's desired protected effect to the sink or privileged consumer, then trace alternative inputs toward it. Favor sibling paths that change principal, timing, representation, deployment mode, or guard placement. When a distinct reachable gap appears, specify the smallest controlled runtime test and route it to the focused method promptly; another source match is not progress toward a high-impact claim. In a local binary campaign, test that gap under the exact running configuration before examining more sibling calls. If it fails, record the decisive guard; nearby calls need a different route to the effect before becoming fresh leads.
+
+## Review the boundary
+
+1. Verify the source revision or binary version/hash, release, deployment mode, and whether the relevant feature is enabled. If the distributed artifact may differ from source or CI output, compare the actual release package with the reviewed source and build provenance; the [XZ release-artifact case](../bounty-cve-corpus-review/references/2024-2025-case-cards.md) is a specific example, not evidence against another product. For an available target binary, run REA on the exact tested build and record which assemblies and members it covered; inspect uncovered security-critical paths with a focused secondary method. When comparing REA, disassembler, and runtime addresses, verify each tool's image base and map at least one known symbol or relocation before attributing a call site. Read a first-party advisory and, when available, its fixing diff. Separate the documented flaw from your inference about the target.
+2. Trace the security-relevant value through **entry → normalization/parser → authorization → delegated call → returned or stored effect**. Write what each layer believes the actor, tenant, object, and state are. Note exactly where a check occurs relative to a transform.
+3. Search for sibling paths that reach the same operation: alternate route or subresource, UI versus API, sync versus queued work, import/export, cache hit versus fill, ordinary versus error path. Compare their guards and object binding. Keep the list limited to paths visible in source or product behavior.
+4. For a partial fix, name each independent invariant and inspect whether the patch closed all of them. Check explicit zero, null, empty, or default-like values when a guard covers only positive or present values but persistence still changes state; [Vikunja CVE-2026-55064](../bounty-cve-analogies/references/2026-cross-boundary.md) is a concrete example. For a representation mismatch, identify two inputs that should resolve to the same protected object yet take different policy paths. For a cache or lifecycle issue, identify which security fact is captured early and reused late.
+
+Produce a **variant ledger**: source location or observed route, invariant, suspected gap, required configuration, competing explanation, smallest controlled proof, and stop condition. Mark unverified paths as leads. A source review cannot substitute for a permitted runtime positive/negative control; route any actual test to the focused method skill. If the build, feature, or in-scope asset does not match, close the candidate.
+
+Examples of useful patch questions are the [Grafana MCP partial fix](../bounty-cve-analogies/references/delegation-parsing.md), [Next.js delayed cache dependencies](../bounty-cve-analogies/references/state-cache.md), and [alternate-route authorization](../bounty-cve-analogies/references/identity-routing.md). Read the linked primary advisories before borrowing their facts.

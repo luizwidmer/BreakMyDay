@@ -1,0 +1,3 @@
+interface:
+  display_name: "Bounty OAuth Boundaries"
+  short_description: "Verify OAuth and OIDC account or token boundaries"

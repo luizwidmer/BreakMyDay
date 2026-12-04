@@ -1,0 +1,3 @@
+interface:
+  display_name: "Bounty Retrieval Boundaries"
+  short_description: "Prove retrieved content or instruction boundaries"

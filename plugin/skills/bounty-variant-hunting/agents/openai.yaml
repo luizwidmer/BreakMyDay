@@ -1,0 +1,4 @@
+interface:
+  display_name: "Bounty Variant Review"
+  short_description: "Look for security-invariant gaps in sibling code paths"
+  default_prompt: "Use $bounty-variant-hunting to review an in-scope patch or code path for falsifiable variants."

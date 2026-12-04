@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { get as httpGet } from 'node:http';
+import { join, resolve, sep } from 'node:path';
+import { test } from 'node:test';
+import { GraphPreview } from '../preview.js';
+import { GraphStore } from '../store.js';
+
+test('localhost graph preview is current and limited to its token', async () => {
+  const dir = mkdtempSync(join(process.cwd(), '.test-tmp-preview-'));
+  const store = new GraphStore(join(dir, 'state.sqlite'));
+  const preview = new GraphPreview(store, () => '<!doctype html><html><head></head><body><main id="graph"></main></body></html>');
+  try {
+    const task = store.createTask({ name: 'Offline preview', description: 'synthetic', goal: 'Display only',
+      mode: 'offline', actor: 'test', provenance: 'synthetic' });
+    const link = await preview.open(String(task.id));
+    assert.match(link.url, /^http:\/\/127\.0\.0\.1:\d+\/graph\/[A-Za-z0-9_-]{32}$/);
+    const first = await fetch(link.url);
+    assert.equal(first.status, 200);
+    assert.equal(first.headers.get('cache-control'), 'no-store, max-age=0');
+    assert.equal(first.headers.get('x-frame-options'), 'DENY');
+    assert.match(await first.text(), /artex-snapshot-data/);
+
+    store.addNode({ task_id: String(task.id), kind: 'fact', state: 'confirmed',
+      payload: { summary: 'new synthetic node' }, actor: 'test', provenance: 'synthetic' });
+    const second = await fetch(link.url);
+    assert.match(await second.text(), /new synthetic node/);
+    assert.equal((await fetch(link.url + '/invalid')).status, 404);
+    const foreignHostStatus = await new Promise<number>((resolve, reject) => {
+      httpGet(link.url, { headers: { Host: 'untrusted.invalid' } }, response => {
+        response.resume();
+        resolve(response.statusCode ?? 0);
+      }).on('error', reject);
+    });
+    assert.equal(foreignHostStatus, 404);
+  } finally {
+    preview.close();
+    store.close();
+    const target = resolve(dir);
+    if (!target.startsWith(resolve(process.cwd()) + sep)) throw new Error('unsafe preview test cleanup');
+    rmSync(target, { recursive: true, force: true });
+  }
+});
+
+test('localhost settings require origin, CSRF and task versions', async () => {
+  const dir = mkdtempSync(join(process.cwd(), '.test-tmp-settings-'));
+  const store = new GraphStore(join(dir, 'state.sqlite'));
+  let confirmAllowed = true;
+  const preview = new GraphPreview(store, () => '<!doctype html><html><head></head><body><main id="graph"></main></body></html>',
+    undefined, async () => confirmAllowed);
+  try {
+    const task = store.createTask({ name: 'Settings test', description: 'Synthetic', goal: 'Choose a model',
+      mode: 'offline', actor: 'test', provenance: 'synthetic' });
+    const link = await preview.open(String(task.id));
+    const api = `${link.url}/api`;
+    const stateResponse = await fetch(`${api}/state`);
+    assert.equal(stateResponse.status, 200);
+    const state = await stateResponse.json() as { csrf_token: string; external_workers_available: boolean;
+      task: { id: string; version: number }; providers: unknown[] };
+    assert.equal(state.task.id, task.id);
+    assert.equal(state.external_workers_available, false);
+    assert.deepEqual(state.providers, []);
+    const body = JSON.stringify({ task_id: task.id, worker_model: 'Luna 6', expected_version: 1 });
+    const headers = { 'Content-Type': 'application/json', 'X-Artex-CSRF': state.csrf_token,
+      Origin: new URL(link.url).origin };
+    assert.equal((await fetch(`${api}/task-models`, { method: 'POST', body,
+      headers: { ...headers, Origin: 'https://evil.example.test' } })).status, 403);
+    assert.equal((await fetch(`${api}/task-models`, { method: 'POST', body,
+      headers: { ...headers, 'X-Artex-CSRF': 'wrong' } })).status, 403);
+    assert.equal((await fetch(`${api}/task-models`, { method: 'POST', body, headers })).status, 200);
+    assert.equal(store.getTask(String(task.id)).worker_model, 'gpt-6-luna');
+    assert.equal((await fetch(`${api}/task-models`, { method: 'POST', body, headers })).status, 409);
+    assert.equal((await fetch(`${api}/state`, { method: 'OPTIONS' })).status, 404);
+    const key = 'synthetic-local-settings-key';
+    const save = await fetch(`${api}/providers`, { method: 'POST', headers,
+      body: JSON.stringify({ name: 'Loopback synthetic', base_url: 'http://127.0.0.1:4555/v1',
+        model: 'test-model', api_key: key }) });
+    assert.equal(save.status, 200);
+    const saveText = await save.text();
+    assert.equal(saveText.includes(key), false);
+    const profile = JSON.parse(saveText).provider as { id: string; version: number; has_api_key: boolean };
+    assert.equal(profile.has_api_key, true);
+    confirmAllowed = false;
+    const refused = await fetch(`${api}/providers`, { method: 'POST', headers,
+      body: JSON.stringify({ id: profile.id, name: 'Loopback synthetic',
+        base_url: 'https://other.example.test/v1', model: 'test-model', expected_version: profile.version }) });
+    assert.equal(refused.status, 403);
+    confirmAllowed = true;
+    const changed = await fetch(`${api}/providers`, { method: 'POST', headers,
+      body: JSON.stringify({ id: profile.id, name: 'Loopback synthetic',
+        base_url: 'https://other.example.test/v1', model: 'test-model', expected_version: profile.version }) });
+    assert.equal(changed.status, 200);
+    assert.equal((await changed.json()).provider.has_api_key, false);
+    const stateText = await (await fetch(`${api}/state`)).text();
+    assert.equal(stateText.includes(key), false);
+  } finally {
+    preview.close(); store.close();
+    const target = resolve(dir);
+    if (!target.startsWith(resolve(process.cwd()) + sep)) throw new Error('unsafe settings test cleanup');
+    rmSync(target, { recursive: true, force: true });
+  }
+});

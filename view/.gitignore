@@ -1,0 +1,4 @@
+node_modules/
+dist/
+.tmp/
+demo-*.png

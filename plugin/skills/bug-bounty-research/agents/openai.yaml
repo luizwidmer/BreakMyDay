@@ -1,0 +1,4 @@
+interface:
+  display_name: "Bug Bounty Research"
+  short_description: "Scope, test, triage, report, and clean up bounty findings"
+  default_prompt: "Use $bug-bounty-research to assess this authorized program or finding."

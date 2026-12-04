@@ -1,0 +1,656 @@
+import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { isAbsolute, join, resolve, sep } from 'node:path';
+import type { GraphStore } from './store.js';
+import { normalizeModelPreference, normalizeOpenAIAccessProgram, parseExternalModelRef,
+  type OpenAIAccessProgram } from './models.js';
+import { getProviderForExecution } from './providers.js';
+import { startProviderProxy } from './provider-proxy.js';
+
+type JobStatus = 'starting' | 'running' | 'waiting_approval' | 'completed' | 'failed' | 'cancelled';
+type AccessMode = 'approve_for_me' | 'full_access';
+type JsonObject = Record<string, unknown>;
+type ApprovalDecision = 'accept' | 'decline';
+
+interface PendingApproval {
+  approval_id: string;
+  request_id: number | string;
+  kind: 'command' | 'file';
+  command?: string;
+  cwd?: string;
+  reason?: string;
+  files?: Array<{ path: string; kind: string; diff: string }>;
+}
+
+interface Job {
+  id: string;
+  role: 'planner' | 'worker' | 'test';
+  access_mode: AccessMode | 'read_only_test';
+  status: JobStatus;
+  task_id?: string;
+  intent_id?: string;
+  profile_id: string;
+  provider_kind: 'external' | 'openai';
+  requested_model: string;
+  requested_access_program?: OpenAIAccessProgram;
+  access_program?: OpenAIAccessProgram;
+  access_program_request_accepted?: boolean;
+  actual_model?: string;
+  actual_provider?: string;
+  approval_policy?: string;
+  approvals_reviewer?: string;
+  sandbox?: string;
+  thread_id?: string;
+  turn_id?: string;
+  last_event: string;
+  final_summary?: string;
+  error?: string;
+  tool_roundtrip: boolean;
+  tool_failure: boolean;
+  pending_approval?: PendingApproval;
+  file_changes: Map<string, Array<{ path: string; kind: string; diff: string }>>;
+  secret_key?: string;
+  proxy?: { metrics(): { requests: number; tool_roundtrip: boolean }; close(): Promise<void> };
+  codex_home?: string;
+  session?: AppServerSession;
+  created_at: string;
+  updated_at: string;
+}
+
+function object(value: unknown): JsonObject {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as JsonObject : {};
+}
+
+function bounded(value: unknown, max = 500): string {
+  return String(value ?? '').slice(0, max);
+}
+
+function safeDiagnostic(value: unknown): string {
+  const message = String(value ?? '').toLowerCase();
+  if (/daybreak|standard is unavailable|cyber access program/.test(message)) {
+    return 'Selected OpenAI access program is unavailable for this model or account';
+  }
+  if (/\b(401|403)\b|unauthori[sz]ed|invalid (api )?key/.test(message)) return 'Provider authentication failed';
+  if (/\b429\b|rate.?limit/.test(message)) return 'Provider rate limit reached';
+  if (/\b404\b|not found/.test(message)) return 'Provider endpoint or model not found';
+  if (/timed? ?out|timeout/.test(message)) return 'Codex provider request timed out';
+  return 'Codex provider or harness failed';
+}
+
+function hideSecret(job: Job, value: unknown, max: number): string {
+  const text = bounded(value, max);
+  return job.secret_key ? text.replaceAll(job.secret_key, '[redacted]') : text;
+}
+
+function tomlString(value: string): string {
+  // Provider IDs, URLs and environment variable names are validated before reaching this.
+  return JSON.stringify(value);
+}
+
+function codexBinary(): string | null {
+  const explicit = process.env.ARTEX_CODEX_BINARY;
+  if (explicit) return isAbsolute(explicit) && existsSync(explicit) ? explicit : null;
+  const finder = process.platform === 'win32' ? 'where.exe' : 'which';
+  const name = process.platform === 'win32' ? 'codex.exe' : 'codex';
+  const found = spawnSync(finder, [name], { encoding: 'utf8', windowsHide: true, timeout: 3000 });
+  if (found.status !== 0) return null;
+  const path = found.stdout.split(/\r?\n/).map(line => line.trim()).find(line => line && isAbsolute(line) && existsSync(line));
+  return path ?? null;
+}
+
+function isolatedCodexEnvironment(home: string): NodeJS.ProcessEnv {
+  const allowed = new Set(['PATH', 'PATHEXT', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'TEMP', 'TMP',
+    'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'PROGRAMDATA', 'HOMEDRIVE', 'HOMEPATH',
+    'USERNAME', 'PROCESSOR_ARCHITECTURE', 'NUMBER_OF_PROCESSORS', 'LANG', 'LC_ALL']);
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (allowed.has(key.toUpperCase()) && value !== undefined) env[key] = value;
+  }
+  env.CODEX_HOME = home;
+  return env;
+}
+
+function authenticatedCodexHome(): string {
+  const home = process.env.CODEX_HOME || join(homedir(), '.codex');
+  if (!isAbsolute(home) || !existsSync(home)) throw new Error('Authenticated Codex home is unavailable');
+  return home;
+}
+
+type OpenAIModel = { id: string; display_name: string; standard_available: boolean;
+  daybreak_blue_available: boolean };
+
+export function parseOpenAIModels(value: JsonObject): OpenAIModel[] {
+  const rows = Array.isArray(value.data) ? value.data.slice(0, 200) : [];
+  return rows.map(row => {
+    const model = object(row);
+    const id = bounded(model.id || model.model, 160);
+    const programs = object(model.availableAccessPrograms);
+    const cyber = Array.isArray(programs.cyber) ? programs.cyber : [];
+    return { id, display_name: bounded(model.displayName || model.name || id, 160),
+      standard_available: cyber.includes('standard'),
+      daybreak_blue_available: cyber.includes('daybreakBlue') };
+  }).filter(row => /^[A-Za-z0-9][A-Za-z0-9._/-]{0,159}$/.test(row.id));
+}
+
+export function openaiTurnAccess(program?: OpenAIAccessProgram): { cyberAccessProgram?: OpenAIAccessProgram } {
+  return program ? { cyberAccessProgram: program } : {};
+}
+
+export function requireOpenAIModelProgram(models: OpenAIModel[], model: string,
+  program: OpenAIAccessProgram): void {
+  if (!models.some(row => row.id === model && (program === 'daybreakBlue'
+    ? row.daybreak_blue_available : row.standard_available))) {
+    throw new Error(`${program} is unavailable for ${model} on this account`);
+  }
+}
+
+function removeIsolatedHome(home: string): void {
+  const target = resolve(home);
+  const parent = resolve(tmpdir());
+  if (target.startsWith(parent + sep) && target.includes('artex-codex-worker-')) {
+    rmSync(target, { recursive: true, force: true });
+  }
+}
+
+class AppServerSession {
+  private readonly child: ChildProcessWithoutNullStreams;
+  private readonly pending = new Map<number, { resolve: (value: JsonObject) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>();
+  private seq = 0;
+  private buffer = '';
+  private exited = false;
+
+  constructor(binary: string, args: string[], env: NodeJS.ProcessEnv,
+    private readonly onEvent: (message: JsonObject) => void,
+    private readonly onRequest: (message: JsonObject) => void,
+    private readonly onExit: (reason: string) => void) {
+    this.child = spawn(binary, args, { env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    this.child.stdout.setEncoding('utf8');
+    this.child.stdout.on('data', (chunk: string) => this.read(chunk));
+    // Codex stderr can include provider diagnostics. Never forward it to the graph or UI.
+    this.child.stderr.resume();
+    this.child.on('error', () => this.finish('Codex app-server could not start'));
+    this.child.on('exit', (code, signal) => this.finish(`Codex app-server exited (${code ?? signal ?? 'unknown'})`));
+  }
+
+  private read(chunk: string): void {
+    this.buffer += chunk;
+    if (this.buffer.length > 4_000_000) { this.close(); this.finish('Codex protocol message exceeded limit'); return; }
+    for (;;) {
+      const index = this.buffer.indexOf('\n');
+      if (index < 0) break;
+      const line = this.buffer.slice(0, index).trim();
+      this.buffer = this.buffer.slice(index + 1);
+      if (!line) continue;
+      let message: JsonObject;
+      try { message = object(JSON.parse(line)); }
+      catch { this.close(); this.finish('Codex protocol returned invalid JSON'); return; }
+      if (message.id !== undefined && message.method === undefined) {
+        const id = Number(message.id);
+        const waiting = this.pending.get(id);
+        if (!waiting) continue;
+        this.pending.delete(id);
+        clearTimeout(waiting.timer);
+        if (message.error) waiting.reject(new Error(bounded(object(message.error).message || 'Codex request failed')));
+        else waiting.resolve(object(message.result));
+      } else if (message.id !== undefined && typeof message.method === 'string') {
+        this.onRequest(message);
+      } else if (typeof message.method === 'string') {
+        this.onEvent(message);
+      }
+    }
+  }
+
+  request(method: string, params: JsonObject, timeoutMs = 30000): Promise<JsonObject> {
+    if (this.exited) return Promise.reject(new Error('Codex app-server is closed'));
+    const id = ++this.seq;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`Codex ${method} timed out`)); }, timeoutMs);
+      this.pending.set(id, { resolve, reject, timer });
+      this.write({ id, method, params });
+    });
+  }
+
+  notify(method: string, params?: JsonObject): void { this.write(params ? { method, params } : { method }); }
+  respond(id: number | string, result: JsonObject): void { this.write({ id, result }); }
+  reject(id: number | string, message: string): void {
+    this.write({ id, error: { code: -32601, message } });
+  }
+  private write(message: JsonObject): void {
+    if (!this.exited && this.child.stdin.writable) this.child.stdin.write(JSON.stringify(message) + '\n');
+  }
+  close(): void { if (!this.exited) this.child.kill(); }
+  private finish(reason: string): void {
+    if (this.exited) return;
+    this.exited = true;
+    for (const waiting of this.pending.values()) { clearTimeout(waiting.timer); waiting.reject(new Error(reason)); }
+    this.pending.clear();
+    this.onExit(reason);
+  }
+}
+
+function configuredMcpServers(value: JsonObject): Record<string, unknown> {
+  const config = object(value.config);
+  if (!value.config) throw new Error('Codex did not return effective configuration');
+  const raw = config.mcpServers ?? config.mcp_servers;
+  if (raw === undefined || raw === null) return {};
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Codex MCP configuration is invalid');
+  return raw as Record<string, unknown>;
+}
+
+/** Read effective names, then disable every direct MCP server in the actual worker child. */
+async function nativeMcpDisableOverrides(binary: string, env: NodeJS.ProcessEnv, cwd: string): Promise<string[]> {
+  let session: AppServerSession | undefined;
+  try {
+    session = new AppServerSession(binary,
+      ['app-server', '--stdio', '--disable', 'plugins', '--disable', 'apps',
+        '-c', `model_provider=${tomlString('openai')}`], env,
+      () => undefined, message => session?.reject(message.id as number | string, 'Unsupported preflight request'),
+      () => undefined);
+    await session.request('initialize', { clientInfo: { name: 'artex-codex-preflight', version: '0.6.0' },
+      capabilities: { experimentalApi: true, requestAttestation: false } });
+    session.notify('initialized');
+    const servers = configuredMcpServers(await session.request('config/read', { cwd, includeLayers: false }));
+    const names = Object.keys(servers);
+    if (names.length > 100 || names.some(name => !/^[A-Za-z0-9_-]{1,100}$/.test(name))) {
+      throw new Error('Codex MCP server names cannot be safely disabled');
+    }
+    return names.flatMap(name => ['-c', `mcp_servers.${name}.enabled=false`]);
+  } finally { session?.close(); }
+}
+
+async function verifyNativeMcpDisabled(session: AppServerSession, cwd: string): Promise<void> {
+  const servers = configuredMcpServers(await session.request('config/read', { cwd, includeLayers: false }));
+  if (Object.values(servers).some(value => object(value).enabled !== false)) {
+    throw new Error('Codex worker inherited an enabled MCP server');
+  }
+}
+
+export class ExternalWorkerManager {
+  private readonly jobs = new Map<string, Job>();
+  constructor(private readonly store: GraphStore) {}
+
+  available(): boolean { return codexBinary() !== null; }
+
+  async listOpenAIModels(): Promise<Record<string, unknown>> {
+    const binary = codexBinary();
+    if (!binary) return { available: false, models: [], error: 'Codex executable is unavailable' };
+    let session: AppServerSession | undefined;
+    try {
+      const env = isolatedCodexEnvironment(authenticatedCodexHome());
+      const mcpOverrides = await nativeMcpDisableOverrides(binary, env, process.cwd());
+      session = new AppServerSession(binary,
+        ['app-server', '--stdio', '--disable', 'plugins', '--disable', 'apps',
+          '-c', `model_provider=${tomlString('openai')}`, ...mcpOverrides], env,
+        () => undefined, message => session?.reject(message.id as number | string, 'Unsupported capability request'),
+        () => undefined);
+      await session.request('initialize', { clientInfo: { name: 'artex-codex', version: '0.6.0' },
+        capabilities: { experimentalApi: true, requestAttestation: false } });
+      session.notify('initialized');
+      await verifyNativeMcpDisabled(session, process.cwd());
+      const models = parseOpenAIModels(await session.request('model/list', { includeHidden: true, limit: 200 }));
+      return { available: models.some(row => row.standard_available || row.daybreak_blue_available), models };
+    } catch (error) {
+      return { available: false, models: [], error: safeDiagnostic((error as Error).message) };
+    } finally { session?.close(); }
+  }
+
+  private snapshot(job: Job): Record<string, unknown> {
+    const approval = job.pending_approval;
+    return {
+      job_id: job.id, status: job.status, role: job.role, access_mode: job.access_mode, task_id: job.task_id,
+      intent_id: job.intent_id, profile_id: job.profile_id, provider_kind: job.provider_kind,
+      requested_model: job.requested_model, requested_access_program: job.requested_access_program,
+      access_program: job.access_program,
+      access_program_request_accepted: job.access_program_request_accepted,
+      actual_model: job.actual_model, model_provider: job.actual_provider,
+      approval_policy: job.approval_policy, approvals_reviewer: job.approvals_reviewer,
+      sandbox: job.sandbox,
+      thread_id: job.thread_id, turn_id: job.turn_id, last_event: job.last_event,
+      final_summary: job.final_summary, error: job.error, tool_roundtrip: job.tool_roundtrip,
+      tool_failure: job.tool_failure,
+      pending_approval: approval ? { approval_id: approval.approval_id, kind: approval.kind,
+        command: approval.command, cwd: approval.cwd, reason: approval.reason, files: approval.files } : null,
+      ...(job.role === 'test' ? { ok: job.status === 'completed' && job.tool_roundtrip,
+        verified_tool_loop: job.status === 'completed' && job.tool_roundtrip } : {}),
+      created_at: job.created_at, updated_at: job.updated_at,
+    };
+  }
+
+  status(id: string): Record<string, unknown> {
+    const job = this.jobs.get(id);
+    if (!job) throw new Error('external Codex job not found');
+    return this.snapshot(job);
+  }
+
+  listJobs(taskId: string): Record<string, unknown> {
+    if (!/^[1-9]\d*$/.test(taskId)) throw new Error('invalid task ID');
+    this.store.getTask(taskId);
+    return { jobs: [...this.jobs.values()].filter(job => job.task_id === taskId)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 50)
+      .map(job => this.snapshot(job)) };
+  }
+
+  private update(job: Job, status: JobStatus, event: string): void {
+    job.status = status; job.last_event = event; job.updated_at = new Date().toISOString();
+    if (status === 'completed' || status === 'failed' || status === 'cancelled') job.secret_key = undefined;
+  }
+
+  private async start(profileId: string | null, model: string, prompt: string, cwd: string,
+    role: Job['role'], accessMode: AccessMode, taskId?: string, intentId?: string,
+    openaiProgram?: OpenAIAccessProgram): Promise<Job> {
+    const nativeOpenAI = profileId === null;
+    if (nativeOpenAI && !openaiProgram) throw new Error('OpenAI access program must be explicit');
+    const binary = codexBinary();
+    if (!binary) throw new Error('Codex executable is unavailable');
+    if (!isAbsolute(cwd) || !existsSync(cwd)) throw new Error('worker workspace must be an existing absolute path');
+    if (process.platform === 'win32' && role !== 'test' && accessMode === 'approve_for_me') {
+      const workspace = resolve(cwd).toLowerCase();
+      const tempRoot = resolve(tmpdir()).toLowerCase();
+      if (workspace === tempRoot || workspace.startsWith(tempRoot + sep)) {
+        throw new Error('Codex Windows workspace-write sandbox cannot run from the temp directory; choose a project workspace');
+      }
+    }
+    const profile = nativeOpenAI ? undefined : getProviderForExecution(this.store, profileId);
+    const codexHome = nativeOpenAI ? undefined : mkdtempSync(join(tmpdir(), 'artex-codex-worker-'));
+    const runCwd = role === 'test' ? codexHome! : cwd;
+    let proxy: Awaited<ReturnType<typeof startProviderProxy>> | undefined;
+    try {
+      if (profile) proxy = await startProviderProxy({ upstream_base_url: profile.base_url,
+        api_key: profile.api_key, model, max_requests: role === 'test' ? 4 : 128 });
+    } catch (error) { if (codexHome) removeIsolatedHome(codexHome); throw error; }
+    const id = randomUUID();
+    const providerId = nativeOpenAI ? 'openai' : `artex_${randomBytes(6).toString('hex')}`;
+    const env = isolatedCodexEnvironment(nativeOpenAI ? authenticatedCodexHome() : codexHome!);
+    const mcpOverrides = nativeOpenAI ? await nativeMcpDisableOverrides(binary, env, cwd) : [];
+    const args = ['app-server', '--stdio', '--disable', 'plugins', '--disable', 'apps',
+      ...(proxy ? [
+        '-c', `model_providers.${providerId}.name=${tomlString('BreakMyDay external')}`,
+        '-c', `model_providers.${providerId}.base_url=${tomlString(proxy.base_url)}`,
+        '-c', `model_providers.${providerId}.wire_api=${tomlString('responses')}`,
+        '-c', `model_providers.${providerId}.requires_openai_auth=false`,
+        '-c', `model_providers.${providerId}.supports_websockets=false`,
+      ] : []),
+      '-c', `model_provider=${tomlString(providerId)}`,
+      ...mcpOverrides,
+      '-c', `shell_environment_policy.ignore_default_excludes=false`,
+      '-c', `shell_environment_policy.inherit=${tomlString('core')}`,
+    ];
+    if (role !== 'test' && accessMode === 'approve_for_me') {
+      // Set the sandbox at startup. A thread/start override makes the Windows
+      // split writable-root profile disagree with its legacy projection.
+      args.push('-c', `sandbox_mode=${tomlString('workspace-write')}`);
+      if (process.platform === 'win32') {
+        // Codex otherwise downgrades workspace-write to read-only on Windows.
+        args.push('-c', `windows.sandbox=${tomlString('unelevated')}`);
+        args.push('-c', 'sandbox_workspace_write.exclude_tmpdir_env_var=true');
+        args.push('-c', 'sandbox_workspace_write.exclude_slash_tmp=true');
+      }
+    }
+    const now = new Date().toISOString();
+    const job: Job = { id, role, access_mode: role === 'test' ? 'read_only_test' : accessMode,
+      status: 'starting', task_id: taskId, intent_id: intentId,
+      profile_id: profileId ?? 'openai', provider_kind: nativeOpenAI ? 'openai' : 'external',
+      requested_model: model, requested_access_program: openaiProgram,
+      last_event: 'Starting Codex harness',
+      tool_roundtrip: false, tool_failure: false, file_changes: new Map(), secret_key: profile?.api_key, proxy,
+      codex_home: codexHome,
+      created_at: now, updated_at: now };
+    this.jobs.set(id, job);
+    const session = new AppServerSession(binary, args, env,
+      message => this.onEvent(job, message), message => this.onRequest(job, message),
+      reason => { if (!['completed', 'failed', 'cancelled'].includes(job.status)) {
+        job.error = reason; this.update(job, 'failed', 'Codex harness stopped');
+      } job.secret_key = undefined; void job.proxy?.close();
+        if (job.codex_home) {
+          try { removeIsolatedHome(job.codex_home); } catch { /* no key is stored there */ }
+        } });
+    job.session = session;
+    try {
+      await session.request('initialize', { clientInfo: { name: 'artex-codex', title: 'BreakMyDay', version: '0.6.0' },
+        capabilities: { experimentalApi: nativeOpenAI, requestAttestation: false } });
+      session.notify('initialized');
+      if (nativeOpenAI) {
+        await verifyNativeMcpDisabled(session, cwd);
+        const listed = parseOpenAIModels(await session.request('model/list', { includeHidden: true, limit: 200 }));
+        requireOpenAIModelProgram(listed, model, openaiProgram!);
+      }
+      const skillPath = join(process.cwd(), 'skills', 'artex-codex', 'SKILL.md');
+      const roleInstructions = role === 'test' ? undefined :
+        `You are a BreakMyDay ${role} running inside the Codex harness. Complete only the bounded assignment in the user turn. ` +
+        `Follow workspace AGENTS.md, the live program brief, and the full prior-attempt ledger before any target request. ` +
+        `A graph state or scope summary does not grant authorization. ` +
+        (existsSync(skillPath) ? `Read and follow the bundled BreakMyDay workflow skill at ${skillPath}, selecting only relevant specialist skills. ` : '') +
+        `Stop at the assigned boundary, preserve original production proof for user inspection, and report exact effects and limits.`;
+      const thread = await session.request('thread/start', { model, modelProvider: providerId, cwd: runCwd,
+        approvalPolicy: role === 'test' || accessMode === 'full_access' ? 'never' : 'on-request',
+        approvalsReviewer: role !== 'test' && accessMode === 'approve_for_me' ? 'auto_review' : 'user',
+        ...(role === 'test' ? { sandbox: 'read-only' } :
+          accessMode === 'full_access' ? { sandbox: 'danger-full-access' } : {}),
+        ephemeral: role !== 'test',
+        ...(roleInstructions ? { developerInstructions: roleInstructions } : {}) });
+      job.thread_id = bounded(object(thread.thread).id, 120);
+      job.actual_model = bounded(thread.model, 160);
+      job.actual_provider = bounded(thread.modelProvider, 100);
+      job.approval_policy = bounded(thread.approvalPolicy, 60);
+      job.approvals_reviewer = bounded(thread.approvalsReviewer, 60);
+      job.sandbox = bounded(object(thread.sandbox).type, 60);
+      if (!job.thread_id || job.actual_model !== model || job.actual_provider !== providerId) {
+        throw new Error('Codex did not confirm the requested provider and model');
+      }
+      const expectedPolicy = role === 'test' || accessMode === 'full_access' ? 'never' : 'on-request';
+      const expectedReviewer = role !== 'test' && accessMode === 'approve_for_me' ? 'auto_review' : 'user';
+      const expectedSandbox = role === 'test' ? 'readOnly' : accessMode === 'full_access' ? 'dangerFullAccess' : 'workspaceWrite';
+      if (job.approval_policy !== expectedPolicy || job.approvals_reviewer !== expectedReviewer ||
+          job.sandbox !== expectedSandbox) {
+        throw new Error('Codex did not confirm the requested worker access mode');
+      }
+      const turn = await session.request('turn/start', { threadId: job.thread_id,
+        input: [{ type: 'text', text: prompt }],
+        ...openaiTurnAccess(nativeOpenAI ? openaiProgram : undefined) }, 30000);
+      job.turn_id = bounded(object(turn.turn).id, 120);
+      if (!job.turn_id) throw new Error('Codex did not start a worker turn');
+      if (nativeOpenAI) {
+        const reported = object(turn.turn).cyberAccessProgram;
+        if (reported !== undefined && reported !== openaiProgram) {
+          throw new Error('Codex reported a different OpenAI access program');
+        }
+        if (reported === openaiProgram) job.access_program = openaiProgram;
+        job.access_program_request_accepted = true;
+      }
+      if (!['completed', 'failed', 'cancelled'].includes(job.status)) this.update(job, 'running', 'Codex turn started');
+      return job;
+    } catch (error) {
+      job.error = safeDiagnostic((error as Error).message);
+      this.update(job, 'failed', 'Could not start Codex worker');
+      session.close();
+      return job;
+    }
+  }
+
+  private onEvent(job: Job, message: JsonObject): void {
+    const method = String(message.method ?? '');
+    const params = object(message.params);
+    if (method === 'item/started') {
+      const item = object(params.item);
+      if (item.type === 'fileChange') {
+        const changes = Array.isArray(item.changes) ? item.changes.slice(0, 30) : [];
+        job.file_changes.set(String(item.id), changes.map(change => {
+          const file = object(change);
+          return { path: hideSecret(job, file.path, 500), kind: bounded(file.kind, 60),
+            diff: hideSecret(job, file.diff, 12000) };
+        }));
+      }
+    } else if (method === 'item/completed') {
+      const item = object(params.item);
+      if (item.type === 'agentMessage') job.final_summary = hideSecret(job, item.text, 4000);
+      const action = item.type === 'commandExecution' || item.type === 'fileChange' || item.type === 'mcpToolCall';
+      if (action && (item.status === 'failed' || item.status === 'declined')) {
+        job.tool_failure = true;
+        job.error = `Codex ${bounded(item.type, 60)} action failed or was declined`;
+      }
+      if ((item.type === 'mcpToolCall' && item.tool === 'list_mcp_resources' && item.status === 'completed') ||
+          (item.type === 'commandExecution' && item.status === 'completed' && item.exitCode === 0)) {
+        job.tool_roundtrip = true;
+      }
+      job.last_event = `${bounded(item.status, 30)} ${bounded(item.type, 60)} item`;
+    } else if (method === 'turn/completed') {
+      const turn = object(params.turn);
+      job.pending_approval = undefined;
+      if (job.role === 'test' && job.proxy?.metrics().tool_roundtrip) job.tool_roundtrip = true;
+      if (turn.status === 'completed') {
+        if (job.tool_failure) {
+          this.update(job, 'failed', 'Codex tool action failed');
+        } else if (job.role === 'test' && !job.tool_roundtrip) {
+          job.error = 'Provider returned text but did not complete a Codex tool call';
+          this.update(job, 'failed', 'Provider tool test failed');
+        } else this.update(job, 'completed', 'Codex turn completed');
+      } else {
+        job.error = safeDiagnostic(object(turn.error).message || turn.status || 'Codex turn failed');
+        this.update(job, turn.status === 'interrupted' ? 'cancelled' : 'failed', 'Codex turn ended');
+      }
+      job.session?.close();
+      job.secret_key = undefined;
+    } else if (method === 'turn/started') {
+      this.update(job, 'running', 'Codex turn started');
+    } else if (method === 'error') {
+      job.error = safeDiagnostic(object(params.error).message || params.message || 'Codex error');
+      this.update(job, 'failed', 'Codex reported an error');
+      job.session?.close();
+    }
+    job.updated_at = new Date().toISOString();
+  }
+
+  private onRequest(job: Job, message: JsonObject): void {
+    const method = String(message.method ?? '');
+    const id = message.id as number | string;
+    const params = object(message.params);
+    if (!job.session || (method !== 'item/commandExecution/requestApproval' && method !== 'item/fileChange/requestApproval')) {
+      job.session?.reject(id, 'This BreakMyDay worker does not support that Codex request');
+      return;
+    }
+    if (job.pending_approval) { job.session.reject(id, 'Another approval is pending'); return; }
+    const files = method === 'item/fileChange/requestApproval' ? job.file_changes.get(String(params.itemId)) : undefined;
+    if (method === 'item/fileChange/requestApproval' && (!files || files.length === 0)) {
+      job.session.respond(id, { decision: 'decline' });
+      job.last_event = 'Declined file change without reviewable diff';
+      return;
+    }
+    job.pending_approval = { approval_id: randomUUID(), request_id: id,
+      kind: method === 'item/commandExecution/requestApproval' ? 'command' : 'file',
+      command: method === 'item/commandExecution/requestApproval' ? hideSecret(job, params.command, 2000) : undefined,
+      cwd: hideSecret(job, params.cwd, 500), reason: hideSecret(job, params.reason, 500), files };
+    this.update(job, 'waiting_approval', 'Codex is waiting for a user approval');
+  }
+
+  decideApproval(jobId: string, approvalId: string, decision: ApprovalDecision): Record<string, unknown> {
+    const job = this.jobs.get(jobId);
+    if (!job || !job.pending_approval || !job.session) throw new Error('approval is no longer pending');
+    if (job.pending_approval.approval_id !== approvalId) throw new Error('approval ID mismatch');
+    if (decision !== 'accept' && decision !== 'decline') throw new Error('invalid approval decision');
+    const pending = job.pending_approval;
+    job.pending_approval = undefined;
+    job.session.respond(pending.request_id, { decision });
+    this.update(job, 'running', decision === 'accept' ? 'User approved Codex action' : 'User declined Codex action');
+    return this.snapshot(job);
+  }
+
+  async testProvider(profileId: string): Promise<Record<string, unknown>> {
+    const profile = this.store.getProviderProfile(profileId);
+    const model = String(profile.model);
+    const prompt = 'Connection test in a disposable read-only Codex session. Call the get_goal tool exactly once with empty arguments, then reply exactly ARTEX_PROVIDER_OK. Do not read or change files or use the network except this model connection.';
+    return this.snapshot(await this.start(profileId, model, prompt, tmpdir(), 'test', 'approve_for_me'));
+  }
+
+  async launch(input: { task_id: string; intent_id?: string; role: 'planner' | 'worker';
+    prompt: string; scope_summary: string; workspace_dir: string; expected_version: number;
+    access_mode?: AccessMode }): Promise<Record<string, unknown>> {
+    const task = this.store.getTask(input.task_id);
+    if (task.status !== 'open' || task.version !== input.expected_version) {
+      throw new Error('task must be open at the expected version before dispatch');
+    }
+    const prompt = input.prompt.trim();
+    const scope = input.scope_summary.trim();
+    if (!prompt || prompt.length > 12000 || scope.length < 20 || scope.length > 3000) {
+      throw new Error('worker needs a bounded prompt and a 20–3000 character scope summary');
+    }
+    const accessMode = input.access_mode ?? 'approve_for_me';
+    if (accessMode !== 'approve_for_me' && accessMode !== 'full_access') throw new Error('invalid worker access mode');
+    let ref = String(input.role === 'planner' ? task.planner_model : task.worker_model);
+    let program = normalizeOpenAIAccessProgram(String(input.role === 'planner'
+      ? task.planner_access_program : task.worker_access_program));
+    if (input.role === 'worker') {
+      if (!input.intent_id) throw new Error('worker dispatch requires an intent');
+      const intent = this.store.getNode(input.task_id, input.intent_id);
+      if (intent.kind !== 'intent' || !['open', 'active'].includes(String(intent.state))) {
+        throw new Error('worker intent must be open or active');
+      }
+      if (intent.worker_model != null) ref = String(intent.worker_model);
+      if (intent.worker_access_program_override != null) {
+        program = normalizeOpenAIAccessProgram(String(intent.worker_access_program_override));
+      }
+    }
+    const parsed = parseExternalModelRef(ref);
+    if (!parsed) throw new Error('selected model is not an external provider reference');
+    if (program !== 'standard') {
+      throw new Error('Daybreak Blue cannot be used with a generic external provider profile');
+    }
+    const prefixedPrompt = `BreakMyDay ${input.role} assignment. Scope and permission summary: ${scope}\n\n${prompt}\n\nStay within the assigned scope and stop when the bounded work is complete. Do not promote a lead to a finding without inspected proof.`;
+    return this.snapshot(await this.start(parsed.profile_id, parsed.model, prefixedPrompt,
+      input.workspace_dir, input.role, accessMode, input.task_id, input.intent_id));
+  }
+
+  async launchOpenAI(input: { task_id: string; intent_id?: string; role: 'planner' | 'worker';
+    prompt: string; scope_summary: string; workspace_dir: string; expected_version: number;
+    access_mode?: AccessMode }): Promise<Record<string, unknown>> {
+    const task = this.store.getTask(input.task_id);
+    if (task.status !== 'open' || task.version !== input.expected_version) {
+      throw new Error('task must be open at the expected version before dispatch');
+    }
+    const prompt = input.prompt.trim();
+    const scope = input.scope_summary.trim();
+    if (!prompt || prompt.length > 12000 || scope.length < 20 || scope.length > 3000) {
+      throw new Error('worker needs a bounded prompt and a 20–3000 character scope summary');
+    }
+    const accessMode = input.access_mode ?? 'approve_for_me';
+    if (accessMode !== 'approve_for_me' && accessMode !== 'full_access') throw new Error('invalid worker access mode');
+    let ref = String(input.role === 'planner' ? task.planner_model : task.worker_model);
+    let program = normalizeOpenAIAccessProgram(String(input.role === 'planner'
+      ? task.planner_access_program : task.worker_access_program));
+    if (input.role === 'worker') {
+      if (!input.intent_id) throw new Error('worker dispatch requires an intent');
+      const intent = this.store.getNode(input.task_id, input.intent_id);
+      if (intent.kind !== 'intent' || !['open', 'active'].includes(String(intent.state))) {
+        throw new Error('worker intent must be open or active');
+      }
+      if (intent.worker_model != null) ref = String(intent.worker_model);
+      if (intent.worker_access_program_override != null) {
+        program = normalizeOpenAIAccessProgram(String(intent.worker_access_program_override));
+      }
+    }
+    const model = normalizeModelPreference(ref);
+    if (model === 'inherit' || parseExternalModelRef(model)) {
+      throw new Error('OpenAI worker requires an explicit native OpenAI model');
+    }
+    const prefixedPrompt = `BreakMyDay ${input.role} assignment with OpenAI access program ${program}. Scope and permission summary: ${scope}\n\n${prompt}\n\nStay within the assigned scope and stop when the bounded work is complete. Do not promote a lead to a finding without inspected proof.`;
+    return this.snapshot(await this.start(null, model, prefixedPrompt,
+      input.workspace_dir, input.role, accessMode, input.task_id, input.intent_id, program));
+  }
+
+  cancel(id: string): Record<string, unknown> {
+    const job = this.jobs.get(id);
+    if (!job) throw new Error('external Codex job not found');
+    if (['completed', 'failed', 'cancelled'].includes(job.status)) return this.snapshot(job);
+    if (job.pending_approval) {
+      job.session?.respond(job.pending_approval.request_id, { decision: 'decline' });
+      job.pending_approval = undefined;
+    }
+    if (job.thread_id && job.turn_id) {
+      void job.session?.request('turn/interrupt', { threadId: job.thread_id, turnId: job.turn_id }, 5000)
+        .finally(() => job.session?.close()).catch(() => undefined);
+    } else job.session?.close();
+    this.update(job, 'cancelled', 'Worker cancelled');
+    return this.snapshot(job);
+  }
+}

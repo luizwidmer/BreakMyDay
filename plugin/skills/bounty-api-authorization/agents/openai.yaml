@@ -1,0 +1,3 @@
+interface:
+  display_name: "Bounty API Authorization"
+  short_description: "Prove object, function, and property access boundaries"

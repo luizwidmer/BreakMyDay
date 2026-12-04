@@ -1,0 +1,3078 @@
+{
+  "schema_version": 1,
+  "source": {
+    "repository": "https://github.com/yogsec/API-Pentesting-Tools",
+    "commit": "703a037c7ee3240acb3bd3ae9e0d20a4d3f888cf",
+    "readme_sha256": "ec620d442cc54699aba94f8bd418aafa92e33bdb7b5f1bebe38222c141619eb5",
+    "upstream_readme_sha256": "f3195a80e28554f734ee8e83b73d60e880b5c75df60788960ef0d78f5c490123",
+    "normalization": "Removed six trailing spaces on line 4.",
+    "license": "MIT for the upstream list only; linked tools have separate licenses"
+  },
+  "entries": [
+    {
+      "category": "Reconnaissance Tools for API Testing",
+      "number": 1,
+      "description": "**[Nmap](https://nmap.org/)** – Scans for open ports, services, and API endpoints.",
+      "links": [
+        {
+          "name": "Nmap",
+          "url": "https://nmap.org/",
+          "key": "https://nmap.org"
+        }
+      ]
+    },
+    {
+      "category": "Reconnaissance Tools for API Testing",
+      "number": 2,
+      "description": "**[Amass](https://github.com/OWASP/Amass)** – Performs subdomain enumeration to discover API hosts.",
+      "links": [
+        {
+          "name": "Amass",
+          "url": "https://github.com/OWASP/Amass",
+          "key": "https://github.com/owasp/amass"
+        }
+      ]
+    },
+    {
+      "category": "Reconnaissance Tools for API Testing",
+      "number": 3,
+      "description": "**[Subfinder](https://github.com/projectdiscovery/subfinder)** – Finds subdomains that might host APIs.",
+      "links": [
+        {
+          "name": "Subfinder",
+          "url": "https://github.com/projectdiscovery/subfinder",
+          "key": "https://github.com/projectdiscovery/subfinder"
+        }
+      ]
+    },
+    {
+      "category": "Reconnaissance Tools for API Testing",
+      "number": 4,
+      "description": "**[crt.sh](https://crt.sh/)** – Searches for API subdomains in SSL certificates.",
+      "links": [
+        {
+          "name": "crt.sh",
+          "url": "https://crt.sh/",
+          "key": "https://crt.sh"
+        }
+      ]
+    },
+    {
+      "category": "Reconnaissance Tools for API Testing",
+      "number": 5,
+      "description": "**[MassDNS](https://github.com/blechschmidt/massdns)** – Resolves and finds hidden API domains.",
+      "links": [
+        {
+          "name": "MassDNS",
+          "url": "https://github.com/blechschmidt/massdns",
+          "key": "https://github.com/blechschmidt/massdns"
+        }
+      ]
+    },
+    {
+      "category": "Reconnaissance Tools for API Testing",
+      "number": 6,
+      "description": "**[Aquatone](https://github.com/michenriksen/aquatone)** – Visual reconnaissance of API endpoints.",
+      "links": [
+        {
+          "name": "Aquatone",
+          "url": "https://github.com/michenriksen/aquatone",
+          "key": "https://github.com/michenriksen/aquatone"
+        }
+      ]
+    },
+    {
+      "category": "Reconnaissance Tools for API Testing",
+      "number": 7,
+      "description": "**[httprobe](https://github.com/tomnomnom/httprobe)** – Checks which API endpoints are live.",
+      "links": [
+        {
+          "name": "httprobe",
+          "url": "https://github.com/tomnomnom/httprobe",
+          "key": "https://github.com/tomnomnom/httprobe"
+        }
+      ]
+    },
+    {
+      "category": "Reconnaissance Tools for API Testing",
+      "number": 8,
+      "description": "**[Waybackurls](https://github.com/tomnomnom/waybackurls)** / **[Gau](https://github.com/lc/gau)** – Finds archived API endpoints.",
+      "links": [
+        {
+          "name": "Waybackurls",
+          "url": "https://github.com/tomnomnom/waybackurls",
+          "key": "https://github.com/tomnomnom/waybackurls"
+        },
+        {
+          "name": "Gau",
+          "url": "https://github.com/lc/gau",
+          "key": "https://github.com/lc/gau"
+        }
+      ]
+    },
+    {
+      "category": "Reconnaissance Tools for API Testing",
+      "number": 9,
+      "description": "**[ffuf](https://github.com/ffuf/ffuf)** – Fuzzes for hidden API paths.",
+      "links": [
+        {
+          "name": "ffuf",
+          "url": "https://github.com/ffuf/ffuf",
+          "key": "https://github.com/ffuf/ffuf"
+        }
+      ]
+    },
+    {
+      "category": "Reconnaissance Tools for API Testing",
+      "number": 10,
+      "description": "**[Kiterunner](https://github.com/assetnote/kiterunner)** – Discovers undocumented API endpoints.",
+      "links": [
+        {
+          "name": "Kiterunner",
+          "url": "https://github.com/assetnote/kiterunner",
+          "key": "https://github.com/assetnote/kiterunner"
+        }
+      ]
+    },
+    {
+      "category": "Reconnaissance Tools for API Testing",
+      "number": 11,
+      "description": "**[Swagger Editor](https://editor.swagger.io/)** – Parses API documentation for potential endpoints.",
+      "links": [
+        {
+          "name": "Swagger Editor",
+          "url": "https://editor.swagger.io/",
+          "key": "https://editor.swagger.io"
+        }
+      ]
+    },
+    {
+      "category": "Reconnaissance Tools for API Testing",
+      "number": 12,
+      "description": "**[GraphQL Voyager](https://github.com/APIs-guru/graphql-voyager)** – Analyzes GraphQL API schemas.",
+      "links": [
+        {
+          "name": "GraphQL Voyager",
+          "url": "https://github.com/APIs-guru/graphql-voyager",
+          "key": "https://github.com/apis-guru/graphql-voyager"
+        }
+      ]
+    },
+    {
+      "category": "Reconnaissance Tools for API Testing",
+      "number": 13,
+      "description": "**[Burp Suite](https://portswigger.net/burp)** – Passive API endpoint discovery through traffic analysis.",
+      "links": [
+        {
+          "name": "Burp Suite",
+          "url": "https://portswigger.net/burp",
+          "key": "https://portswigger.net/burp"
+        }
+      ]
+    },
+    {
+      "category": "Reconnaissance Tools for API Testing",
+      "number": 14,
+      "description": "**[Google Dorking](https://www.exploit-db.com/google-hacking-database)** – Finds exposed API endpoints via search engines.",
+      "links": [
+        {
+          "name": "Google Dorking",
+          "url": "https://www.exploit-db.com/google-hacking-database",
+          "key": "https://www.exploit-db.com/google-hacking-database"
+        }
+      ]
+    },
+    {
+      "category": "Reconnaissance Tools for API Testing",
+      "number": 15,
+      "description": "**[Shodan](https://www.shodan.io/)** – Searches for exposed APIs running on specific technologies.",
+      "links": [
+        {
+          "name": "Shodan",
+          "url": "https://www.shodan.io/",
+          "key": "https://www.shodan.io"
+        }
+      ]
+    },
+    {
+      "category": "Reconnaissance Tools for API Testing",
+      "number": 16,
+      "description": "**[Goctopus](https://github.com/Escape-Technologies/goctopus)** – Discovers and fingerprints GraphQL endpoints at scale.",
+      "links": [
+        {
+          "name": "Goctopus",
+          "url": "https://github.com/Escape-Technologies/goctopus",
+          "key": "https://github.com/escape-technologies/goctopus"
+        }
+      ]
+    },
+    {
+      "category": "Reconnaissance Tools for API Testing",
+      "number": 17,
+      "description": "**[Graphman](https://github.com/Escape-Technologies/graphman)** – Generates a Postman/Insomnia collection from a GraphQL API schema.",
+      "links": [
+        {
+          "name": "Graphman",
+          "url": "https://github.com/Escape-Technologies/graphman",
+          "key": "https://github.com/escape-technologies/graphman"
+        }
+      ]
+    },
+    {
+      "category": "Reconnaissance Tools for API Testing",
+      "number": 18,
+      "description": "**[Cloudfinder](https://github.com/Escape-Technologies/cloudfinder)** – Detects the cloud or hosting provider behind an API host.",
+      "links": [
+        {
+          "name": "Cloudfinder",
+          "url": "https://github.com/Escape-Technologies/cloudfinder",
+          "key": "https://github.com/escape-technologies/cloudfinder"
+        }
+      ]
+    },
+    {
+      "category": "Authentication Testing Tools for API Testing",
+      "number": 1,
+      "description": "**[Burp Suite](https://portswigger.net/burp)** – Intercepts and manipulates authentication requests.",
+      "links": [
+        {
+          "name": "Burp Suite",
+          "url": "https://portswigger.net/burp",
+          "key": "https://portswigger.net/burp"
+        }
+      ]
+    },
+    {
+      "category": "Authentication Testing Tools for API Testing",
+      "number": 2,
+      "description": "**[Postman](https://www.postman.com/)** – Manually tests API authentication flows.",
+      "links": [
+        {
+          "name": "Postman",
+          "url": "https://www.postman.com/",
+          "key": "https://www.postman.com"
+        }
+      ]
+    },
+    {
+      "category": "Authentication Testing Tools for API Testing",
+      "number": 3,
+      "description": "**[JWT_TOOL](https://github.com/ticarpi/jwt_tool)** – Tests vulnerabilities in JWT authentication.",
+      "links": [
+        {
+          "name": "JWT_TOOL",
+          "url": "https://github.com/ticarpi/jwt_tool",
+          "key": "https://github.com/ticarpi/jwt_tool"
+        }
+      ]
+    },
+    {
+      "category": "Authentication Testing Tools for API Testing",
+      "number": 4,
+      "description": "**[AuthAnalyzer (Burp Extension)](https://github.com/s0md3v/AuthAnalyzer)** – Analyzes authentication mechanisms.",
+      "links": [
+        {
+          "name": "AuthAnalyzer (Burp Extension)",
+          "url": "https://github.com/s0md3v/AuthAnalyzer",
+          "key": "https://github.com/s0md3v/authanalyzer"
+        }
+      ]
+    },
+    {
+      "category": "Authentication Testing Tools for API Testing",
+      "number": 5,
+      "description": "**[OWASP ZAP](https://www.zaproxy.org/)** – Identifies authentication-related vulnerabilities.",
+      "links": [
+        {
+          "name": "OWASP ZAP",
+          "url": "https://www.zaproxy.org/",
+          "key": "https://www.zaproxy.org"
+        }
+      ]
+    },
+    {
+      "category": "Authentication Testing Tools for API Testing",
+      "number": 6,
+      "description": "**[SAML Raider](https://github.com/SAMLRaider/SAMLRaider)** – Tests SAML authentication security.",
+      "links": [
+        {
+          "name": "SAML Raider",
+          "url": "https://github.com/SAMLRaider/SAMLRaider",
+          "key": "https://github.com/samlraider/samlraider"
+        }
+      ]
+    },
+    {
+      "category": "Authentication Testing Tools for API Testing",
+      "number": 7,
+      "description": "**[OAuth2 Proxy](https://github.com/oauth2-proxy/oauth2-proxy)** – Analyzes OAuth2 authentication flows.",
+      "links": [
+        {
+          "name": "OAuth2 Proxy",
+          "url": "https://github.com/oauth2-proxy/oauth2-proxy",
+          "key": "https://github.com/oauth2-proxy/oauth2-proxy"
+        }
+      ]
+    },
+    {
+      "category": "Authentication Testing Tools for API Testing",
+      "number": 8,
+      "description": "**[Kerbrute](https://github.com/ropnop/kerbrute)** – Brute-forces Kerberos authentication.",
+      "links": [
+        {
+          "name": "Kerbrute",
+          "url": "https://github.com/ropnop/kerbrute",
+          "key": "https://github.com/ropnop/kerbrute"
+        }
+      ]
+    },
+    {
+      "category": "Authentication Testing Tools for API Testing",
+      "number": 9,
+      "description": "**[TokenSpray](https://github.com/0xZDH/TokenSpray)** – Tests API token authentication by spraying leaked tokens.",
+      "links": [
+        {
+          "name": "TokenSpray",
+          "url": "https://github.com/0xZDH/TokenSpray",
+          "key": "https://github.com/0xzdh/tokenspray"
+        }
+      ]
+    },
+    {
+      "category": "Authentication Testing Tools for API Testing",
+      "number": 10,
+      "description": "**[CyberChef](https://gchq.github.io/CyberChef/)** – Decodes and analyzes authentication tokens.",
+      "links": [
+        {
+          "name": "CyberChef",
+          "url": "https://gchq.github.io/CyberChef/",
+          "key": "https://gchq.github.io/cyberchef"
+        }
+      ]
+    },
+    {
+      "category": "Authentication Testing Tools for API Testing",
+      "number": 11,
+      "description": "**[HackBrowserData](https://github.com/moonD4rk/HackBrowserData)** – Extracts stored API credentials from browsers.",
+      "links": [
+        {
+          "name": "HackBrowserData",
+          "url": "https://github.com/moonD4rk/HackBrowserData",
+          "key": "https://github.com/moond4rk/hackbrowserdata"
+        }
+      ]
+    },
+    {
+      "category": "Authentication Testing Tools for API Testing",
+      "number": 12,
+      "description": "**[mitmproxy](https://mitmproxy.org/)** – Intercepts and modifies API authentication requests.",
+      "links": [
+        {
+          "name": "mitmproxy",
+          "url": "https://mitmproxy.org/",
+          "key": "https://mitmproxy.org"
+        }
+      ]
+    },
+    {
+      "category": "Authentication Testing Tools for API Testing",
+      "number": 13,
+      "description": "**[GraphQL Raider](https://github.com/doyensec/GraphQL-raider)** – Tests authentication in GraphQL APIs.",
+      "links": [
+        {
+          "name": "GraphQL Raider",
+          "url": "https://github.com/doyensec/GraphQL-raider",
+          "key": "https://github.com/doyensec/graphql-raider"
+        }
+      ]
+    },
+    {
+      "category": "Authentication Testing Tools for API Testing",
+      "number": 14,
+      "description": "**[AQUATONE](https://github.com/michenriksen/aquatone)** – Discovers authentication endpoints in APIs.",
+      "links": [
+        {
+          "name": "AQUATONE",
+          "url": "https://github.com/michenriksen/aquatone",
+          "key": "https://github.com/michenriksen/aquatone"
+        }
+      ]
+    },
+    {
+      "category": "Authentication Testing Tools for API Testing",
+      "number": 15,
+      "description": "**[ffuf](https://github.com/ffuf/ffuf)** – Brute-forces authentication tokens and session IDs.",
+      "links": [
+        {
+          "name": "ffuf",
+          "url": "https://github.com/ffuf/ffuf",
+          "key": "https://github.com/ffuf/ffuf"
+        }
+      ]
+    },
+    {
+      "category": "Authorization Testing Tools for API Testing",
+      "number": 1,
+      "description": "**[Burp Suite](https://portswigger.net/burp)** – Manipulates API requests to test authorization flaws.",
+      "links": [
+        {
+          "name": "Burp Suite",
+          "url": "https://portswigger.net/burp",
+          "key": "https://portswigger.net/burp"
+        }
+      ]
+    },
+    {
+      "category": "Authorization Testing Tools for API Testing",
+      "number": 2,
+      "description": "**[Postman](https://www.postman.com/)** – Manually modifies headers, tokens, and roles for access control testing.",
+      "links": [
+        {
+          "name": "Postman",
+          "url": "https://www.postman.com/",
+          "key": "https://www.postman.com"
+        }
+      ]
+    },
+    {
+      "category": "Authorization Testing Tools for API Testing",
+      "number": 3,
+      "description": "**[Autorize (Burp Extension)](https://github.com/Quitten/Autorize)** – Automatically checks authorization vulnerabilities.",
+      "links": [
+        {
+          "name": "Autorize (Burp Extension)",
+          "url": "https://github.com/Quitten/Autorize",
+          "key": "https://github.com/quitten/autorize"
+        }
+      ]
+    },
+    {
+      "category": "Authorization Testing Tools for API Testing",
+      "number": 4,
+      "description": "**[JWT_TOOL](https://github.com/ticarpi/jwt_tool)** – Analyzes and manipulates JWT tokens to test privilege escalation.",
+      "links": [
+        {
+          "name": "JWT_TOOL",
+          "url": "https://github.com/ticarpi/jwt_tool",
+          "key": "https://github.com/ticarpi/jwt_tool"
+        }
+      ]
+    },
+    {
+      "category": "Authorization Testing Tools for API Testing",
+      "number": 5,
+      "description": "**[OWASP ZAP](https://www.zaproxy.org/)** – Identifies API authorization weaknesses.",
+      "links": [
+        {
+          "name": "OWASP ZAP",
+          "url": "https://www.zaproxy.org/",
+          "key": "https://www.zaproxy.org"
+        }
+      ]
+    },
+    {
+      "category": "Authorization Testing Tools for API Testing",
+      "number": 6,
+      "description": "**[GraphQL Raider](https://github.com/doyensec/GraphQL-raider)** – Explores GraphQL authorization issues.",
+      "links": [
+        {
+          "name": "GraphQL Raider",
+          "url": "https://github.com/doyensec/GraphQL-raider",
+          "key": "https://github.com/doyensec/graphql-raider"
+        }
+      ]
+    },
+    {
+      "category": "Authorization Testing Tools for API Testing",
+      "number": 7,
+      "description": "**[Arjun](https://github.com/s0md3v/Arjun)** – Detects hidden parameters that might bypass authorization.",
+      "links": [
+        {
+          "name": "Arjun",
+          "url": "https://github.com/s0md3v/Arjun",
+          "key": "https://github.com/s0md3v/arjun"
+        }
+      ]
+    },
+    {
+      "category": "Authorization Testing Tools for API Testing",
+      "number": 8,
+      "description": "**[AuthMatrix (Burp Extension)](https://github.com/SecurityInnovation/AuthMatrix)** – Tests role-based access control (RBAC) vulnerabilities.",
+      "links": [
+        {
+          "name": "AuthMatrix (Burp Extension)",
+          "url": "https://github.com/SecurityInnovation/AuthMatrix",
+          "key": "https://github.com/securityinnovation/authmatrix"
+        }
+      ]
+    },
+    {
+      "category": "Authorization Testing Tools for API Testing",
+      "number": 9,
+      "description": "**[ffuf](https://github.com/ffuf/ffuf)** – Fuzzes API endpoints for unauthorized access.",
+      "links": [
+        {
+          "name": "ffuf",
+          "url": "https://github.com/ffuf/ffuf",
+          "key": "https://github.com/ffuf/ffuf"
+        }
+      ]
+    },
+    {
+      "category": "Authorization Testing Tools for API Testing",
+      "number": 10,
+      "description": "**[Hoppscotch](https://hoppscotch.io/)** – Tests API authorization with different user roles.",
+      "links": [
+        {
+          "name": "Hoppscotch",
+          "url": "https://hoppscotch.io/",
+          "key": "https://hoppscotch.io"
+        }
+      ]
+    },
+    {
+      "category": "Authorization Testing Tools for API Testing",
+      "number": 11,
+      "description": "**[mitmproxy](https://mitmproxy.org/)** – Intercepts and modifies API requests to test access control.",
+      "links": [
+        {
+          "name": "mitmproxy",
+          "url": "https://mitmproxy.org/",
+          "key": "https://mitmproxy.org"
+        }
+      ]
+    },
+    {
+      "category": "Authorization Testing Tools for API Testing",
+      "number": 12,
+      "description": "**[Google Dorking](https://www.exploit-db.com/google-hacking-database)** – Finds exposed endpoints with weak authorization.",
+      "links": [
+        {
+          "name": "Google Dorking",
+          "url": "https://www.exploit-db.com/google-hacking-database",
+          "key": "https://www.exploit-db.com/google-hacking-database"
+        }
+      ]
+    },
+    {
+      "category": "Authorization Testing Tools for API Testing",
+      "number": 13,
+      "description": "**[IAM Vulnerability Scanner](https://github.com/nccgroup/iam-vulnerability-scanner)** – Identifies IAM misconfigurations in APIs.",
+      "links": [
+        {
+          "name": "IAM Vulnerability Scanner",
+          "url": "https://github.com/nccgroup/iam-vulnerability-scanner",
+          "key": "https://github.com/nccgroup/iam-vulnerability-scanner"
+        }
+      ]
+    },
+    {
+      "category": "Authorization Testing Tools for API Testing",
+      "number": 14,
+      "description": "**[GraphQL Voyager](https://github.com/APIs-guru/graphql-voyager)** – Visualizes GraphQL permissions to detect flaws.",
+      "links": [
+        {
+          "name": "GraphQL Voyager",
+          "url": "https://github.com/APIs-guru/graphql-voyager",
+          "key": "https://github.com/apis-guru/graphql-voyager"
+        }
+      ]
+    },
+    {
+      "category": "Authorization Testing Tools for API Testing",
+      "number": 15,
+      "description": "**[CyberChef](https://gchq.github.io/CyberChef/)** – Decodes and analyzes authorization tokens.",
+      "links": [
+        {
+          "name": "CyberChef",
+          "url": "https://gchq.github.io/CyberChef/",
+          "key": "https://gchq.github.io/cyberchef"
+        }
+      ]
+    },
+    {
+      "category": "Authorization Testing Tools for API Testing",
+      "number": 16,
+      "description": "**[Aivist Verify](https://github.com/Aivist/Aivist-Verify)** – Confirms BOLA/IDOR candidates locally; a deterministic downgrade-only code gate decides each verdict and emits a replayable evidence chain.",
+      "links": [
+        {
+          "name": "Aivist Verify",
+          "url": "https://github.com/Aivist/Aivist-Verify",
+          "key": "https://github.com/aivist/aivist-verify"
+        }
+      ]
+    },
+    {
+      "category": "Input Validation Testing Tools for API Testing",
+      "number": 1,
+      "description": "**[Burp Suite](https://portswigger.net/burp)** – Fuzzes and manipulates API parameters for injection attacks.",
+      "links": [
+        {
+          "name": "Burp Suite",
+          "url": "https://portswigger.net/burp",
+          "key": "https://portswigger.net/burp"
+        }
+      ]
+    },
+    {
+      "category": "Input Validation Testing Tools for API Testing",
+      "number": 2,
+      "description": "**[Postman](https://www.postman.com/)** – Sends crafted inputs to test validation mechanisms.",
+      "links": [
+        {
+          "name": "Postman",
+          "url": "https://www.postman.com/",
+          "key": "https://www.postman.com"
+        }
+      ]
+    },
+    {
+      "category": "Input Validation Testing Tools for API Testing",
+      "number": 3,
+      "description": "**[OWASP ZAP](https://www.zaproxy.org/)** – Identifies input validation flaws in API endpoints.",
+      "links": [
+        {
+          "name": "OWASP ZAP",
+          "url": "https://www.zaproxy.org/",
+          "key": "https://www.zaproxy.org"
+        }
+      ]
+    },
+    {
+      "category": "Input Validation Testing Tools for API Testing",
+      "number": 4,
+      "description": "**[SQLmap](https://sqlmap.org/)** – Detects and exploits SQL injection vulnerabilities.",
+      "links": [
+        {
+          "name": "SQLmap",
+          "url": "https://sqlmap.org/",
+          "key": "https://sqlmap.org"
+        }
+      ]
+    },
+    {
+      "category": "Input Validation Testing Tools for API Testing",
+      "number": 5,
+      "description": "**[Commix](https://github.com/commixproject/commix)** – Tests for command injection vulnerabilities.",
+      "links": [
+        {
+          "name": "Commix",
+          "url": "https://github.com/commixproject/commix",
+          "key": "https://github.com/commixproject/commix"
+        }
+      ]
+    },
+    {
+      "category": "Input Validation Testing Tools for API Testing",
+      "number": 6,
+      "description": "**[XSStrike](https://github.com/s0md3v/XSStrike)** – Detects and exploits XSS vulnerabilities in API responses.",
+      "links": [
+        {
+          "name": "XSStrike",
+          "url": "https://github.com/s0md3v/XSStrike",
+          "key": "https://github.com/s0md3v/xsstrike"
+        }
+      ]
+    },
+    {
+      "category": "Input Validation Testing Tools for API Testing",
+      "number": 7,
+      "description": "**[ffuf](https://github.com/ffuf/ffuf)** – Fuzzes API endpoints for input-based vulnerabilities.",
+      "links": [
+        {
+          "name": "ffuf",
+          "url": "https://github.com/ffuf/ffuf",
+          "key": "https://github.com/ffuf/ffuf"
+        }
+      ]
+    },
+    {
+      "category": "Input Validation Testing Tools for API Testing",
+      "number": 8,
+      "description": "**[Arjun](https://github.com/s0md3v/Arjun)** – Finds hidden API parameters that may lack validation.",
+      "links": [
+        {
+          "name": "Arjun",
+          "url": "https://github.com/s0md3v/Arjun",
+          "key": "https://github.com/s0md3v/arjun"
+        }
+      ]
+    },
+    {
+      "category": "Input Validation Testing Tools for API Testing",
+      "number": 9,
+      "description": "**[WFuzz](https://github.com/xmendez/wfuzz)** – Automates fuzzing attacks against API input fields.",
+      "links": [
+        {
+          "name": "WFuzz",
+          "url": "https://github.com/xmendez/wfuzz",
+          "key": "https://github.com/xmendez/wfuzz"
+        }
+      ]
+    },
+    {
+      "category": "Input Validation Testing Tools for API Testing",
+      "number": 10,
+      "description": "**[Nikto](https://cirt.net/Nikto2)** – Scans APIs for common misconfigurations and vulnerabilities.",
+      "links": [
+        {
+          "name": "Nikto",
+          "url": "https://cirt.net/Nikto2",
+          "key": "https://cirt.net/nikto2"
+        }
+      ]
+    },
+    {
+      "category": "Input Validation Testing Tools for API Testing",
+      "number": 11,
+      "description": "**[NoSQLMap](https://github.com/codingo/NoSQLMap)** – Detects NoSQL injection vulnerabilities.",
+      "links": [
+        {
+          "name": "NoSQLMap",
+          "url": "https://github.com/codingo/NoSQLMap",
+          "key": "https://github.com/codingo/nosqlmap"
+        }
+      ]
+    },
+    {
+      "category": "Input Validation Testing Tools for API Testing",
+      "number": 12,
+      "description": "**[GraphQL Raider](https://github.com/doyensec/GraphQL-raider)** – Finds input validation flaws in GraphQL APIs.",
+      "links": [
+        {
+          "name": "GraphQL Raider",
+          "url": "https://github.com/doyensec/GraphQL-raider",
+          "key": "https://github.com/doyensec/graphql-raider"
+        }
+      ]
+    },
+    {
+      "category": "Input Validation Testing Tools for API Testing",
+      "number": 13,
+      "description": "**[CyberChef](https://gchq.github.io/CyberChef/)** – Encodes and decodes inputs to bypass filters.",
+      "links": [
+        {
+          "name": "CyberChef",
+          "url": "https://gchq.github.io/CyberChef/",
+          "key": "https://gchq.github.io/cyberchef"
+        }
+      ]
+    },
+    {
+      "category": "Input Validation Testing Tools for API Testing",
+      "number": 14,
+      "description": "**[mitmproxy](https://mitmproxy.org/)** – Intercepts and modifies API requests to test input validation.",
+      "links": [
+        {
+          "name": "mitmproxy",
+          "url": "https://mitmproxy.org/",
+          "key": "https://mitmproxy.org"
+        }
+      ]
+    },
+    {
+      "category": "Input Validation Testing Tools for API Testing",
+      "number": 15,
+      "description": "**[KNOXSS](https://knoxss.me/)** – Automated XSS scanner for API responses.",
+      "links": [
+        {
+          "name": "KNOXSS",
+          "url": "https://knoxss.me/",
+          "key": "https://knoxss.me"
+        }
+      ]
+    },
+    {
+      "category": "Rate Limiting & DoS Testing Tools for API Testing",
+      "number": 1,
+      "description": "**[Burp Suite](https://portswigger.net/burp)** – Tests API rate limits by automating rapid requests.",
+      "links": [
+        {
+          "name": "Burp Suite",
+          "url": "https://portswigger.net/burp",
+          "key": "https://portswigger.net/burp"
+        }
+      ]
+    },
+    {
+      "category": "Rate Limiting & DoS Testing Tools for API Testing",
+      "number": 2,
+      "description": "**[Postman](https://www.postman.com/)** – Manually sends repeated requests to observe rate-limiting behavior.",
+      "links": [
+        {
+          "name": "Postman",
+          "url": "https://www.postman.com/",
+          "key": "https://www.postman.com"
+        }
+      ]
+    },
+    {
+      "category": "Rate Limiting & DoS Testing Tools for API Testing",
+      "number": 3,
+      "description": "**[OWASP ZAP](https://www.zaproxy.org/)** – Automates request bursts to test API rate limitations.",
+      "links": [
+        {
+          "name": "OWASP ZAP",
+          "url": "https://www.zaproxy.org/",
+          "key": "https://www.zaproxy.org"
+        }
+      ]
+    },
+    {
+      "category": "Rate Limiting & DoS Testing Tools for API Testing",
+      "number": 4,
+      "description": "**[Slowloris](https://github.com/gkbrk/slowloris)** – Simulates low-bandwidth DoS attacks against APIs.",
+      "links": [
+        {
+          "name": "Slowloris",
+          "url": "https://github.com/gkbrk/slowloris",
+          "key": "https://github.com/gkbrk/slowloris"
+        }
+      ]
+    },
+    {
+      "category": "Rate Limiting & DoS Testing Tools for API Testing",
+      "number": 5,
+      "description": "**[hping3](https://github.com/antirez/hping)** – Generates high-traffic API requests for stress testing.",
+      "links": [
+        {
+          "name": "hping3",
+          "url": "https://github.com/antirez/hping",
+          "key": "https://github.com/antirez/hping"
+        }
+      ]
+    },
+    {
+      "category": "Rate Limiting & DoS Testing Tools for API Testing",
+      "number": 6,
+      "description": "**[Taurus](https://gettaurus.org/)** – Load tests APIs to measure their rate-limiting responses.",
+      "links": [
+        {
+          "name": "Taurus",
+          "url": "https://gettaurus.org/",
+          "key": "https://gettaurus.org"
+        }
+      ]
+    },
+    {
+      "category": "Rate Limiting & DoS Testing Tools for API Testing",
+      "number": 7,
+      "description": "**[Gatling](https://gatling.io/)** – Simulates API load testing to identify performance bottlenecks.",
+      "links": [
+        {
+          "name": "Gatling",
+          "url": "https://gatling.io/",
+          "key": "https://gatling.io"
+        }
+      ]
+    },
+    {
+      "category": "Rate Limiting & DoS Testing Tools for API Testing",
+      "number": 8,
+      "description": "**[Apache JMeter](https://jmeter.apache.org/)** – Performs high-load API testing to detect rate-limiting issues.",
+      "links": [
+        {
+          "name": "Apache JMeter",
+          "url": "https://jmeter.apache.org/",
+          "key": "https://jmeter.apache.org"
+        }
+      ]
+    },
+    {
+      "category": "Rate Limiting & DoS Testing Tools for API Testing",
+      "number": 9,
+      "description": "**[ffuf](https://github.com/ffuf/ffuf)** – Sends high-frequency requests to test rate limits.",
+      "links": [
+        {
+          "name": "ffuf",
+          "url": "https://github.com/ffuf/ffuf",
+          "key": "https://github.com/ffuf/ffuf"
+        }
+      ]
+    },
+    {
+      "category": "Rate Limiting & DoS Testing Tools for API Testing",
+      "number": 10,
+      "description": "**[K6](https://k6.io/)** – Load testing tool for evaluating API performance under heavy requests.",
+      "links": [
+        {
+          "name": "K6",
+          "url": "https://k6.io/",
+          "key": "https://k6.io"
+        }
+      ]
+    },
+    {
+      "category": "Rate Limiting & DoS Testing Tools for API Testing",
+      "number": 11,
+      "description": "**[Locust](https://locust.io/)** – Distributed load testing tool for stress testing APIs.",
+      "links": [
+        {
+          "name": "Locust",
+          "url": "https://locust.io/",
+          "key": "https://locust.io"
+        }
+      ]
+    },
+    {
+      "category": "Rate Limiting & DoS Testing Tools for API Testing",
+      "number": 12,
+      "description": "**[Artillery](https://www.artillery.io/)** – Scalable load testing tool for DoS and rate-limiting validation.",
+      "links": [
+        {
+          "name": "Artillery",
+          "url": "https://www.artillery.io/",
+          "key": "https://www.artillery.io"
+        }
+      ]
+    },
+    {
+      "category": "Rate Limiting & DoS Testing Tools for API Testing",
+      "number": 13,
+      "description": "**[Tsunami Security Scanner](https://github.com/google/tsunami-security-scanner)** – Identifies API rate-limiting weaknesses.",
+      "links": [
+        {
+          "name": "Tsunami Security Scanner",
+          "url": "https://github.com/google/tsunami-security-scanner",
+          "key": "https://github.com/google/tsunami-security-scanner"
+        }
+      ]
+    },
+    {
+      "category": "Rate Limiting & DoS Testing Tools for API Testing",
+      "number": 14,
+      "description": "**[Metasploit (auxiliary modules)](https://www.metasploit.com/)** – Simulates DoS attacks on API endpoints.",
+      "links": [
+        {
+          "name": "Metasploit (auxiliary modules)",
+          "url": "https://www.metasploit.com/",
+          "key": "https://www.metasploit.com"
+        }
+      ]
+    },
+    {
+      "category": "Rate Limiting & DoS Testing Tools for API Testing",
+      "number": 15,
+      "description": "**[Boofuzz](https://github.com/jtpereyda/boofuzz)** – Fuzzes API endpoints to detect rate-limiting bypass vulnerabilities.",
+      "links": [
+        {
+          "name": "Boofuzz",
+          "url": "https://github.com/jtpereyda/boofuzz",
+          "key": "https://github.com/jtpereyda/boofuzz"
+        }
+      ]
+    },
+    {
+      "category": "Security Headers & CORS Testing Tools for API Testing",
+      "number": 1,
+      "description": "**[Burp Suite](https://portswigger.net/burp)** – Tests and manipulates security headers and CORS policies.",
+      "links": [
+        {
+          "name": "Burp Suite",
+          "url": "https://portswigger.net/burp",
+          "key": "https://portswigger.net/burp"
+        }
+      ]
+    },
+    {
+      "category": "Security Headers & CORS Testing Tools for API Testing",
+      "number": 2,
+      "description": "**[OWASP ZAP](https://www.zaproxy.org/)** – Identifies insecure CORS configurations and missing security headers.",
+      "links": [
+        {
+          "name": "OWASP ZAP",
+          "url": "https://www.zaproxy.org/",
+          "key": "https://www.zaproxy.org"
+        }
+      ]
+    },
+    {
+      "category": "Security Headers & CORS Testing Tools for API Testing",
+      "number": 3,
+      "description": "**[Postman](https://www.postman.com/)** – Manually inspects API responses for CORS-related issues.",
+      "links": [
+        {
+          "name": "Postman",
+          "url": "https://www.postman.com/",
+          "key": "https://www.postman.com"
+        }
+      ]
+    },
+    {
+      "category": "Security Headers & CORS Testing Tools for API Testing",
+      "number": 4,
+      "description": "**[Curl](https://curl.se/)** – Fetches API responses to analyze CORS headers.",
+      "links": [
+        {
+          "name": "Curl",
+          "url": "https://curl.se/",
+          "key": "https://curl.se"
+        }
+      ]
+    },
+    {
+      "category": "Security Headers & CORS Testing Tools for API Testing",
+      "number": 5,
+      "description": "**[Nikto](https://cirt.net/Nikto2)** – Scans for missing security headers in API responses.",
+      "links": [
+        {
+          "name": "Nikto",
+          "url": "https://cirt.net/Nikto2",
+          "key": "https://cirt.net/nikto2"
+        }
+      ]
+    },
+    {
+      "category": "Security Headers & CORS Testing Tools for API Testing",
+      "number": 6,
+      "description": "**[HTTP Toolkit](https://httptoolkit.tech/)** – Captures and inspects API traffic for CORS vulnerabilities.",
+      "links": [
+        {
+          "name": "HTTP Toolkit",
+          "url": "https://httptoolkit.tech/",
+          "key": "https://httptoolkit.tech"
+        }
+      ]
+    },
+    {
+      "category": "Security Headers & CORS Testing Tools for API Testing",
+      "number": 7,
+      "description": "**[CORS Scanner (OWASP)](https://github.com/awslabs/cors-scanner)** – Identifies CORS misconfigurations in APIs.",
+      "links": [
+        {
+          "name": "CORS Scanner (OWASP)",
+          "url": "https://github.com/awslabs/cors-scanner",
+          "key": "https://github.com/awslabs/cors-scanner"
+        }
+      ]
+    },
+    {
+      "category": "Security Headers & CORS Testing Tools for API Testing",
+      "number": 8,
+      "description": "**[Mitmproxy](https://mitmproxy.org/)** – Intercepts API requests to analyze security headers and CORS policies.",
+      "links": [
+        {
+          "name": "Mitmproxy",
+          "url": "https://mitmproxy.org/",
+          "key": "https://mitmproxy.org"
+        }
+      ]
+    },
+    {
+      "category": "Security Headers & CORS Testing Tools for API Testing",
+      "number": 9,
+      "description": "**[SecurityHeaders.com](https://securityheaders.com/)** – Online tool for evaluating API security headers.",
+      "links": [
+        {
+          "name": "SecurityHeaders.com",
+          "url": "https://securityheaders.com/",
+          "key": "https://securityheaders.com"
+        }
+      ]
+    },
+    {
+      "category": "Security Headers & CORS Testing Tools for API Testing",
+      "number": 10,
+      "description": "**[CSRF Tester](https://github.com/cure53/CSRF-Tester)** – Checks for CSRF vulnerabilities in APIs relying on security headers.",
+      "links": [
+        {
+          "name": "CSRF Tester",
+          "url": "https://github.com/cure53/CSRF-Tester",
+          "key": "https://github.com/cure53/csrf-tester"
+        }
+      ]
+    },
+    {
+      "category": "Security Headers & CORS Testing Tools for API Testing",
+      "number": 11,
+      "description": "**[Header Security Tool (Mozilla Observatory)](https://observatory.mozilla.org/)** – Tests APIs for missing security headers.",
+      "links": [
+        {
+          "name": "Header Security Tool (Mozilla Observatory)",
+          "url": "https://observatory.mozilla.org/",
+          "key": "https://observatory.mozilla.org"
+        }
+      ]
+    },
+    {
+      "category": "Security Headers & CORS Testing Tools for API Testing",
+      "number": 12,
+      "description": "**[Retire.js](https://github.com/RetireJS/retire.js)** – Detects outdated JavaScript libraries that could impact CORS security.",
+      "links": [
+        {
+          "name": "Retire.js",
+          "url": "https://github.com/RetireJS/retire.js",
+          "key": "https://github.com/retirejs/retire.js"
+        }
+      ]
+    },
+    {
+      "category": "Security Headers & CORS Testing Tools for API Testing",
+      "number": 13,
+      "description": "**[CSP Evaluator (Google)](https://csp-evaluator.withgoogle.com/)** – Tests Content Security Policy (CSP) configurations.",
+      "links": [
+        {
+          "name": "CSP Evaluator (Google)",
+          "url": "https://csp-evaluator.withgoogle.com/",
+          "key": "https://csp-evaluator.withgoogle.com"
+        }
+      ]
+    },
+    {
+      "category": "Security Headers & CORS Testing Tools for API Testing",
+      "number": 14,
+      "description": "**[Nmap (http-headers script)](https://nmap.org/nsedoc/scripts/http-headers.html)** – Extracts and evaluates security headers from APIs.",
+      "links": [
+        {
+          "name": "Nmap (http-headers script)",
+          "url": "https://nmap.org/nsedoc/scripts/http-headers.html",
+          "key": "https://nmap.org/nsedoc/scripts/http-headers.html"
+        }
+      ]
+    },
+    {
+      "category": "Security Headers & CORS Testing Tools for API Testing",
+      "number": 15,
+      "description": "**[TestCORS.com](https://testcors.com/)** – Online tool for checking CORS policy configurations.",
+      "links": [
+        {
+          "name": "TestCORS.com",
+          "url": "https://testcors.com/",
+          "key": "https://testcors.com"
+        }
+      ]
+    },
+    {
+      "category": "Session Management Testing Tools for API Testing",
+      "number": 1,
+      "description": "**[Burp Suite](https://portswigger.net/burp)** – Tests session token generation, management, and expiration.",
+      "links": [
+        {
+          "name": "Burp Suite",
+          "url": "https://portswigger.net/burp",
+          "key": "https://portswigger.net/burp"
+        }
+      ]
+    },
+    {
+      "category": "Session Management Testing Tools for API Testing",
+      "number": 2,
+      "description": "**[OWASP ZAP](https://www.zaproxy.org/)** – Identifies session management flaws in API responses.",
+      "links": [
+        {
+          "name": "OWASP ZAP",
+          "url": "https://www.zaproxy.org/",
+          "key": "https://www.zaproxy.org"
+        }
+      ]
+    },
+    {
+      "category": "Session Management Testing Tools for API Testing",
+      "number": 3,
+      "description": "**[Postman](https://www.postman.com/)** – Manages and inspects session tokens in API requests.",
+      "links": [
+        {
+          "name": "Postman",
+          "url": "https://www.postman.com/",
+          "key": "https://www.postman.com"
+        }
+      ]
+    },
+    {
+      "category": "Session Management Testing Tools for API Testing",
+      "number": 4,
+      "description": "**[mitmproxy](https://mitmproxy.org/)** – Intercepts and modifies session tokens for vulnerability analysis.",
+      "links": [
+        {
+          "name": "mitmproxy",
+          "url": "https://mitmproxy.org/",
+          "key": "https://mitmproxy.org"
+        }
+      ]
+    },
+    {
+      "category": "Session Management Testing Tools for API Testing",
+      "number": 5,
+      "description": "**[JWT.io](https://jwt.io/)** – Decodes and analyzes JWT tokens for security flaws.",
+      "links": [
+        {
+          "name": "JWT.io",
+          "url": "https://jwt.io/",
+          "key": "https://jwt.io"
+        }
+      ]
+    },
+    {
+      "category": "Session Management Testing Tools for API Testing",
+      "number": 6,
+      "description": "**[AuthAnalyzer (Burp Extension)](https://github.com/qllone/AuthAnalyzer)** – Identifies authentication and session management issues.",
+      "links": [
+        {
+          "name": "AuthAnalyzer (Burp Extension)",
+          "url": "https://github.com/qllone/AuthAnalyzer",
+          "key": "https://github.com/qllone/authanalyzer"
+        }
+      ]
+    },
+    {
+      "category": "Session Management Testing Tools for API Testing",
+      "number": 7,
+      "description": "**[Session Hijacking Toolkit](https://github.com/antichown/SessionHijackingToolkit)** – Tests API session management weaknesses.",
+      "links": [
+        {
+          "name": "Session Hijacking Toolkit",
+          "url": "https://github.com/antichown/SessionHijackingToolkit",
+          "key": "https://github.com/antichown/sessionhijackingtoolkit"
+        }
+      ]
+    },
+    {
+      "category": "Session Management Testing Tools for API Testing",
+      "number": 8,
+      "description": "**[CSRF Tester](https://owasp.org/www-project-csrfguard/)** – Assesses API session security against CSRF attacks.",
+      "links": [
+        {
+          "name": "CSRF Tester",
+          "url": "https://owasp.org/www-project-csrfguard/",
+          "key": "https://owasp.org/www-project-csrfguard"
+        }
+      ]
+    },
+    {
+      "category": "Session Management Testing Tools for API Testing",
+      "number": 9,
+      "description": "**[Nmap (http-sessions script)](https://nmap.org/nsedoc/scripts/http-sessions.html)** – Extracts and evaluates session cookies.",
+      "links": [
+        {
+          "name": "Nmap (http-sessions script)",
+          "url": "https://nmap.org/nsedoc/scripts/http-sessions.html",
+          "key": "https://nmap.org/nsedoc/scripts/http-sessions.html"
+        }
+      ]
+    },
+    {
+      "category": "Session Management Testing Tools for API Testing",
+      "number": 10,
+      "description": "**[Ettercap](https://www.ettercap-project.org/)** – Tests API session security in network environments.",
+      "links": [
+        {
+          "name": "Ettercap",
+          "url": "https://www.ettercap-project.org/",
+          "key": "https://www.ettercap-project.org"
+        }
+      ]
+    },
+    {
+      "category": "Session Management Testing Tools for API Testing",
+      "number": 11,
+      "description": "**[Wireshark](https://www.wireshark.org/)** – Captures and analyzes API session tokens in network traffic.",
+      "links": [
+        {
+          "name": "Wireshark",
+          "url": "https://www.wireshark.org/",
+          "key": "https://www.wireshark.org"
+        }
+      ]
+    },
+    {
+      "category": "Session Management Testing Tools for API Testing",
+      "number": 12,
+      "description": "**[Cookie Cadger](http://www.cookiecadger.com/)** – Detects insecure API session cookies in transit.",
+      "links": [
+        {
+          "name": "Cookie Cadger",
+          "url": "http://www.cookiecadger.com/",
+          "key": "http://www.cookiecadger.com"
+        }
+      ]
+    },
+    {
+      "category": "Session Management Testing Tools for API Testing",
+      "number": 13,
+      "description": "**[ModHeader (Browser Extension)](https://modheader.com/)** – Modifies session tokens for API security testing.",
+      "links": [
+        {
+          "name": "ModHeader (Browser Extension)",
+          "url": "https://modheader.com/",
+          "key": "https://modheader.com"
+        }
+      ]
+    },
+    {
+      "category": "Session Management Testing Tools for API Testing",
+      "number": 14,
+      "description": "**[Session Fixation Tester](https://github.com/codingo/SessionFixationTester)** – Tests APIs for session fixation vulnerabilities.",
+      "links": [
+        {
+          "name": "Session Fixation Tester",
+          "url": "https://github.com/codingo/SessionFixationTester",
+          "key": "https://github.com/codingo/sessionfixationtester"
+        }
+      ]
+    },
+    {
+      "category": "Session Management Testing Tools for API Testing",
+      "number": 15,
+      "description": "**[JWT Cracker](https://github.com/brendan-rius/c-jwt-cracker)** – Attempts brute-force attacks on JWT session tokens.",
+      "links": [
+        {
+          "name": "JWT Cracker",
+          "url": "https://github.com/brendan-rius/c-jwt-cracker",
+          "key": "https://github.com/brendan-rius/c-jwt-cracker"
+        }
+      ]
+    },
+    {
+      "category": "Business Logic Testing Tools for API Testing",
+      "number": 1,
+      "description": "**[Burp Suite (Manual Testing & Extensions)](https://portswigger.net/burp)** – Identifies logic flaws by modifying API requests.",
+      "links": [
+        {
+          "name": "Burp Suite (Manual Testing & Extensions)",
+          "url": "https://portswigger.net/burp",
+          "key": "https://portswigger.net/burp"
+        }
+      ]
+    },
+    {
+      "category": "Business Logic Testing Tools for API Testing",
+      "number": 2,
+      "description": "**[OWASP ZAP](https://www.zaproxy.org/)** – Tests API workflows by intercepting and modifying requests.",
+      "links": [
+        {
+          "name": "OWASP ZAP",
+          "url": "https://www.zaproxy.org/",
+          "key": "https://www.zaproxy.org"
+        }
+      ]
+    },
+    {
+      "category": "Business Logic Testing Tools for API Testing",
+      "number": 3,
+      "description": "**[Postman](https://www.postman.com/)** – Manually manipulates API calls to check for unexpected behavior.",
+      "links": [
+        {
+          "name": "Postman",
+          "url": "https://www.postman.com/",
+          "key": "https://www.postman.com"
+        }
+      ]
+    },
+    {
+      "category": "Business Logic Testing Tools for API Testing",
+      "number": 4,
+      "description": "**[Mitmproxy](https://mitmproxy.org/)** – Intercepts and modifies API traffic to analyze logic vulnerabilities.",
+      "links": [
+        {
+          "name": "Mitmproxy",
+          "url": "https://mitmproxy.org/",
+          "key": "https://mitmproxy.org"
+        }
+      ]
+    },
+    {
+      "category": "Business Logic Testing Tools for API Testing",
+      "number": 5,
+      "description": "**[GraphQL Voyager](https://github.com/APIs-guru/graphql-voyager)** – Analyzes GraphQL schema for logical security flaws.",
+      "links": [
+        {
+          "name": "GraphQL Voyager",
+          "url": "https://github.com/APIs-guru/graphql-voyager",
+          "key": "https://github.com/apis-guru/graphql-voyager"
+        }
+      ]
+    },
+    {
+      "category": "Business Logic Testing Tools for API Testing",
+      "number": 6,
+      "description": "**[Kiterunner](https://github.com/assetnote/kiterunner)** – Fuzzes API endpoints to uncover hidden logic vulnerabilities.",
+      "links": [
+        {
+          "name": "Kiterunner",
+          "url": "https://github.com/assetnote/kiterunner",
+          "key": "https://github.com/assetnote/kiterunner"
+        }
+      ]
+    },
+    {
+      "category": "Business Logic Testing Tools for API Testing",
+      "number": 7,
+      "description": "**[Fuzzapi](https://github.com/Fuzzapi)** – Automates API fuzzing to detect unusual business logic flaws.",
+      "links": [
+        {
+          "name": "Fuzzapi",
+          "url": "https://github.com/Fuzzapi",
+          "key": "https://github.com/fuzzapi"
+        }
+      ]
+    },
+    {
+      "category": "Business Logic Testing Tools for API Testing",
+      "number": 8,
+      "description": "**[Restler Fuzzer](https://github.com/microsoft/restler-fuzzer)** – Detects logic flaws in REST API sequences and workflows.",
+      "links": [
+        {
+          "name": "Restler Fuzzer",
+          "url": "https://github.com/microsoft/restler-fuzzer",
+          "key": "https://github.com/microsoft/restler-fuzzer"
+        }
+      ]
+    },
+    {
+      "category": "Business Logic Testing Tools for API Testing",
+      "number": 9,
+      "description": "**[GraphQL Raider (Burp Extension)](https://github.com/doyensec/GraphQL-raider)** – Finds logical vulnerabilities in GraphQL APIs.",
+      "links": [
+        {
+          "name": "GraphQL Raider (Burp Extension)",
+          "url": "https://github.com/doyensec/GraphQL-raider",
+          "key": "https://github.com/doyensec/graphql-raider"
+        }
+      ]
+    },
+    {
+      "category": "Business Logic Testing Tools for API Testing",
+      "number": 10,
+      "description": "**[AuthMatrix (Burp Extension)](https://portswigger.net/bappstore/745fb476395d4973b7ac09b1df5c8dc8)** – Tests privilege escalation and business logic flaws.",
+      "links": [
+        {
+          "name": "AuthMatrix (Burp Extension)",
+          "url": "https://portswigger.net/bappstore/745fb476395d4973b7ac09b1df5c8dc8",
+          "key": "https://portswigger.net/bappstore/745fb476395d4973b7ac09b1df5c8dc8"
+        }
+      ]
+    },
+    {
+      "category": "Business Logic Testing Tools for API Testing",
+      "number": 11,
+      "description": "**[SecApps Logic Analyzer](https://secapps.com/)** – Examines API responses for logical inconsistencies.",
+      "links": [
+        {
+          "name": "SecApps Logic Analyzer",
+          "url": "https://secapps.com/",
+          "key": "https://secapps.com"
+        }
+      ]
+    },
+    {
+      "category": "Business Logic Testing Tools for API Testing",
+      "number": 12,
+      "description": "**[API Hammer](https://github.com/Azure/api-hammer)** – Simulates different API request scenarios to test workflow security.",
+      "links": [
+        {
+          "name": "API Hammer",
+          "url": "https://github.com/Azure/api-hammer",
+          "key": "https://github.com/azure/api-hammer"
+        }
+      ]
+    },
+    {
+      "category": "Business Logic Testing Tools for API Testing",
+      "number": 13,
+      "description": "**[BOLA Detector](https://github.com/BOLA-Detector)** – Identifies Broken Object Level Authorization (BOLA) issues.",
+      "links": [
+        {
+          "name": "BOLA Detector",
+          "url": "https://github.com/BOLA-Detector",
+          "key": "https://github.com/bola-detector"
+        }
+      ]
+    },
+    {
+      "category": "Business Logic Testing Tools for API Testing",
+      "number": 14,
+      "description": "**[GadgetProbe](https://github.com/BishopFox/GadgetProbe)** – Tests serialization vulnerabilities affecting API logic.",
+      "links": [
+        {
+          "name": "GadgetProbe",
+          "url": "https://github.com/BishopFox/GadgetProbe",
+          "key": "https://github.com/bishopfox/gadgetprobe"
+        }
+      ]
+    },
+    {
+      "category": "Business Logic Testing Tools for API Testing",
+      "number": 15,
+      "description": "**[Darkmoon](https://github.com/ASCIT31/Dark-Moon)** Autonomous API penetration testing platform that chains reconnaissance, authentication, injection and business logic testing with 50 agents over MCP and reproducible proof of exploitation.",
+      "links": [
+        {
+          "name": "Darkmoon",
+          "url": "https://github.com/ASCIT31/Dark-Moon",
+          "key": "https://github.com/ascit31/dark-moon"
+        }
+      ]
+    },
+    {
+      "category": "Business Logic Testing Tools for API Testing",
+      "number": 15,
+      "description": "**Custom Python Scripts** – Tailor-made automation for detecting API logic flaws.",
+      "links": []
+    },
+    {
+      "category": "Fuzzing Tools for API Testing",
+      "number": 1,
+      "description": "**[Burp Suite Intruder](https://portswigger.net/burp/documentation/desktop/tools/intruder)** – Automates API fuzzing with customizable payloads.",
+      "links": [
+        {
+          "name": "Burp Suite Intruder",
+          "url": "https://portswigger.net/burp/documentation/desktop/tools/intruder",
+          "key": "https://portswigger.net/burp/documentation/desktop/tools/intruder"
+        }
+      ]
+    },
+    {
+      "category": "Fuzzing Tools for API Testing",
+      "number": 2,
+      "description": "**[ffuf](https://github.com/ffuf/ffuf)** – Fast web fuzzer used for API endpoint discovery and fuzzing.",
+      "links": [
+        {
+          "name": "ffuf",
+          "url": "https://github.com/ffuf/ffuf",
+          "key": "https://github.com/ffuf/ffuf"
+        }
+      ]
+    },
+    {
+      "category": "Fuzzing Tools for API Testing",
+      "number": 3,
+      "description": "**[wfuzz](https://github.com/xmendez/wfuzz)** – CLI-based fuzzer for testing API parameters and endpoints.",
+      "links": [
+        {
+          "name": "wfuzz",
+          "url": "https://github.com/xmendez/wfuzz",
+          "key": "https://github.com/xmendez/wfuzz"
+        }
+      ]
+    },
+    {
+      "category": "Fuzzing Tools for API Testing",
+      "number": 4,
+      "description": "**[Kiterunner](https://github.com/assetnote/kiterunner)** – API-specific fuzzer that brute forces undocumented endpoints.",
+      "links": [
+        {
+          "name": "Kiterunner",
+          "url": "https://github.com/assetnote/kiterunner",
+          "key": "https://github.com/assetnote/kiterunner"
+        }
+      ]
+    },
+    {
+      "category": "Fuzzing Tools for API Testing",
+      "number": 5,
+      "description": "**[Restler Fuzzer](https://github.com/microsoft/restler-fuzzer)** – Microsoft’s API fuzzing tool for REST APIs.",
+      "links": [
+        {
+          "name": "Restler Fuzzer",
+          "url": "https://github.com/microsoft/restler-fuzzer",
+          "key": "https://github.com/microsoft/restler-fuzzer"
+        }
+      ]
+    },
+    {
+      "category": "Fuzzing Tools for API Testing",
+      "number": 6,
+      "description": "**[Fuzzapi](https://github.com/laluka/fuzzapi)** – Fuzzing framework for testing API security vulnerabilities.",
+      "links": [
+        {
+          "name": "Fuzzapi",
+          "url": "https://github.com/laluka/fuzzapi",
+          "key": "https://github.com/laluka/fuzzapi"
+        }
+      ]
+    },
+    {
+      "category": "Fuzzing Tools for API Testing",
+      "number": 7,
+      "description": "**[Gfuzz](https://github.com/google/gfuzz)** – Lightweight API fuzzer for detecting input validation flaws.",
+      "links": [
+        {
+          "name": "Gfuzz",
+          "url": "https://github.com/google/gfuzz",
+          "key": "https://github.com/google/gfuzz"
+        }
+      ]
+    },
+    {
+      "category": "Fuzzing Tools for API Testing",
+      "number": 8,
+      "description": "**[Radamsa](https://gitlab.com/akihe/radamsa)** – Generates test cases by mutating API requests.",
+      "links": [
+        {
+          "name": "Radamsa",
+          "url": "https://gitlab.com/akihe/radamsa",
+          "key": "https://gitlab.com/akihe/radamsa"
+        }
+      ]
+    },
+    {
+      "category": "Fuzzing Tools for API Testing",
+      "number": 9,
+      "description": "**[JBroFuzz](https://www.owasp.org/index.php/OWASP_JBroFuzz)** – OWASP’s fuzzing tool for testing API stability and security.",
+      "links": [
+        {
+          "name": "JBroFuzz",
+          "url": "https://www.owasp.org/index.php/OWASP_JBroFuzz",
+          "key": "https://www.owasp.org/index.php/owasp_jbrofuzz"
+        }
+      ]
+    },
+    {
+      "category": "Fuzzing Tools for API Testing",
+      "number": 10,
+      "description": "**[Corpus-based Fuzzing (e.g., AFL, LibFuzzer)](https://llvm.org/docs/LibFuzzer.html)** – Custom fuzzing for API responses.",
+      "links": [
+        {
+          "name": "Corpus-based Fuzzing (e.g., AFL, LibFuzzer)",
+          "url": "https://llvm.org/docs/LibFuzzer.html",
+          "key": "https://llvm.org/docs/libfuzzer.html"
+        }
+      ]
+    },
+    {
+      "category": "Logging & Monitoring Testing Tools for API Testing",
+      "number": 1,
+      "description": "**[Graylog](https://www.graylog.org/)** – Centralized log management and analysis tool for API security monitoring.",
+      "links": [
+        {
+          "name": "Graylog",
+          "url": "https://www.graylog.org/",
+          "key": "https://www.graylog.org"
+        }
+      ]
+    },
+    {
+      "category": "Logging & Monitoring Testing Tools for API Testing",
+      "number": 2,
+      "description": "**[Splunk](https://www.splunk.com/)** – Provides real-time security analytics and API activity monitoring.",
+      "links": [
+        {
+          "name": "Splunk",
+          "url": "https://www.splunk.com/",
+          "key": "https://www.splunk.com"
+        }
+      ]
+    },
+    {
+      "category": "Logging & Monitoring Testing Tools for API Testing",
+      "number": 3,
+      "description": "**[ELK Stack (Elasticsearch, Logstash, Kibana)](https://www.elastic.co/what-is/elk-stack)** – Open-source log analysis and monitoring platform.",
+      "links": [
+        {
+          "name": "ELK Stack (Elasticsearch, Logstash, Kibana)",
+          "url": "https://www.elastic.co/what-is/elk-stack",
+          "key": "https://www.elastic.co/what-is/elk-stack"
+        }
+      ]
+    },
+    {
+      "category": "Logging & Monitoring Testing Tools for API Testing",
+      "number": 4,
+      "description": "**[OpenTelemetry](https://opentelemetry.io/)** – API observability and tracing tool for monitoring API requests.",
+      "links": [
+        {
+          "name": "OpenTelemetry",
+          "url": "https://opentelemetry.io/",
+          "key": "https://opentelemetry.io"
+        }
+      ]
+    },
+    {
+      "category": "Logging & Monitoring Testing Tools for API Testing",
+      "number": 5,
+      "description": "**[Prometheus](https://prometheus.io/)** – Monitors API performance and detects unusual activity.",
+      "links": [
+        {
+          "name": "Prometheus",
+          "url": "https://prometheus.io/",
+          "key": "https://prometheus.io"
+        }
+      ]
+    },
+    {
+      "category": "Logging & Monitoring Testing Tools for API Testing",
+      "number": 6,
+      "description": "**[Grafana](https://grafana.com/)** – Visualizes API logs and monitoring data for security insights.",
+      "links": [
+        {
+          "name": "Grafana",
+          "url": "https://grafana.com/",
+          "key": "https://grafana.com"
+        }
+      ]
+    },
+    {
+      "category": "Logging & Monitoring Testing Tools for API Testing",
+      "number": 7,
+      "description": "**[Sumo Logic](https://www.sumologic.com/)** – Cloud-based log management tool for API security analysis.",
+      "links": [
+        {
+          "name": "Sumo Logic",
+          "url": "https://www.sumologic.com/",
+          "key": "https://www.sumologic.com"
+        }
+      ]
+    },
+    {
+      "category": "Logging & Monitoring Testing Tools for API Testing",
+      "number": 8,
+      "description": "**[Datadog](https://www.datadoghq.com/)** – Monitors API traffic, logs, and security events.",
+      "links": [
+        {
+          "name": "Datadog",
+          "url": "https://www.datadoghq.com/",
+          "key": "https://www.datadoghq.com"
+        }
+      ]
+    },
+    {
+      "category": "Logging & Monitoring Testing Tools for API Testing",
+      "number": 9,
+      "description": "**[Wazuh](https://wazuh.com/)** – Open-source security monitoring and log analysis tool.",
+      "links": [
+        {
+          "name": "Wazuh",
+          "url": "https://wazuh.com/",
+          "key": "https://wazuh.com"
+        }
+      ]
+    },
+    {
+      "category": "Logging & Monitoring Testing Tools for API Testing",
+      "number": 10,
+      "description": "**[New Relic](https://newrelic.com/)** – Tracks API performance and detects security anomalies.",
+      "links": [
+        {
+          "name": "New Relic",
+          "url": "https://newrelic.com/",
+          "key": "https://newrelic.com"
+        }
+      ]
+    },
+    {
+      "category": "API Pentesting Labs",
+      "number": 1,
+      "description": "**[WebVerse Labs](https://webverselabs-pro.com/)** - Hands-on hacking labs, challenges, learning paths, and WebRanges.",
+      "links": [
+        {
+          "name": "WebVerse Labs",
+          "url": "https://webverselabs-pro.com/",
+          "key": "https://webverselabs-pro.com"
+        }
+      ]
+    }
+  ],
+  "tools": [
+    {
+      "key": "https://github.com/aivist/aivist-verify",
+      "name": "Aivist Verify",
+      "url": "https://github.com/Aivist/Aivist-Verify",
+      "aliases": [],
+      "categories": [
+        "Authorization Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Aivist Verify](https://github.com/Aivist/Aivist-Verify)** – Confirms BOLA/IDOR candidates locally; a deterministic downgrade-only code gate decides each verdict and emits a replayable evidence chain."
+      ]
+    },
+    {
+      "key": "https://github.com/owasp/amass",
+      "name": "Amass",
+      "url": "https://github.com/OWASP/Amass",
+      "aliases": [],
+      "categories": [
+        "Reconnaissance Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Amass](https://github.com/OWASP/Amass)** – Performs subdomain enumeration to discover API hosts."
+      ]
+    },
+    {
+      "key": "https://jmeter.apache.org",
+      "name": "Apache JMeter",
+      "url": "https://jmeter.apache.org/",
+      "aliases": [],
+      "categories": [
+        "Rate Limiting & DoS Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Apache JMeter](https://jmeter.apache.org/)** – Performs high-load API testing to detect rate-limiting issues."
+      ]
+    },
+    {
+      "key": "https://github.com/azure/api-hammer",
+      "name": "API Hammer",
+      "url": "https://github.com/Azure/api-hammer",
+      "aliases": [],
+      "categories": [
+        "Business Logic Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[API Hammer](https://github.com/Azure/api-hammer)** – Simulates different API request scenarios to test workflow security."
+      ]
+    },
+    {
+      "key": "https://github.com/michenriksen/aquatone",
+      "name": "Aquatone",
+      "url": "https://github.com/michenriksen/aquatone",
+      "aliases": [
+        "AQUATONE"
+      ],
+      "categories": [
+        "Reconnaissance Tools for API Testing",
+        "Authentication Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Aquatone](https://github.com/michenriksen/aquatone)** – Visual reconnaissance of API endpoints.",
+        "**[AQUATONE](https://github.com/michenriksen/aquatone)** – Discovers authentication endpoints in APIs."
+      ]
+    },
+    {
+      "key": "https://github.com/s0md3v/arjun",
+      "name": "Arjun",
+      "url": "https://github.com/s0md3v/Arjun",
+      "aliases": [],
+      "categories": [
+        "Authorization Testing Tools for API Testing",
+        "Input Validation Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Arjun](https://github.com/s0md3v/Arjun)** – Detects hidden parameters that might bypass authorization.",
+        "**[Arjun](https://github.com/s0md3v/Arjun)** – Finds hidden API parameters that may lack validation."
+      ]
+    },
+    {
+      "key": "https://www.artillery.io",
+      "name": "Artillery",
+      "url": "https://www.artillery.io/",
+      "aliases": [],
+      "categories": [
+        "Rate Limiting & DoS Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Artillery](https://www.artillery.io/)** – Scalable load testing tool for DoS and rate-limiting validation."
+      ]
+    },
+    {
+      "key": "https://github.com/qllone/authanalyzer",
+      "name": "AuthAnalyzer (Burp Extension)",
+      "url": "https://github.com/qllone/AuthAnalyzer",
+      "aliases": [],
+      "categories": [
+        "Session Management Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[AuthAnalyzer (Burp Extension)](https://github.com/qllone/AuthAnalyzer)** – Identifies authentication and session management issues."
+      ]
+    },
+    {
+      "key": "https://github.com/s0md3v/authanalyzer",
+      "name": "AuthAnalyzer (Burp Extension)",
+      "url": "https://github.com/s0md3v/AuthAnalyzer",
+      "aliases": [],
+      "categories": [
+        "Authentication Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[AuthAnalyzer (Burp Extension)](https://github.com/s0md3v/AuthAnalyzer)** – Analyzes authentication mechanisms."
+      ]
+    },
+    {
+      "key": "https://github.com/securityinnovation/authmatrix",
+      "name": "AuthMatrix (Burp Extension)",
+      "url": "https://github.com/SecurityInnovation/AuthMatrix",
+      "aliases": [],
+      "categories": [
+        "Authorization Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[AuthMatrix (Burp Extension)](https://github.com/SecurityInnovation/AuthMatrix)** – Tests role-based access control (RBAC) vulnerabilities."
+      ]
+    },
+    {
+      "key": "https://portswigger.net/bappstore/745fb476395d4973b7ac09b1df5c8dc8",
+      "name": "AuthMatrix (Burp Extension)",
+      "url": "https://portswigger.net/bappstore/745fb476395d4973b7ac09b1df5c8dc8",
+      "aliases": [],
+      "categories": [
+        "Business Logic Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[AuthMatrix (Burp Extension)](https://portswigger.net/bappstore/745fb476395d4973b7ac09b1df5c8dc8)** – Tests privilege escalation and business logic flaws."
+      ]
+    },
+    {
+      "key": "https://github.com/quitten/autorize",
+      "name": "Autorize (Burp Extension)",
+      "url": "https://github.com/Quitten/Autorize",
+      "aliases": [],
+      "categories": [
+        "Authorization Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Autorize (Burp Extension)](https://github.com/Quitten/Autorize)** – Automatically checks authorization vulnerabilities."
+      ]
+    },
+    {
+      "key": "https://github.com/bola-detector",
+      "name": "BOLA Detector",
+      "url": "https://github.com/BOLA-Detector",
+      "aliases": [],
+      "categories": [
+        "Business Logic Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[BOLA Detector](https://github.com/BOLA-Detector)** – Identifies Broken Object Level Authorization (BOLA) issues."
+      ]
+    },
+    {
+      "key": "https://github.com/jtpereyda/boofuzz",
+      "name": "Boofuzz",
+      "url": "https://github.com/jtpereyda/boofuzz",
+      "aliases": [],
+      "categories": [
+        "Rate Limiting & DoS Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Boofuzz](https://github.com/jtpereyda/boofuzz)** – Fuzzes API endpoints to detect rate-limiting bypass vulnerabilities."
+      ]
+    },
+    {
+      "key": "https://portswigger.net/burp",
+      "name": "Burp Suite",
+      "url": "https://portswigger.net/burp",
+      "aliases": [
+        "Burp Suite (Manual Testing & Extensions)"
+      ],
+      "categories": [
+        "Reconnaissance Tools for API Testing",
+        "Authentication Testing Tools for API Testing",
+        "Authorization Testing Tools for API Testing",
+        "Input Validation Testing Tools for API Testing",
+        "Rate Limiting & DoS Testing Tools for API Testing",
+        "Security Headers & CORS Testing Tools for API Testing",
+        "Session Management Testing Tools for API Testing",
+        "Business Logic Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Burp Suite](https://portswigger.net/burp)** – Passive API endpoint discovery through traffic analysis.",
+        "**[Burp Suite](https://portswigger.net/burp)** – Intercepts and manipulates authentication requests.",
+        "**[Burp Suite](https://portswigger.net/burp)** – Manipulates API requests to test authorization flaws.",
+        "**[Burp Suite](https://portswigger.net/burp)** – Fuzzes and manipulates API parameters for injection attacks.",
+        "**[Burp Suite](https://portswigger.net/burp)** – Tests API rate limits by automating rapid requests.",
+        "**[Burp Suite](https://portswigger.net/burp)** – Tests and manipulates security headers and CORS policies.",
+        "**[Burp Suite](https://portswigger.net/burp)** – Tests session token generation, management, and expiration.",
+        "**[Burp Suite (Manual Testing & Extensions)](https://portswigger.net/burp)** – Identifies logic flaws by modifying API requests."
+      ]
+    },
+    {
+      "key": "https://portswigger.net/burp/documentation/desktop/tools/intruder",
+      "name": "Burp Suite Intruder",
+      "url": "https://portswigger.net/burp/documentation/desktop/tools/intruder",
+      "aliases": [],
+      "categories": [
+        "Fuzzing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Burp Suite Intruder](https://portswigger.net/burp/documentation/desktop/tools/intruder)** – Automates API fuzzing with customizable payloads."
+      ]
+    },
+    {
+      "key": "https://github.com/escape-technologies/cloudfinder",
+      "name": "Cloudfinder",
+      "url": "https://github.com/Escape-Technologies/cloudfinder",
+      "aliases": [],
+      "categories": [
+        "Reconnaissance Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Cloudfinder](https://github.com/Escape-Technologies/cloudfinder)** – Detects the cloud or hosting provider behind an API host."
+      ]
+    },
+    {
+      "key": "https://github.com/commixproject/commix",
+      "name": "Commix",
+      "url": "https://github.com/commixproject/commix",
+      "aliases": [],
+      "categories": [
+        "Input Validation Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Commix](https://github.com/commixproject/commix)** – Tests for command injection vulnerabilities."
+      ]
+    },
+    {
+      "key": "http://www.cookiecadger.com",
+      "name": "Cookie Cadger",
+      "url": "http://www.cookiecadger.com/",
+      "aliases": [],
+      "categories": [
+        "Session Management Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Cookie Cadger](http://www.cookiecadger.com/)** – Detects insecure API session cookies in transit."
+      ]
+    },
+    {
+      "key": "https://llvm.org/docs/libfuzzer.html",
+      "name": "Corpus-based Fuzzing (e.g., AFL, LibFuzzer)",
+      "url": "https://llvm.org/docs/LibFuzzer.html",
+      "aliases": [],
+      "categories": [
+        "Fuzzing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Corpus-based Fuzzing (e.g., AFL, LibFuzzer)](https://llvm.org/docs/LibFuzzer.html)** – Custom fuzzing for API responses."
+      ]
+    },
+    {
+      "key": "https://github.com/awslabs/cors-scanner",
+      "name": "CORS Scanner (OWASP)",
+      "url": "https://github.com/awslabs/cors-scanner",
+      "aliases": [],
+      "categories": [
+        "Security Headers & CORS Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[CORS Scanner (OWASP)](https://github.com/awslabs/cors-scanner)** – Identifies CORS misconfigurations in APIs."
+      ]
+    },
+    {
+      "key": "https://crt.sh",
+      "name": "crt.sh",
+      "url": "https://crt.sh/",
+      "aliases": [],
+      "categories": [
+        "Reconnaissance Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[crt.sh](https://crt.sh/)** – Searches for API subdomains in SSL certificates."
+      ]
+    },
+    {
+      "key": "https://csp-evaluator.withgoogle.com",
+      "name": "CSP Evaluator (Google)",
+      "url": "https://csp-evaluator.withgoogle.com/",
+      "aliases": [],
+      "categories": [
+        "Security Headers & CORS Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[CSP Evaluator (Google)](https://csp-evaluator.withgoogle.com/)** – Tests Content Security Policy (CSP) configurations."
+      ]
+    },
+    {
+      "key": "https://github.com/cure53/csrf-tester",
+      "name": "CSRF Tester",
+      "url": "https://github.com/cure53/CSRF-Tester",
+      "aliases": [],
+      "categories": [
+        "Security Headers & CORS Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[CSRF Tester](https://github.com/cure53/CSRF-Tester)** – Checks for CSRF vulnerabilities in APIs relying on security headers."
+      ]
+    },
+    {
+      "key": "https://owasp.org/www-project-csrfguard",
+      "name": "CSRF Tester",
+      "url": "https://owasp.org/www-project-csrfguard/",
+      "aliases": [],
+      "categories": [
+        "Session Management Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[CSRF Tester](https://owasp.org/www-project-csrfguard/)** – Assesses API session security against CSRF attacks."
+      ]
+    },
+    {
+      "key": "https://curl.se",
+      "name": "Curl",
+      "url": "https://curl.se/",
+      "aliases": [],
+      "categories": [
+        "Security Headers & CORS Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Curl](https://curl.se/)** – Fetches API responses to analyze CORS headers."
+      ]
+    },
+    {
+      "key": "https://gchq.github.io/cyberchef",
+      "name": "CyberChef",
+      "url": "https://gchq.github.io/CyberChef/",
+      "aliases": [],
+      "categories": [
+        "Authentication Testing Tools for API Testing",
+        "Authorization Testing Tools for API Testing",
+        "Input Validation Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[CyberChef](https://gchq.github.io/CyberChef/)** – Decodes and analyzes authentication tokens.",
+        "**[CyberChef](https://gchq.github.io/CyberChef/)** – Decodes and analyzes authorization tokens.",
+        "**[CyberChef](https://gchq.github.io/CyberChef/)** – Encodes and decodes inputs to bypass filters."
+      ]
+    },
+    {
+      "key": "https://github.com/ascit31/dark-moon",
+      "name": "Darkmoon",
+      "url": "https://github.com/ASCIT31/Dark-Moon",
+      "aliases": [],
+      "categories": [
+        "Business Logic Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Darkmoon](https://github.com/ASCIT31/Dark-Moon)** Autonomous API penetration testing platform that chains reconnaissance, authentication, injection and business logic testing with 50 agents over MCP and reproducible proof of exploitation."
+      ]
+    },
+    {
+      "key": "https://www.datadoghq.com",
+      "name": "Datadog",
+      "url": "https://www.datadoghq.com/",
+      "aliases": [],
+      "categories": [
+        "Logging & Monitoring Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Datadog](https://www.datadoghq.com/)** – Monitors API traffic, logs, and security events."
+      ]
+    },
+    {
+      "key": "https://www.elastic.co/what-is/elk-stack",
+      "name": "ELK Stack (Elasticsearch, Logstash, Kibana)",
+      "url": "https://www.elastic.co/what-is/elk-stack",
+      "aliases": [],
+      "categories": [
+        "Logging & Monitoring Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[ELK Stack (Elasticsearch, Logstash, Kibana)](https://www.elastic.co/what-is/elk-stack)** – Open-source log analysis and monitoring platform."
+      ]
+    },
+    {
+      "key": "https://www.ettercap-project.org",
+      "name": "Ettercap",
+      "url": "https://www.ettercap-project.org/",
+      "aliases": [],
+      "categories": [
+        "Session Management Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Ettercap](https://www.ettercap-project.org/)** – Tests API session security in network environments."
+      ]
+    },
+    {
+      "key": "https://github.com/ffuf/ffuf",
+      "name": "ffuf",
+      "url": "https://github.com/ffuf/ffuf",
+      "aliases": [],
+      "categories": [
+        "Reconnaissance Tools for API Testing",
+        "Authentication Testing Tools for API Testing",
+        "Authorization Testing Tools for API Testing",
+        "Input Validation Testing Tools for API Testing",
+        "Rate Limiting & DoS Testing Tools for API Testing",
+        "Fuzzing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[ffuf](https://github.com/ffuf/ffuf)** – Fuzzes for hidden API paths.",
+        "**[ffuf](https://github.com/ffuf/ffuf)** – Brute-forces authentication tokens and session IDs.",
+        "**[ffuf](https://github.com/ffuf/ffuf)** – Fuzzes API endpoints for unauthorized access.",
+        "**[ffuf](https://github.com/ffuf/ffuf)** – Fuzzes API endpoints for input-based vulnerabilities.",
+        "**[ffuf](https://github.com/ffuf/ffuf)** – Sends high-frequency requests to test rate limits.",
+        "**[ffuf](https://github.com/ffuf/ffuf)** – Fast web fuzzer used for API endpoint discovery and fuzzing."
+      ]
+    },
+    {
+      "key": "https://github.com/fuzzapi",
+      "name": "Fuzzapi",
+      "url": "https://github.com/Fuzzapi",
+      "aliases": [],
+      "categories": [
+        "Business Logic Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Fuzzapi](https://github.com/Fuzzapi)** – Automates API fuzzing to detect unusual business logic flaws."
+      ]
+    },
+    {
+      "key": "https://github.com/laluka/fuzzapi",
+      "name": "Fuzzapi",
+      "url": "https://github.com/laluka/fuzzapi",
+      "aliases": [],
+      "categories": [
+        "Fuzzing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Fuzzapi](https://github.com/laluka/fuzzapi)** – Fuzzing framework for testing API security vulnerabilities."
+      ]
+    },
+    {
+      "key": "https://github.com/bishopfox/gadgetprobe",
+      "name": "GadgetProbe",
+      "url": "https://github.com/BishopFox/GadgetProbe",
+      "aliases": [],
+      "categories": [
+        "Business Logic Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[GadgetProbe](https://github.com/BishopFox/GadgetProbe)** – Tests serialization vulnerabilities affecting API logic."
+      ]
+    },
+    {
+      "key": "https://gatling.io",
+      "name": "Gatling",
+      "url": "https://gatling.io/",
+      "aliases": [],
+      "categories": [
+        "Rate Limiting & DoS Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Gatling](https://gatling.io/)** – Simulates API load testing to identify performance bottlenecks."
+      ]
+    },
+    {
+      "key": "https://github.com/lc/gau",
+      "name": "Gau",
+      "url": "https://github.com/lc/gau",
+      "aliases": [],
+      "categories": [
+        "Reconnaissance Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Waybackurls](https://github.com/tomnomnom/waybackurls)** / **[Gau](https://github.com/lc/gau)** – Finds archived API endpoints."
+      ]
+    },
+    {
+      "key": "https://github.com/google/gfuzz",
+      "name": "Gfuzz",
+      "url": "https://github.com/google/gfuzz",
+      "aliases": [],
+      "categories": [
+        "Fuzzing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Gfuzz](https://github.com/google/gfuzz)** – Lightweight API fuzzer for detecting input validation flaws."
+      ]
+    },
+    {
+      "key": "https://github.com/escape-technologies/goctopus",
+      "name": "Goctopus",
+      "url": "https://github.com/Escape-Technologies/goctopus",
+      "aliases": [],
+      "categories": [
+        "Reconnaissance Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Goctopus](https://github.com/Escape-Technologies/goctopus)** – Discovers and fingerprints GraphQL endpoints at scale."
+      ]
+    },
+    {
+      "key": "https://www.exploit-db.com/google-hacking-database",
+      "name": "Google Dorking",
+      "url": "https://www.exploit-db.com/google-hacking-database",
+      "aliases": [],
+      "categories": [
+        "Reconnaissance Tools for API Testing",
+        "Authorization Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Google Dorking](https://www.exploit-db.com/google-hacking-database)** – Finds exposed API endpoints via search engines.",
+        "**[Google Dorking](https://www.exploit-db.com/google-hacking-database)** – Finds exposed endpoints with weak authorization."
+      ]
+    },
+    {
+      "key": "https://grafana.com",
+      "name": "Grafana",
+      "url": "https://grafana.com/",
+      "aliases": [],
+      "categories": [
+        "Logging & Monitoring Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Grafana](https://grafana.com/)** – Visualizes API logs and monitoring data for security insights."
+      ]
+    },
+    {
+      "key": "https://github.com/escape-technologies/graphman",
+      "name": "Graphman",
+      "url": "https://github.com/Escape-Technologies/graphman",
+      "aliases": [],
+      "categories": [
+        "Reconnaissance Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Graphman](https://github.com/Escape-Technologies/graphman)** – Generates a Postman/Insomnia collection from a GraphQL API schema."
+      ]
+    },
+    {
+      "key": "https://github.com/doyensec/graphql-raider",
+      "name": "GraphQL Raider",
+      "url": "https://github.com/doyensec/GraphQL-raider",
+      "aliases": [
+        "GraphQL Raider (Burp Extension)"
+      ],
+      "categories": [
+        "Authentication Testing Tools for API Testing",
+        "Authorization Testing Tools for API Testing",
+        "Input Validation Testing Tools for API Testing",
+        "Business Logic Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[GraphQL Raider](https://github.com/doyensec/GraphQL-raider)** – Tests authentication in GraphQL APIs.",
+        "**[GraphQL Raider](https://github.com/doyensec/GraphQL-raider)** – Explores GraphQL authorization issues.",
+        "**[GraphQL Raider](https://github.com/doyensec/GraphQL-raider)** – Finds input validation flaws in GraphQL APIs.",
+        "**[GraphQL Raider (Burp Extension)](https://github.com/doyensec/GraphQL-raider)** – Finds logical vulnerabilities in GraphQL APIs."
+      ]
+    },
+    {
+      "key": "https://github.com/apis-guru/graphql-voyager",
+      "name": "GraphQL Voyager",
+      "url": "https://github.com/APIs-guru/graphql-voyager",
+      "aliases": [],
+      "categories": [
+        "Reconnaissance Tools for API Testing",
+        "Authorization Testing Tools for API Testing",
+        "Business Logic Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[GraphQL Voyager](https://github.com/APIs-guru/graphql-voyager)** – Analyzes GraphQL API schemas.",
+        "**[GraphQL Voyager](https://github.com/APIs-guru/graphql-voyager)** – Visualizes GraphQL permissions to detect flaws.",
+        "**[GraphQL Voyager](https://github.com/APIs-guru/graphql-voyager)** – Analyzes GraphQL schema for logical security flaws."
+      ]
+    },
+    {
+      "key": "https://www.graylog.org",
+      "name": "Graylog",
+      "url": "https://www.graylog.org/",
+      "aliases": [],
+      "categories": [
+        "Logging & Monitoring Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Graylog](https://www.graylog.org/)** – Centralized log management and analysis tool for API security monitoring."
+      ]
+    },
+    {
+      "key": "https://github.com/moond4rk/hackbrowserdata",
+      "name": "HackBrowserData",
+      "url": "https://github.com/moonD4rk/HackBrowserData",
+      "aliases": [],
+      "categories": [
+        "Authentication Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[HackBrowserData](https://github.com/moonD4rk/HackBrowserData)** – Extracts stored API credentials from browsers."
+      ]
+    },
+    {
+      "key": "https://observatory.mozilla.org",
+      "name": "Header Security Tool (Mozilla Observatory)",
+      "url": "https://observatory.mozilla.org/",
+      "aliases": [],
+      "categories": [
+        "Security Headers & CORS Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Header Security Tool (Mozilla Observatory)](https://observatory.mozilla.org/)** – Tests APIs for missing security headers."
+      ]
+    },
+    {
+      "key": "https://hoppscotch.io",
+      "name": "Hoppscotch",
+      "url": "https://hoppscotch.io/",
+      "aliases": [],
+      "categories": [
+        "Authorization Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Hoppscotch](https://hoppscotch.io/)** – Tests API authorization with different user roles."
+      ]
+    },
+    {
+      "key": "https://github.com/antirez/hping",
+      "name": "hping3",
+      "url": "https://github.com/antirez/hping",
+      "aliases": [],
+      "categories": [
+        "Rate Limiting & DoS Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[hping3](https://github.com/antirez/hping)** – Generates high-traffic API requests for stress testing."
+      ]
+    },
+    {
+      "key": "https://httptoolkit.tech",
+      "name": "HTTP Toolkit",
+      "url": "https://httptoolkit.tech/",
+      "aliases": [],
+      "categories": [
+        "Security Headers & CORS Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[HTTP Toolkit](https://httptoolkit.tech/)** – Captures and inspects API traffic for CORS vulnerabilities."
+      ]
+    },
+    {
+      "key": "https://github.com/tomnomnom/httprobe",
+      "name": "httprobe",
+      "url": "https://github.com/tomnomnom/httprobe",
+      "aliases": [],
+      "categories": [
+        "Reconnaissance Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[httprobe](https://github.com/tomnomnom/httprobe)** – Checks which API endpoints are live."
+      ]
+    },
+    {
+      "key": "https://github.com/nccgroup/iam-vulnerability-scanner",
+      "name": "IAM Vulnerability Scanner",
+      "url": "https://github.com/nccgroup/iam-vulnerability-scanner",
+      "aliases": [],
+      "categories": [
+        "Authorization Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[IAM Vulnerability Scanner](https://github.com/nccgroup/iam-vulnerability-scanner)** – Identifies IAM misconfigurations in APIs."
+      ]
+    },
+    {
+      "key": "https://www.owasp.org/index.php/owasp_jbrofuzz",
+      "name": "JBroFuzz",
+      "url": "https://www.owasp.org/index.php/OWASP_JBroFuzz",
+      "aliases": [],
+      "categories": [
+        "Fuzzing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[JBroFuzz](https://www.owasp.org/index.php/OWASP_JBroFuzz)** – OWASP’s fuzzing tool for testing API stability and security."
+      ]
+    },
+    {
+      "key": "https://github.com/brendan-rius/c-jwt-cracker",
+      "name": "JWT Cracker",
+      "url": "https://github.com/brendan-rius/c-jwt-cracker",
+      "aliases": [],
+      "categories": [
+        "Session Management Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[JWT Cracker](https://github.com/brendan-rius/c-jwt-cracker)** – Attempts brute-force attacks on JWT session tokens."
+      ]
+    },
+    {
+      "key": "https://jwt.io",
+      "name": "JWT.io",
+      "url": "https://jwt.io/",
+      "aliases": [],
+      "categories": [
+        "Session Management Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[JWT.io](https://jwt.io/)** – Decodes and analyzes JWT tokens for security flaws."
+      ]
+    },
+    {
+      "key": "https://github.com/ticarpi/jwt_tool",
+      "name": "JWT_TOOL",
+      "url": "https://github.com/ticarpi/jwt_tool",
+      "aliases": [],
+      "categories": [
+        "Authentication Testing Tools for API Testing",
+        "Authorization Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[JWT_TOOL](https://github.com/ticarpi/jwt_tool)** – Tests vulnerabilities in JWT authentication.",
+        "**[JWT_TOOL](https://github.com/ticarpi/jwt_tool)** – Analyzes and manipulates JWT tokens to test privilege escalation."
+      ]
+    },
+    {
+      "key": "https://k6.io",
+      "name": "K6",
+      "url": "https://k6.io/",
+      "aliases": [],
+      "categories": [
+        "Rate Limiting & DoS Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[K6](https://k6.io/)** – Load testing tool for evaluating API performance under heavy requests."
+      ]
+    },
+    {
+      "key": "https://github.com/ropnop/kerbrute",
+      "name": "Kerbrute",
+      "url": "https://github.com/ropnop/kerbrute",
+      "aliases": [],
+      "categories": [
+        "Authentication Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Kerbrute](https://github.com/ropnop/kerbrute)** – Brute-forces Kerberos authentication."
+      ]
+    },
+    {
+      "key": "https://github.com/assetnote/kiterunner",
+      "name": "Kiterunner",
+      "url": "https://github.com/assetnote/kiterunner",
+      "aliases": [],
+      "categories": [
+        "Reconnaissance Tools for API Testing",
+        "Business Logic Testing Tools for API Testing",
+        "Fuzzing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Kiterunner](https://github.com/assetnote/kiterunner)** – Discovers undocumented API endpoints.",
+        "**[Kiterunner](https://github.com/assetnote/kiterunner)** – Fuzzes API endpoints to uncover hidden logic vulnerabilities.",
+        "**[Kiterunner](https://github.com/assetnote/kiterunner)** – API-specific fuzzer that brute forces undocumented endpoints."
+      ]
+    },
+    {
+      "key": "https://knoxss.me",
+      "name": "KNOXSS",
+      "url": "https://knoxss.me/",
+      "aliases": [],
+      "categories": [
+        "Input Validation Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[KNOXSS](https://knoxss.me/)** – Automated XSS scanner for API responses."
+      ]
+    },
+    {
+      "key": "https://locust.io",
+      "name": "Locust",
+      "url": "https://locust.io/",
+      "aliases": [],
+      "categories": [
+        "Rate Limiting & DoS Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Locust](https://locust.io/)** – Distributed load testing tool for stress testing APIs."
+      ]
+    },
+    {
+      "key": "https://github.com/blechschmidt/massdns",
+      "name": "MassDNS",
+      "url": "https://github.com/blechschmidt/massdns",
+      "aliases": [],
+      "categories": [
+        "Reconnaissance Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[MassDNS](https://github.com/blechschmidt/massdns)** – Resolves and finds hidden API domains."
+      ]
+    },
+    {
+      "key": "https://www.metasploit.com",
+      "name": "Metasploit (auxiliary modules)",
+      "url": "https://www.metasploit.com/",
+      "aliases": [],
+      "categories": [
+        "Rate Limiting & DoS Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Metasploit (auxiliary modules)](https://www.metasploit.com/)** – Simulates DoS attacks on API endpoints."
+      ]
+    },
+    {
+      "key": "https://mitmproxy.org",
+      "name": "mitmproxy",
+      "url": "https://mitmproxy.org/",
+      "aliases": [
+        "Mitmproxy"
+      ],
+      "categories": [
+        "Authentication Testing Tools for API Testing",
+        "Authorization Testing Tools for API Testing",
+        "Input Validation Testing Tools for API Testing",
+        "Security Headers & CORS Testing Tools for API Testing",
+        "Session Management Testing Tools for API Testing",
+        "Business Logic Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[mitmproxy](https://mitmproxy.org/)** – Intercepts and modifies API authentication requests.",
+        "**[mitmproxy](https://mitmproxy.org/)** – Intercepts and modifies API requests to test access control.",
+        "**[mitmproxy](https://mitmproxy.org/)** – Intercepts and modifies API requests to test input validation.",
+        "**[Mitmproxy](https://mitmproxy.org/)** – Intercepts API requests to analyze security headers and CORS policies.",
+        "**[mitmproxy](https://mitmproxy.org/)** – Intercepts and modifies session tokens for vulnerability analysis.",
+        "**[Mitmproxy](https://mitmproxy.org/)** – Intercepts and modifies API traffic to analyze logic vulnerabilities."
+      ]
+    },
+    {
+      "key": "https://modheader.com",
+      "name": "ModHeader (Browser Extension)",
+      "url": "https://modheader.com/",
+      "aliases": [],
+      "categories": [
+        "Session Management Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[ModHeader (Browser Extension)](https://modheader.com/)** – Modifies session tokens for API security testing."
+      ]
+    },
+    {
+      "key": "https://newrelic.com",
+      "name": "New Relic",
+      "url": "https://newrelic.com/",
+      "aliases": [],
+      "categories": [
+        "Logging & Monitoring Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[New Relic](https://newrelic.com/)** – Tracks API performance and detects security anomalies."
+      ]
+    },
+    {
+      "key": "https://cirt.net/nikto2",
+      "name": "Nikto",
+      "url": "https://cirt.net/Nikto2",
+      "aliases": [],
+      "categories": [
+        "Input Validation Testing Tools for API Testing",
+        "Security Headers & CORS Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Nikto](https://cirt.net/Nikto2)** – Scans APIs for common misconfigurations and vulnerabilities.",
+        "**[Nikto](https://cirt.net/Nikto2)** – Scans for missing security headers in API responses."
+      ]
+    },
+    {
+      "key": "https://nmap.org",
+      "name": "Nmap",
+      "url": "https://nmap.org/",
+      "aliases": [],
+      "categories": [
+        "Reconnaissance Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Nmap](https://nmap.org/)** – Scans for open ports, services, and API endpoints."
+      ]
+    },
+    {
+      "key": "https://nmap.org/nsedoc/scripts/http-headers.html",
+      "name": "Nmap (http-headers script)",
+      "url": "https://nmap.org/nsedoc/scripts/http-headers.html",
+      "aliases": [],
+      "categories": [
+        "Security Headers & CORS Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Nmap (http-headers script)](https://nmap.org/nsedoc/scripts/http-headers.html)** – Extracts and evaluates security headers from APIs."
+      ]
+    },
+    {
+      "key": "https://nmap.org/nsedoc/scripts/http-sessions.html",
+      "name": "Nmap (http-sessions script)",
+      "url": "https://nmap.org/nsedoc/scripts/http-sessions.html",
+      "aliases": [],
+      "categories": [
+        "Session Management Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Nmap (http-sessions script)](https://nmap.org/nsedoc/scripts/http-sessions.html)** – Extracts and evaluates session cookies."
+      ]
+    },
+    {
+      "key": "https://github.com/codingo/nosqlmap",
+      "name": "NoSQLMap",
+      "url": "https://github.com/codingo/NoSQLMap",
+      "aliases": [],
+      "categories": [
+        "Input Validation Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[NoSQLMap](https://github.com/codingo/NoSQLMap)** – Detects NoSQL injection vulnerabilities."
+      ]
+    },
+    {
+      "key": "https://github.com/oauth2-proxy/oauth2-proxy",
+      "name": "OAuth2 Proxy",
+      "url": "https://github.com/oauth2-proxy/oauth2-proxy",
+      "aliases": [],
+      "categories": [
+        "Authentication Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[OAuth2 Proxy](https://github.com/oauth2-proxy/oauth2-proxy)** – Analyzes OAuth2 authentication flows."
+      ]
+    },
+    {
+      "key": "https://opentelemetry.io",
+      "name": "OpenTelemetry",
+      "url": "https://opentelemetry.io/",
+      "aliases": [],
+      "categories": [
+        "Logging & Monitoring Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[OpenTelemetry](https://opentelemetry.io/)** – API observability and tracing tool for monitoring API requests."
+      ]
+    },
+    {
+      "key": "https://www.zaproxy.org",
+      "name": "OWASP ZAP",
+      "url": "https://www.zaproxy.org/",
+      "aliases": [],
+      "categories": [
+        "Authentication Testing Tools for API Testing",
+        "Authorization Testing Tools for API Testing",
+        "Input Validation Testing Tools for API Testing",
+        "Rate Limiting & DoS Testing Tools for API Testing",
+        "Security Headers & CORS Testing Tools for API Testing",
+        "Session Management Testing Tools for API Testing",
+        "Business Logic Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[OWASP ZAP](https://www.zaproxy.org/)** – Identifies authentication-related vulnerabilities.",
+        "**[OWASP ZAP](https://www.zaproxy.org/)** – Identifies API authorization weaknesses.",
+        "**[OWASP ZAP](https://www.zaproxy.org/)** – Identifies input validation flaws in API endpoints.",
+        "**[OWASP ZAP](https://www.zaproxy.org/)** – Automates request bursts to test API rate limitations.",
+        "**[OWASP ZAP](https://www.zaproxy.org/)** – Identifies insecure CORS configurations and missing security headers.",
+        "**[OWASP ZAP](https://www.zaproxy.org/)** – Identifies session management flaws in API responses.",
+        "**[OWASP ZAP](https://www.zaproxy.org/)** – Tests API workflows by intercepting and modifying requests."
+      ]
+    },
+    {
+      "key": "https://www.postman.com",
+      "name": "Postman",
+      "url": "https://www.postman.com/",
+      "aliases": [],
+      "categories": [
+        "Authentication Testing Tools for API Testing",
+        "Authorization Testing Tools for API Testing",
+        "Input Validation Testing Tools for API Testing",
+        "Rate Limiting & DoS Testing Tools for API Testing",
+        "Security Headers & CORS Testing Tools for API Testing",
+        "Session Management Testing Tools for API Testing",
+        "Business Logic Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Postman](https://www.postman.com/)** – Manually tests API authentication flows.",
+        "**[Postman](https://www.postman.com/)** – Manually modifies headers, tokens, and roles for access control testing.",
+        "**[Postman](https://www.postman.com/)** – Sends crafted inputs to test validation mechanisms.",
+        "**[Postman](https://www.postman.com/)** – Manually sends repeated requests to observe rate-limiting behavior.",
+        "**[Postman](https://www.postman.com/)** – Manually inspects API responses for CORS-related issues.",
+        "**[Postman](https://www.postman.com/)** – Manages and inspects session tokens in API requests.",
+        "**[Postman](https://www.postman.com/)** – Manually manipulates API calls to check for unexpected behavior."
+      ]
+    },
+    {
+      "key": "https://prometheus.io",
+      "name": "Prometheus",
+      "url": "https://prometheus.io/",
+      "aliases": [],
+      "categories": [
+        "Logging & Monitoring Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Prometheus](https://prometheus.io/)** – Monitors API performance and detects unusual activity."
+      ]
+    },
+    {
+      "key": "https://gitlab.com/akihe/radamsa",
+      "name": "Radamsa",
+      "url": "https://gitlab.com/akihe/radamsa",
+      "aliases": [],
+      "categories": [
+        "Fuzzing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Radamsa](https://gitlab.com/akihe/radamsa)** – Generates test cases by mutating API requests."
+      ]
+    },
+    {
+      "key": "https://github.com/microsoft/restler-fuzzer",
+      "name": "Restler Fuzzer",
+      "url": "https://github.com/microsoft/restler-fuzzer",
+      "aliases": [],
+      "categories": [
+        "Business Logic Testing Tools for API Testing",
+        "Fuzzing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Restler Fuzzer](https://github.com/microsoft/restler-fuzzer)** – Detects logic flaws in REST API sequences and workflows.",
+        "**[Restler Fuzzer](https://github.com/microsoft/restler-fuzzer)** – Microsoft’s API fuzzing tool for REST APIs."
+      ]
+    },
+    {
+      "key": "https://github.com/retirejs/retire.js",
+      "name": "Retire.js",
+      "url": "https://github.com/RetireJS/retire.js",
+      "aliases": [],
+      "categories": [
+        "Security Headers & CORS Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Retire.js](https://github.com/RetireJS/retire.js)** – Detects outdated JavaScript libraries that could impact CORS security."
+      ]
+    },
+    {
+      "key": "https://github.com/samlraider/samlraider",
+      "name": "SAML Raider",
+      "url": "https://github.com/SAMLRaider/SAMLRaider",
+      "aliases": [],
+      "categories": [
+        "Authentication Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[SAML Raider](https://github.com/SAMLRaider/SAMLRaider)** – Tests SAML authentication security."
+      ]
+    },
+    {
+      "key": "https://secapps.com",
+      "name": "SecApps Logic Analyzer",
+      "url": "https://secapps.com/",
+      "aliases": [],
+      "categories": [
+        "Business Logic Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[SecApps Logic Analyzer](https://secapps.com/)** – Examines API responses for logical inconsistencies."
+      ]
+    },
+    {
+      "key": "https://securityheaders.com",
+      "name": "SecurityHeaders.com",
+      "url": "https://securityheaders.com/",
+      "aliases": [],
+      "categories": [
+        "Security Headers & CORS Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[SecurityHeaders.com](https://securityheaders.com/)** – Online tool for evaluating API security headers."
+      ]
+    },
+    {
+      "key": "https://github.com/codingo/sessionfixationtester",
+      "name": "Session Fixation Tester",
+      "url": "https://github.com/codingo/SessionFixationTester",
+      "aliases": [],
+      "categories": [
+        "Session Management Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Session Fixation Tester](https://github.com/codingo/SessionFixationTester)** – Tests APIs for session fixation vulnerabilities."
+      ]
+    },
+    {
+      "key": "https://github.com/antichown/sessionhijackingtoolkit",
+      "name": "Session Hijacking Toolkit",
+      "url": "https://github.com/antichown/SessionHijackingToolkit",
+      "aliases": [],
+      "categories": [
+        "Session Management Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Session Hijacking Toolkit](https://github.com/antichown/SessionHijackingToolkit)** – Tests API session management weaknesses."
+      ]
+    },
+    {
+      "key": "https://www.shodan.io",
+      "name": "Shodan",
+      "url": "https://www.shodan.io/",
+      "aliases": [],
+      "categories": [
+        "Reconnaissance Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Shodan](https://www.shodan.io/)** – Searches for exposed APIs running on specific technologies."
+      ]
+    },
+    {
+      "key": "https://github.com/gkbrk/slowloris",
+      "name": "Slowloris",
+      "url": "https://github.com/gkbrk/slowloris",
+      "aliases": [],
+      "categories": [
+        "Rate Limiting & DoS Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Slowloris](https://github.com/gkbrk/slowloris)** – Simulates low-bandwidth DoS attacks against APIs."
+      ]
+    },
+    {
+      "key": "https://www.splunk.com",
+      "name": "Splunk",
+      "url": "https://www.splunk.com/",
+      "aliases": [],
+      "categories": [
+        "Logging & Monitoring Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Splunk](https://www.splunk.com/)** – Provides real-time security analytics and API activity monitoring."
+      ]
+    },
+    {
+      "key": "https://sqlmap.org",
+      "name": "SQLmap",
+      "url": "https://sqlmap.org/",
+      "aliases": [],
+      "categories": [
+        "Input Validation Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[SQLmap](https://sqlmap.org/)** – Detects and exploits SQL injection vulnerabilities."
+      ]
+    },
+    {
+      "key": "https://github.com/projectdiscovery/subfinder",
+      "name": "Subfinder",
+      "url": "https://github.com/projectdiscovery/subfinder",
+      "aliases": [],
+      "categories": [
+        "Reconnaissance Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Subfinder](https://github.com/projectdiscovery/subfinder)** – Finds subdomains that might host APIs."
+      ]
+    },
+    {
+      "key": "https://www.sumologic.com",
+      "name": "Sumo Logic",
+      "url": "https://www.sumologic.com/",
+      "aliases": [],
+      "categories": [
+        "Logging & Monitoring Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Sumo Logic](https://www.sumologic.com/)** – Cloud-based log management tool for API security analysis."
+      ]
+    },
+    {
+      "key": "https://editor.swagger.io",
+      "name": "Swagger Editor",
+      "url": "https://editor.swagger.io/",
+      "aliases": [],
+      "categories": [
+        "Reconnaissance Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Swagger Editor](https://editor.swagger.io/)** – Parses API documentation for potential endpoints."
+      ]
+    },
+    {
+      "key": "https://gettaurus.org",
+      "name": "Taurus",
+      "url": "https://gettaurus.org/",
+      "aliases": [],
+      "categories": [
+        "Rate Limiting & DoS Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Taurus](https://gettaurus.org/)** – Load tests APIs to measure their rate-limiting responses."
+      ]
+    },
+    {
+      "key": "https://testcors.com",
+      "name": "TestCORS.com",
+      "url": "https://testcors.com/",
+      "aliases": [],
+      "categories": [
+        "Security Headers & CORS Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[TestCORS.com](https://testcors.com/)** – Online tool for checking CORS policy configurations."
+      ]
+    },
+    {
+      "key": "https://github.com/0xzdh/tokenspray",
+      "name": "TokenSpray",
+      "url": "https://github.com/0xZDH/TokenSpray",
+      "aliases": [],
+      "categories": [
+        "Authentication Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[TokenSpray](https://github.com/0xZDH/TokenSpray)** – Tests API token authentication by spraying leaked tokens."
+      ]
+    },
+    {
+      "key": "https://github.com/google/tsunami-security-scanner",
+      "name": "Tsunami Security Scanner",
+      "url": "https://github.com/google/tsunami-security-scanner",
+      "aliases": [],
+      "categories": [
+        "Rate Limiting & DoS Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Tsunami Security Scanner](https://github.com/google/tsunami-security-scanner)** – Identifies API rate-limiting weaknesses."
+      ]
+    },
+    {
+      "key": "https://github.com/tomnomnom/waybackurls",
+      "name": "Waybackurls",
+      "url": "https://github.com/tomnomnom/waybackurls",
+      "aliases": [],
+      "categories": [
+        "Reconnaissance Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Waybackurls](https://github.com/tomnomnom/waybackurls)** / **[Gau](https://github.com/lc/gau)** – Finds archived API endpoints."
+      ]
+    },
+    {
+      "key": "https://wazuh.com",
+      "name": "Wazuh",
+      "url": "https://wazuh.com/",
+      "aliases": [],
+      "categories": [
+        "Logging & Monitoring Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Wazuh](https://wazuh.com/)** – Open-source security monitoring and log analysis tool."
+      ]
+    },
+    {
+      "key": "https://webverselabs-pro.com",
+      "name": "WebVerse Labs",
+      "url": "https://webverselabs-pro.com/",
+      "aliases": [],
+      "categories": [
+        "API Pentesting Labs"
+      ],
+      "descriptions": [
+        "**[WebVerse Labs](https://webverselabs-pro.com/)** - Hands-on hacking labs, challenges, learning paths, and WebRanges."
+      ]
+    },
+    {
+      "key": "https://github.com/xmendez/wfuzz",
+      "name": "WFuzz",
+      "url": "https://github.com/xmendez/wfuzz",
+      "aliases": [
+        "wfuzz"
+      ],
+      "categories": [
+        "Input Validation Testing Tools for API Testing",
+        "Fuzzing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[WFuzz](https://github.com/xmendez/wfuzz)** – Automates fuzzing attacks against API input fields.",
+        "**[wfuzz](https://github.com/xmendez/wfuzz)** – CLI-based fuzzer for testing API parameters and endpoints."
+      ]
+    },
+    {
+      "key": "https://www.wireshark.org",
+      "name": "Wireshark",
+      "url": "https://www.wireshark.org/",
+      "aliases": [],
+      "categories": [
+        "Session Management Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[Wireshark](https://www.wireshark.org/)** – Captures and analyzes API session tokens in network traffic."
+      ]
+    },
+    {
+      "key": "https://github.com/s0md3v/xsstrike",
+      "name": "XSStrike",
+      "url": "https://github.com/s0md3v/XSStrike",
+      "aliases": [],
+      "categories": [
+        "Input Validation Testing Tools for API Testing"
+      ],
+      "descriptions": [
+        "**[XSStrike](https://github.com/s0md3v/XSStrike)** – Detects and exploits XSS vulnerabilities in API responses."
+      ]
+    }
+  ]
+}

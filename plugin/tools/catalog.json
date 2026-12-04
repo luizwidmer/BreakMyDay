@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "tools": [
+    {
+      "id": "evidence-manifest",
+      "path": "tools/evidence_manifest.py",
+      "category": "evidence",
+      "status": "ready",
+      "summary": "Create a hash-only, review-aware manifest for existing local evidence files.",
+      "dependencies": [
+        "Python 3",
+        "git"
+      ],
+      "scope_notes": "Requires --workspace and explicit local files. Production originals still require user inspection under the live workspace rules.",
+      "side_effects": "Writes a new metadata manifest at an explicitly named gitignored path; does not alter originals.",
+      "reviewed_on": "2026-12-04",
+      "sha256": "50e2e4aafa929c4eb59797e691c08cc6864b7fb383b3abb514febe4e26fc72c2"
+    },
+    {
+      "id": "nonce-receiver",
+      "path": "tools/nonce_receiver.py",
+      "category": "callback",
+      "status": "ready",
+      "summary": "Verify one nonce-bound callback with a synthetic marker and save a hash-only receipt.",
+      "dependencies": [
+        "Python 3",
+        "git"
+      ],
+      "scope_notes": "Requires --workspace and a permitted callback. Defaults to loopback; non-loopback binding requires an explicit flag and live-scope review.",
+      "side_effects": "Opens a bounded listener and writes one new receipt at an explicitly named gitignored path.",
+      "reviewed_on": "2026-12-04",
+      "sha256": "3af79b13a00fe588c93ece13f186ada2a912e78b104c1de88193dbbac7327583"
+    },
+    {
+      "id": "go-pclntab-lookup",
+      "path": "tools/go_pclntab_lookup.go",
+      "category": "binary-analysis",
+      "status": "ready",
+      "summary": "List bounded Go function ranges from a supplied local ELF without executing it.",
+      "dependencies": [
+        "Go 1.26.3 or newer"
+      ],
+      "scope_notes": "Read-only offline analysis of an explicitly supplied local ELF.",
+      "side_effects": "Reads the binary and prints at most the requested number of matches; Go may write its build cache.",
+      "reviewed_on": "2026-12-04",
+      "sha256": "4900ff028ce956810515d8ace01fcfa917005cdd29450df8fd1961626d1d5609"
+    },
+    {
+      "id": "ghidra-list-refs-to-va",
+      "path": "tools/ghidra/ListRefsToVa.java",
+      "category": "binary-analysis",
+      "status": "ready",
+      "summary": "List Ghidra references and containing functions for explicitly supplied virtual addresses.",
+      "dependencies": [
+        "Ghidra analyzeHeadless"
+      ],
+      "scope_notes": "Offline only. Supply virtual addresses for the imported image and verify its image base.",
+      "side_effects": "Writes a caller-selected reference text file, replacing it if it already exists.",
+      "reviewed_on": "2026-12-04",
+      "sha256": "aee4ab2a6377d87c949782e5262a3b5fd60331426eee8bedf7d5f08d7344e5c4"
+    },
+    {
+      "id": "external-api-tools-index-builder",
+      "path": "tools/external-api-tools/build_inventory.py",
+      "category": "tool-catalog",
+      "status": "ready",
+      "summary": "Regenerate the offline index from the bundled public API tooling snapshot.",
+      "dependencies": [
+        "Python 3.10 or newer",
+        "tools/external-api-tools/UPSTREAM_README.md"
+      ],
+      "scope_notes": "Local metadata only; inclusion of an external tool never grants target authorization.",
+      "side_effects": "Writes an explicitly selected inventory output, or compares only with --check.",
+      "reviewed_on": "2026-12-04",
+      "sha256": "889e91eabd785aa87d1c5ed480dfffc27c84887f6d5286f6c4a981c75a2a1329"
+    },
+    {
+      "id": "external-api-tools-catalog-cli",
+      "path": "tools/external-api-tools/catalog_cli.py",
+      "category": "tool-catalog",
+      "status": "ready",
+      "summary": "Search the bundled offline API tooling index.",
+      "dependencies": [
+        "Python 3.10 or newer",
+        "tools/external-api-tools/inventory.json",
+        "tools/external-api-tools/disposition.json"
+      ],
+      "scope_notes": "Metadata only. Confirm the live brief before using any linked tool against a target.",
+      "side_effects": "Prints local metadata; no target requests.",
+      "reviewed_on": "2026-12-04",
+      "sha256": "28c42d93ea578624a9d93c103cf90b2f7cdcf6d70a779cb7cd629c202ce46db7"
+    },
+    {
+      "id": "bundled-tool-catalog",
+      "path": "tools/catalog_cli.py",
+      "category": "tool-catalog",
+      "status": "ready",
+      "summary": "List, search, and verify the portable tools bundled in this plugin.",
+      "dependencies": [
+        "Python 3"
+      ],
+      "scope_notes": "Metadata-only catalog. A tool listing never authorizes its use on a target.",
+      "side_effects": "Reads local catalog and file hashes; no target requests.",
+      "reviewed_on": "2026-12-04",
+      "sha256": "c1b1f47b994c5bfcef688b0671cb1af4a848a17c75fdc267d83fbdc2a8641d7c"
+    }
+  ]
+}

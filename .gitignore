@@ -1,0 +1,31 @@
+# Generated plugin packages and local dependencies
+/out/
+/bridge/dist/
+/bridge/node_modules/
+/view/dist/
+/view/node_modules/
+/plugin/server/
+/plugin/view/
+
+# Local research work and generated catalogs are outside this public source
+/cve-corpus-full/
+/tooling/
+/plugin/assets/legacy/
+/.cache-quarantine/
+/.test-tmp-*/
+**/__pycache__/
+*.pyc
+
+# Never publish local state, evidence, or credentials
+*.env
+*.env.*
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.log
+*.zip
+**/evidence/
+**/credentials/
+**/secrets/
+tmp-*
