@@ -79,7 +79,9 @@ The **Model settings** view is available when you want to change routing:
    is a separate choice for that run.
 4. Set **Parallel workers** to a positive whole number for the task (default 3). The main chat can
    dispatch several independent intents together; their statuses and graph
-   transitions remain separate. The limit applies to new runs.
+   transitions remain separate. The planner receives the current limit and
+   available slots; the chat fills free slots with justified independent work
+   as workers finish. The limit applies to new runs.
 
 The graph and Findings views show saved research state; they do not start a
 worker. Keep raw proof and credentials in local, gitignored evidence storage.

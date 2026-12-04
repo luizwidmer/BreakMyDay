@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.5 — 2026-12-04
+
+- Planner packets now include the saved worker limit and available slots. The
+  main-chat relay fills free slots with justified independent intents as jobs
+  finish, without inventing filler or parallelizing dependent steps.
+
 ## 0.7.4 — 2026-12-04
 
 - Added a campaign relay rule: a negative bounded worker result returns to the

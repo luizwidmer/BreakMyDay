@@ -9,11 +9,13 @@ disabled; the lead chat relays accepted directions and records verified results.
 
 Give the planner the current task ID and version, the user's objective, the
 authorized target and method, live brief and exact workspace paths, prior
-attempts, relevant graph facts, chosen budget, and any new user direction. Ask
+attempts, relevant graph facts, chosen budget, the saved worker limit, current
+active worker count, available slots, and any new user direction. Ask
 for a compact response with:
 
 - The next attacker outcome and weakest plausible authority handoff.
-- Up to three distinct candidate intents, each with its actor, controlled
+- Enough distinct, justified candidate intents to use the available worker
+  slots, plus a ranked backlog if useful. Each intent has its actor, controlled
   artifact, consumer, expected effect, smallest permitted test, controls,
   falsifier, dependencies, action cap, stop condition, and relevant prior attempt.
 - The recommended order and why each intent is worth its cost.
@@ -48,6 +50,9 @@ For independent intents, check `artex_worker_capacity` and call
 `artex_launch_workers_parallel` with one specific prompt per intent. The task's
 saved limit defaults to three workers and can be set to any positive whole
 number in Settings. One planner runs per task at a time.
+Recheck capacity when a worker finishes and fill a free slot from a verified,
+independent backlog or the next planner decision. A slot is a capacity ceiling,
+not a reason to invent a weak task or run a dependent step early.
 Separate worker file ownership and proof paths, and let the lead chat write the
 shared ledger after checking each result. Wait for a verified predecessor
 before dispatching a dependent handoff. A full batch can return individual
