@@ -65,6 +65,7 @@ export interface DaybreakModel {
   display_name: string;
   daybreak_blue_available: boolean;
   standard_available: boolean;
+  supported_reasoning_efforts?: string[];
 }
 
 export interface DaybreakAvailability {
@@ -92,6 +93,7 @@ export interface LaunchInput {
   workspace_dir: string;
   expected_version: number;
   access_mode: "approve_for_me" | "full_access";
+  reasoning_effort?: "low" | "medium" | "high" | "xhigh" | "max" | "ultra";
 }
 
 export interface NewTaskInput {
@@ -817,6 +819,20 @@ export class SettingsPanel {
     const selectedProgram = role === "planner" ? task?.planner_access_program ?? "standard"
       : selectedIntent?.worker_access_program_override ?? task?.worker_access_program ?? "standard";
     const openaiRun = !externalRef(selectedModel);
+    const effortWrap = element<HTMLElement>("launch-effort-wrap");
+    const effortSelect = element<HTMLSelectElement>("launch-effort");
+    const previousEffort = effortSelect.value;
+    const availableEfforts = this.state?.daybreak.models.find(model =>
+      model.id.toLowerCase() === canonicalNativeModel(selectedModel))?.supported_reasoning_efforts ?? [];
+    effortSelect.replaceChildren(node("option", "", "Model default"));
+    effortSelect.options[0]!.value = "";
+    for (const effort of availableEfforts) {
+      const option = node("option", "", effort);
+      option.value = effort;
+      effortSelect.append(option);
+    }
+    if (availableEfforts.includes(previousEffort)) effortSelect.value = previousEffort;
+    effortWrap.hidden = !openaiRun;
     const routeName = openaiRun ? `OpenAI ${selectedProgram === "daybreakBlue" ? "Daybreak Blue" : "Standard"}` : "external API";
     const readiness = element<HTMLDivElement>("launch-readiness");
     readiness.replaceChildren();
@@ -866,13 +882,15 @@ export class SettingsPanel {
     const selectedProgram = role === "planner" ? task.planner_access_program
       : selectedIntent?.worker_access_program_override ?? task.worker_access_program;
     const openaiRun = !externalRef(selectedModel);
+    const selectedEffort = openaiRun ? element<HTMLSelectElement>("launch-effort").value : "";
     const launch = openaiRun ? this.transport.launchOpenAIWorker : this.transport.launchWorker;
     if (!launch) { this.setFeedback("The selected Codex route is unavailable in this view.", "error"); return; }
     this.setBusy(true);
     this.setFeedback("Starting Codex harness run…");
     try {
       const result = await launch({ task_id: task.id, ...(intent_id ? { intent_id } : {}), role,
-        prompt, scope_summary, workspace_dir, expected_version: task.version, access_mode });
+        prompt, scope_summary, workspace_dir, expected_version: task.version, access_mode,
+        ...(selectedEffort ? { reasoning_effort: selectedEffort as LaunchInput["reasoning_effort"] } : {}) });
       const job = result && typeof result === "object" ? result as Record<string, unknown> : {};
       if (job.status === "failed") throw new Error(typeof job.error === "string" ? job.error : "Codex could not start this run.");
       if (job.status !== "starting" && job.status !== "running" && job.status !== "waiting_approval")

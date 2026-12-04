@@ -11,6 +11,7 @@ import { startProviderProxy } from './provider-proxy.js';
 
 type JobStatus = 'starting' | 'running' | 'waiting_approval' | 'completed' | 'failed' | 'cancelled';
 type AccessMode = 'approve_for_me' | 'full_access';
+type ReasoningEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';
 type JsonObject = Record<string, unknown>;
 type ApprovalDecision = 'accept' | 'decline';
 
@@ -34,6 +35,8 @@ interface Job {
   profile_id: string;
   provider_kind: 'external' | 'openai';
   requested_model: string;
+  requested_reasoning_effort?: ReasoningEffort;
+  reasoning_effort_request_accepted?: boolean;
   requested_access_program?: OpenAIAccessProgram;
   access_program?: OpenAIAccessProgram;
   access_program_request_accepted?: boolean;
@@ -69,7 +72,7 @@ function bounded(value: unknown, max = 500): string {
 
 function safeDiagnostic(value: unknown): string {
   const message = String(value ?? '').toLowerCase();
-  if (/daybreak|standard is unavailable|cyber access program/.test(message)) {
+  if (/selected (?:openai )?(?:cyber )?access program|standard is unavailable|daybreakblue is unavailable|daybreak blue is unavailable/.test(message)) {
     return 'Selected OpenAI access program is unavailable for this model or account';
   }
   if (/\b(401|403)\b|unauthori[sz]ed|invalid (api )?key/.test(message)) return 'Provider authentication failed';
@@ -119,7 +122,7 @@ function authenticatedCodexHome(): string {
 }
 
 type OpenAIModel = { id: string; display_name: string; standard_available: boolean;
-  daybreak_blue_available: boolean };
+  daybreak_blue_available: boolean; supported_reasoning_efforts: string[] };
 
 export function parseOpenAIModels(value: JsonObject): OpenAIModel[] {
   const rows = Array.isArray(value.data) ? value.data.slice(0, 200) : [];
@@ -128,9 +131,12 @@ export function parseOpenAIModels(value: JsonObject): OpenAIModel[] {
     const id = bounded(model.id || model.model, 160);
     const programs = object(model.availableAccessPrograms);
     const cyber = Array.isArray(programs.cyber) ? programs.cyber : [];
+    const efforts = Array.isArray(model.supportedReasoningEfforts)
+      ? model.supportedReasoningEfforts.map(option => bounded(object(option).reasoningEffort, 30)) : [];
     return { id, display_name: bounded(model.displayName || model.name || id, 160),
       standard_available: cyber.includes('standard'),
-      daybreak_blue_available: cyber.includes('daybreakBlue') };
+      daybreak_blue_available: cyber.includes('daybreakBlue'),
+      supported_reasoning_efforts: efforts.filter(Boolean) };
   }).filter(row => /^[A-Za-z0-9][A-Za-z0-9._/-]{0,159}$/.test(row.id));
 }
 
@@ -156,6 +162,13 @@ export function requireOpenAIModelProgram(models: OpenAIModel[], model: string,
   if (!models.some(row => row.id === model && (program === 'daybreakBlue'
     ? row.daybreak_blue_available : row.standard_available))) {
     throw new Error(`${program} is unavailable for ${model} on this account`);
+  }
+}
+
+export function requireOpenAIModelEffort(models: OpenAIModel[], model: string,
+  effort: ReasoningEffort): void {
+  if (!models.some(row => row.id === model && row.supported_reasoning_efforts.includes(effort))) {
+    throw new Error(`${effort} reasoning effort is unavailable for ${model} on this account`);
   }
 }
 
@@ -261,7 +274,7 @@ async function nativeMcpDisableOverrides(binary: string, env: NodeJS.ProcessEnv,
         '-c', `model_provider=${tomlString('openai')}`], env,
       () => undefined, message => session?.reject(message.id as number | string, 'Unsupported preflight request'),
       () => undefined);
-    await session.request('initialize', { clientInfo: { name: 'artex-codex-preflight', version: '0.7.0' },
+    await session.request('initialize', { clientInfo: { name: 'artex-codex-preflight', version: '0.7.1' },
       capabilities: { experimentalApi: true, requestAttestation: false } });
     session.notify('initialized');
     const servers = configuredMcpServers(await session.request('config/read', { cwd, includeLayers: false }));
@@ -298,7 +311,7 @@ export class ExternalWorkerManager {
           '-c', `model_provider=${tomlString('openai')}`, ...mcpOverrides], env,
         () => undefined, message => session?.reject(message.id as number | string, 'Unsupported capability request'),
         () => undefined);
-      await session.request('initialize', { clientInfo: { name: 'artex-codex', version: '0.7.0' },
+      await session.request('initialize', { clientInfo: { name: 'artex-codex', version: '0.7.1' },
         capabilities: { experimentalApi: true, requestAttestation: false } });
       session.notify('initialized');
       await verifyNativeMcpDisabled(session, process.cwd());
@@ -315,6 +328,8 @@ export class ExternalWorkerManager {
       job_id: job.id, status: job.status, role: job.role, access_mode: job.access_mode, task_id: job.task_id,
       intent_id: job.intent_id, profile_id: job.profile_id, provider_kind: job.provider_kind,
       requested_model: job.requested_model, requested_access_program: job.requested_access_program,
+      requested_reasoning_effort: job.requested_reasoning_effort,
+      reasoning_effort_request_accepted: job.reasoning_effort_request_accepted,
       access_program: job.access_program,
       access_program_request_accepted: job.access_program_request_accepted,
       actual_model: job.actual_model, model_provider: job.actual_provider,
@@ -352,7 +367,7 @@ export class ExternalWorkerManager {
 
   private async start(profileId: string | null, model: string, prompt: string, cwd: string,
     role: Job['role'], accessMode: AccessMode, taskId?: string, intentId?: string,
-    openaiProgram?: OpenAIAccessProgram): Promise<Job> {
+    openaiProgram?: OpenAIAccessProgram, reasoningEffort?: ReasoningEffort): Promise<Job> {
     const nativeOpenAI = profileId === null;
     if (nativeOpenAI && !openaiProgram) throw new Error('OpenAI access program must be explicit');
     const binary = codexBinary();
@@ -406,6 +421,7 @@ export class ExternalWorkerManager {
       status: 'starting', task_id: taskId, intent_id: intentId,
       profile_id: profileId ?? 'openai', provider_kind: nativeOpenAI ? 'openai' : 'external',
       requested_model: model, requested_access_program: openaiProgram,
+      requested_reasoning_effort: reasoningEffort,
       last_event: 'Starting Codex harness',
       tool_roundtrip: false, tool_failure: false, file_changes: new Map(), secret_key: profile?.api_key, proxy,
       codex_home: codexHome,
@@ -421,13 +437,14 @@ export class ExternalWorkerManager {
         } });
     job.session = session;
     try {
-      await session.request('initialize', { clientInfo: { name: 'artex-codex', title: 'BreakMyDay', version: '0.7.0' },
+      await session.request('initialize', { clientInfo: { name: 'artex-codex', title: 'BreakMyDay', version: '0.7.1' },
         capabilities: { experimentalApi: nativeOpenAI, requestAttestation: false } });
       session.notify('initialized');
       if (nativeOpenAI) {
         await verifyNativeMcpDisabled(session, cwd);
         const listed = parseOpenAIModels(await session.request('model/list', { includeHidden: true, limit: 200 }));
         requireOpenAIModelProgram(listed, model, openaiProgram!);
+        if (reasoningEffort) requireOpenAIModelEffort(listed, model, reasoningEffort);
       }
       const skillPath = join(process.cwd(), 'skills', 'artex-codex', 'SKILL.md');
       const roleInstructions = role === 'test' ? undefined :
@@ -462,9 +479,11 @@ export class ExternalWorkerManager {
       }
       const turn = await session.request('turn/start', { threadId: job.thread_id,
         input: [{ type: 'text', text: prompt }],
+        ...(reasoningEffort ? { effort: reasoningEffort } : {}),
         ...openaiTurnAccess(nativeOpenAI ? openaiProgram : undefined) }, 30000);
       job.turn_id = bounded(object(turn.turn).id, 120);
       if (!job.turn_id) throw new Error('Codex did not start a worker turn');
+      if (reasoningEffort) job.reasoning_effort_request_accepted = true;
       if (nativeOpenAI) {
         const reported = object(turn.turn).cyberAccessProgram;
         if (reported !== undefined && reported !== openaiProgram) {
@@ -514,12 +533,16 @@ export class ExternalWorkerManager {
       job.pending_approval = undefined;
       if (job.role === 'test' && job.proxy?.metrics().tool_roundtrip) job.tool_roundtrip = true;
       if (turn.status === 'completed') {
-        if (job.tool_failure) {
+        if (job.role === 'test' && job.tool_failure) {
           this.update(job, 'failed', 'Codex tool action failed');
         } else if (job.role === 'test' && !job.tool_roundtrip) {
           job.error = 'Provider returned text but did not complete a Codex tool call';
           this.update(job, 'failed', 'Provider tool test failed');
-        } else this.update(job, 'completed', 'Codex turn completed');
+        } else {
+          job.error = undefined;
+          this.update(job, 'completed', job.tool_failure
+            ? 'Codex turn completed with a failed or declined action' : 'Codex turn completed');
+        }
       } else {
         job.error = safeDiagnostic(object(turn.error).message || turn.status || 'Codex turn failed');
         this.update(job, turn.status === 'interrupted' ? 'cancelled' : 'failed', 'Codex turn ended');
@@ -530,8 +553,10 @@ export class ExternalWorkerManager {
       this.update(job, 'running', 'Codex turn started');
     } else if (method === 'error') {
       job.error = safeDiagnostic(object(params.error).message || params.message || 'Codex error');
-      this.update(job, 'failed', 'Codex reported an error');
-      job.session?.close();
+      // App-server may emit a recoverable error for an individual tool while
+      // the turn continues. The terminal turn event or process exit decides
+      // whether the job failed.
+      job.last_event = 'Codex reported an error during the turn';
     }
     job.updated_at = new Date().toISOString();
   }
@@ -617,7 +642,7 @@ export class ExternalWorkerManager {
 
   async launchOpenAI(input: { task_id: string; intent_id?: string; role: 'planner' | 'worker';
     prompt: string; scope_summary: string; workspace_dir: string; expected_version: number;
-    access_mode?: AccessMode }): Promise<Record<string, unknown>> {
+    access_mode?: AccessMode; reasoning_effort?: ReasoningEffort }): Promise<Record<string, unknown>> {
     const task = this.store.getTask(input.task_id);
     if (task.status !== 'open' || task.version !== input.expected_version) {
       throw new Error('task must be open at the expected version before dispatch');
@@ -649,7 +674,8 @@ export class ExternalWorkerManager {
     }
     const prefixedPrompt = buildResearchAssignmentPrompt(input.role, scope, prompt, program);
     return this.snapshot(await this.start(null, model, prefixedPrompt,
-      input.workspace_dir, input.role, accessMode, input.task_id, input.intent_id, program));
+      input.workspace_dir, input.role, accessMode, input.task_id, input.intent_id, program,
+      input.reasoning_effort));
   }
 
   cancel(id: string): Record<string, unknown> {

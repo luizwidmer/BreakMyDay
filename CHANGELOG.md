@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.1 — 2026-12-04
+
+- Added explicit per-run reasoning effort for native OpenAI planners and workers,
+  with model capability checks, job metadata, and a Settings selector.
+- Kept planner and worker turns alive after recoverable app-server error events.
+  A failed individual command now appears as a run caveat instead of marking
+  a completed turn failed.
+
 ## 0.7.0 — 2026-12-04
 
 - Added Findings and Activity views alongside exploration and asset coverage.

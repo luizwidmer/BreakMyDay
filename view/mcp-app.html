@@ -159,6 +159,7 @@
               <div><label for="launch-role">Role</label><select id="launch-role"><option value="worker">Worker intent</option><option value="planner">Planner</option></select></div>
               <div id="launch-intent-wrap"><label for="launch-intent">Intent</label><select id="launch-intent"></select></div>
             </div>
+            <div id="launch-effort-wrap"><label for="launch-effort">Reasoning effort for this run</label><select id="launch-effort"><option value="">Model default</option></select><p class="field-help">Available levels come from the selected OpenAI model. The requested level is sent to Codex when the run starts.</p></div>
             <label for="launch-workspace">Codex workspace directory</label><input id="launch-workspace" spellcheck="false" autocomplete="off" placeholder="Absolute local workspace path" />
             <label for="launch-scope">Scope and constraints</label><textarea id="launch-scope" rows="3" maxlength="2000" placeholder="What the worker may investigate or change"></textarea>
             <label for="launch-prompt">Worker instructions</label><textarea id="launch-prompt" rows="4" maxlength="4000" placeholder="The specific task for this run"></textarea>

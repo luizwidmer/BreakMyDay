@@ -293,17 +293,22 @@ export class GraphPreview {
       const prompt = stringField(body.prompt, 'prompt', 4000);
       const scopeSummary = stringField(body.scope_summary, 'scope_summary', 2000);
       const workspaceDir = stringField(body.workspace_dir, 'workspace_dir', 1024);
+      const reasoningEffort = body.reasoning_effort === undefined ? undefined : String(body.reasoning_effort);
+      if (reasoningEffort !== undefined && !['low', 'medium', 'high', 'xhigh', 'max', 'ultra'].includes(reasoningEffort)) {
+        throw new Error('invalid reasoning effort');
+      }
       if (body.access_mode === 'full_access') {
         const selectionInput = { task_id: taskId, role, intent_id: intentId, expected_version: expectedVersion };
         const selection = captureOpenAILaunchSelection(this.store, selectionInput);
         const promptHash = createHash('sha256').update(prompt).digest('hex');
-        await this.requirePresence(`Launch a Codex ${role} with FULL ACCESS (no sandbox or approvals)\nTask: ${reviewValue(selection.task_name)} (${taskId})\nIntent: ${reviewValue(selection.intent_id ?? '(planner)')}\nOpenAI model: ${reviewValue(selection.model)}\nAccess program: ${reviewValue(selection.access_program)} (eligibility checked before turn)\nWorkspace: ${reviewValue(workspaceDir)}\nScope: ${reviewValue(scopeSummary.slice(0, 300))}\nPrompt excerpt: ${reviewValue(prompt.slice(0, 500))}${prompt.length > 500 ? ' [more in GUI]' : ''}\nPrompt SHA-256: ${promptHash}`);
+        await this.requirePresence(`Launch a Codex ${role} with FULL ACCESS (no sandbox or approvals)\nTask: ${reviewValue(selection.task_name)} (${taskId})\nIntent: ${reviewValue(selection.intent_id ?? '(planner)')}\nOpenAI model: ${reviewValue(selection.model)}\nReasoning effort: ${reviewValue(reasoningEffort ?? '(model default)')}\nAccess program: ${reviewValue(selection.access_program)} (eligibility checked before turn)\nWorkspace: ${reviewValue(workspaceDir)}\nScope: ${reviewValue(scopeSummary.slice(0, 300))}\nPrompt excerpt: ${reviewValue(prompt.slice(0, 500))}${prompt.length > 500 ? ' [more in GUI]' : ''}\nPrompt SHA-256: ${promptHash}`);
         assertOpenAILaunchSelectionUnchanged(this.store, selectionInput, selection);
       }
       return json(res, 202, await this.workers.launchOpenAI({ task_id: taskId, intent_id: intentId,
         role, prompt, scope_summary: scopeSummary, workspace_dir: workspaceDir,
         expected_version: expectedVersion,
-        access_mode: body.access_mode === 'full_access' ? 'full_access' : 'approve_for_me' }));
+        access_mode: body.access_mode === 'full_access' ? 'full_access' : 'approve_for_me',
+        reasoning_effort: reasoningEffort as 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra' | undefined }));
     }
     const cancelMatch = /^external-workers\/([A-Za-z0-9_-]+)\/cancel$/.exec(route ?? '');
     if (req.method === 'POST' && cancelMatch) {

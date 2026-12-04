@@ -62,8 +62,9 @@ The **Model settings** view is available when you want to change routing:
    local broker sends it as authentication to the configured provider; that
    provider receives the assignment context and may charge for usage.
 3. To start a run directly in Settings, enter an absolute workspace path, the
-   permitted scope and constraints, and a bounded instruction. Open the paused
-   task, then start the run. **Approve for me** is the default; **Full access**
+   permitted scope and constraints, a bounded instruction, and any requested
+   reasoning effort. Available effort levels follow the chosen OpenAI model.
+   Open the paused task, then start the run. **Approve for me** is the default; **Full access**
    is a separate choice for that run.
 
 The graph and Findings views show saved research state; they do not start a
@@ -79,6 +80,10 @@ selected program explicitly, and rejects an unavailable combination without
 substituting a model or program. Codex accepts the request but does not echo the
 effective program separately. The plugin cannot change the current lead chat's
 mode; use `/daybreak` in Codex for that chat when desired.
+
+Reasoning effort is selected per native OpenAI run. BreakMyDay checks the
+model's advertised levels and sends the exact choice on the Codex turn; saved
+planner and worker model defaults do not imply a reasoning level.
 
 An `api:` provider profile uses a separate Codex worker and an OpenAI
 Responses-compatible endpoint. Its model performs the reasoning and tool loop.

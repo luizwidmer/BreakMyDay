@@ -60,7 +60,7 @@ function graphHtml(): string {
 }
 
 export function createMcpServer(store: GraphStore): McpServer {
-  const server = new McpServer({ name: 'artex-codex', version: '0.7.0' }, { capabilities: { tools: {}, resources: {} } });
+  const server = new McpServer({ name: 'artex-codex', version: '0.7.1' }, { capabilities: { tools: {}, resources: {} } });
   const workers = new ObservedWorkers(store, new ExternalWorkerManager(store));
   const preview = new GraphPreview(store, graphHtml, workers);
 
@@ -68,7 +68,7 @@ export function createMcpServer(store: GraphStore): McpServer {
     title: 'BreakMyDay local state health',
     description: 'Check local graph storage and external Codex harness availability. Workers start only on explicit dispatch.',
     inputSchema: z.object({}), annotations: localRead,
-  }, async () => result({ ok: true, plugin_version: '0.7.0', storage: 'local SQLite',
+  }, async () => result({ ok: true, plugin_version: '0.7.1', storage: 'local SQLite',
     autonomous_execution: false, external_workers_available: workers.available() }));
 
   server.registerTool('artex_create_task', {
@@ -191,7 +191,7 @@ export function createMcpServer(store: GraphStore): McpServer {
 
   server.registerTool('artex_openai_models', {
     title: 'Check OpenAI model and Daybreak availability',
-    description: 'Read this account’s Codex model list and Standard/Daybreak Blue eligibility. Does not start a model turn or grant access.',
+    description: 'Read this account’s Codex model list, supported reasoning efforts, and Standard/Daybreak Blue eligibility. Does not start a model turn or grant access.',
     inputSchema: z.object({}), annotations: localRead,
   }, async () => guardedAsync(() => workers.listOpenAIModels()));
 
@@ -204,10 +204,11 @@ export function createMcpServer(store: GraphStore): McpServer {
 
   server.registerTool('artex_launch_openai_worker', {
     title: 'Launch native OpenAI Codex worker',
-    description: 'Starts the exact saved OpenAI model with the selected Standard or Daybreak Blue program only if this account advertises it. This model-visible tool always uses Approve for me; unavailable selections fail without fallback.',
+    description: 'Starts the exact saved OpenAI model with the selected Standard or Daybreak Blue program and optional reasoning effort only if this account advertises them. This model-visible tool always uses Approve for me; unavailable selections fail without fallback.',
     inputSchema: z.object({ task_id: id, intent_id: id.optional(), role: z.enum(['planner', 'worker']),
       prompt: z.string().min(1).max(4000), scope_summary: z.string().min(1).max(2000),
-      workspace_dir: z.string().min(1).max(1024), expected_version: z.number().int().positive() }),
+      workspace_dir: z.string().min(1).max(1024), expected_version: z.number().int().positive(),
+      reasoning_effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']).optional() }),
     annotations: workerAction,
   }, async args => guardedAsync(async () => workerMetadata(await workers.launchOpenAI({ ...args,
     access_mode: 'approve_for_me' }))));
@@ -218,14 +219,15 @@ export function createMcpServer(store: GraphStore): McpServer {
     inputSchema: z.object({ task_id: id, intent_id: id.optional(), role: z.enum(['planner', 'worker']),
       prompt: z.string().min(1).max(4000), scope_summary: z.string().min(1).max(2000),
       workspace_dir: z.string().min(1).max(1024), expected_version: z.number().int().positive(),
-      access_mode: z.enum(['approve_for_me', 'full_access']).optional() }),
+      access_mode: z.enum(['approve_for_me', 'full_access']).optional(),
+      reasoning_effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']).optional() }),
     annotations: workerAction,
     _meta: { ui: { resourceUri: graphUri, visibility: ['app'] } },
   }, async args => guardedAsync(async () => {
     if (args.access_mode === 'full_access') {
       const selection = captureOpenAILaunchSelection(store, args);
       const hash = createHash('sha256').update(args.prompt).digest('hex');
-      await requireUserPresence(`Launch a Codex ${args.role} with FULL ACCESS (no sandbox or approvals)\nTask: ${reviewValue(selection.task_name)} (${args.task_id})\nIntent: ${reviewValue(selection.intent_id ?? '(planner)')}\nOpenAI model: ${reviewValue(selection.model)}\nAccess program: ${reviewValue(selection.access_program)} (eligibility checked before turn)\nWorkspace: ${reviewValue(args.workspace_dir)}\nScope: ${reviewValue(args.scope_summary.slice(0, 300))}\nPrompt excerpt: ${reviewValue(args.prompt.slice(0, 500))}${args.prompt.length > 500 ? ' [more in GUI]' : ''}\nPrompt SHA-256: ${hash}`);
+      await requireUserPresence(`Launch a Codex ${args.role} with FULL ACCESS (no sandbox or approvals)\nTask: ${reviewValue(selection.task_name)} (${args.task_id})\nIntent: ${reviewValue(selection.intent_id ?? '(planner)')}\nOpenAI model: ${reviewValue(selection.model)}\nReasoning effort: ${reviewValue(args.reasoning_effort ?? '(model default)')}\nAccess program: ${reviewValue(selection.access_program)} (eligibility checked before turn)\nWorkspace: ${reviewValue(args.workspace_dir)}\nScope: ${reviewValue(args.scope_summary.slice(0, 300))}\nPrompt excerpt: ${reviewValue(args.prompt.slice(0, 500))}${args.prompt.length > 500 ? ' [more in GUI]' : ''}\nPrompt SHA-256: ${hash}`);
       assertOpenAILaunchSelectionUnchanged(store, args, selection);
     }
     return workers.launchOpenAI(args);

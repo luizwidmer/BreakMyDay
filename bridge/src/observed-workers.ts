@@ -43,9 +43,10 @@ export class ObservedWorkers {
     const safeModel = /\b(?:sk-|Bearer\s)/i.test(model) ? '[redacted]' : model;
     const openai = snapshot.provider_kind === 'openai';
     const program = String(snapshot.requested_access_program ?? 'standard').slice(0, 32);
+    const effort = String(snapshot.requested_reasoning_effort ?? 'model default').slice(0, 30);
     this.store.appendActivity({ task_id: taskId,
       kind: openai ? 'openai_codex_worker' : 'external_codex_worker',
-      summary: `Codex ${role} job ${jobId} ${status}; model ${safeModel}; provider ${provider}; access ${access}${openai ? `; OpenAI program ${program} requested` : ''}`,
+      summary: `Codex ${role} job ${jobId} ${status}; model ${safeModel}; provider ${provider}; access ${access}${openai ? `; OpenAI program ${program} requested; effort ${effort} requested` : ''}`,
       actor: 'artex-runtime', provenance: 'Codex app-server transition' });
     this.seen.set(jobId, status);
     const intentId = typeof snapshot.intent_id === 'string' ? snapshot.intent_id : undefined;

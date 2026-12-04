@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { test } from 'node:test';
 import { ExternalWorkerManager, buildResearchAssignmentPrompt, openaiTurnAccess, parseOpenAIModels,
-  requireOpenAIModelProgram } from '../codex-app-server.js';
+  requireOpenAIModelEffort, requireOpenAIModelProgram } from '../codex-app-server.js';
 import { assertOpenAILaunchSelectionUnchanged, captureOpenAILaunchSelection } from '../launch-confirmation.js';
 import { GraphStore } from '../store.js';
 
@@ -13,9 +13,11 @@ test('Codex access-program parameter is explicit for OpenAI and absent for exter
   assert.deepEqual(openaiTurnAccess(undefined), {});
   const models = parseOpenAIModels({ data: [
     { id: 'gpt-6.1-sol', displayName: 'GPT-6.1-Sol',
-      availableAccessPrograms: { cyber: ['standard'] } },
+      availableAccessPrograms: { cyber: ['standard'] },
+      supportedReasoningEfforts: [{ reasoningEffort: 'high', description: '' }] },
     { id: 'gpt-6-luna', displayName: 'GPT-6-Luna',
-      availableAccessPrograms: { cyber: ['standard', 'daybreakBlue'] } },
+      availableAccessPrograms: { cyber: ['standard', 'daybreakBlue'] },
+      supportedReasoningEfforts: [{ reasoningEffort: 'max', description: '' }] },
     { id: 'gpt-daybreak-blue-latest', displayName: 'Daybreak Blue',
       availableAccessPrograms: { cyber: ['daybreakBlue'] } },
   ] });
@@ -29,6 +31,9 @@ test('Codex access-program parameter is explicit for OpenAI and absent for exter
   assert.doesNotThrow(() => requireOpenAIModelProgram(models, 'gpt-6.1-sol', 'standard'));
   assert.doesNotThrow(() => requireOpenAIModelProgram(models, 'gpt-6-luna', 'daybreakBlue'));
   assert.throws(() => requireOpenAIModelProgram(models, 'gpt-unknown', 'standard'), /unavailable/);
+  assert.doesNotThrow(() => requireOpenAIModelEffort(models, 'gpt-6.1-sol', 'high'));
+  assert.doesNotThrow(() => requireOpenAIModelEffort(models, 'gpt-6-luna', 'max'));
+  assert.throws(() => requireOpenAIModelEffort(models, 'gpt-6-luna', 'high'), /unavailable/);
 });
 
 test('native and external assignments give role-specific safe handoffs to the lead chat', () => {

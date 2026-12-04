@@ -72,8 +72,10 @@ function daybreak(value: unknown): DaybreakAvailability {
     const id = string(model.id).slice(0, 160);
     return id ? { id, display_name: string(model.display_name).slice(0, 160) || id,
       daybreak_blue_available: model.daybreak_blue_available === true,
-      standard_available: model.standard_available === true } : null;
-  }).filter((item): item is DaybreakAvailability["models"][number] => item !== null);
+      standard_available: model.standard_available === true,
+      supported_reasoning_efforts: Array.isArray(model.supported_reasoning_efforts)
+        ? model.supported_reasoning_efforts.map(string).filter(Boolean).slice(0, 10) : [] } : null;
+  }).filter((item): item is NonNullable<typeof item> => item !== null);
   return { available: raw.available === true, models };
 }
 
