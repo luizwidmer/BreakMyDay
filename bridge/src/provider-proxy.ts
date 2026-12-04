@@ -5,7 +5,7 @@ import { validateProviderBaseUrl } from './providers.js';
 
 const MAX_REQUEST_BYTES = 1024 * 1024;
 const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
-const MAX_REQUESTS = 128;
+const MAX_EXPLICIT_REQUESTS = 10_000;
 const REQUEST_TIMEOUT_MS = 120_000;
 
 function outputHasGoal(value: unknown): boolean {
@@ -57,8 +57,9 @@ export async function startProviderProxy(input: { upstream_base_url: string; api
   if (input.model !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._/-]{0,119}$/.test(input.model)) {
     throw new Error('invalid provider model');
   }
-  const maxRequests = input.max_requests ?? MAX_REQUESTS;
-  if (!Number.isSafeInteger(maxRequests) || maxRequests < 1 || maxRequests > MAX_REQUESTS) {
+  const maxRequests = input.max_requests;
+  if (maxRequests !== undefined && (!Number.isSafeInteger(maxRequests) || maxRequests < 1 ||
+      maxRequests > MAX_EXPLICIT_REQUESTS)) {
     throw new Error('invalid provider request cap');
   }
   const token = randomBytes(24).toString('base64url');
@@ -84,7 +85,8 @@ export async function startProviderProxy(input: { upstream_base_url: string; api
       if (req.method !== 'POST' || req.url !== `/${token}/responses`) {
         return fail(res, 404, 'provider proxy route unavailable');
       }
-      if (++requests > maxRequests) return fail(res, 429, 'provider request limit reached');
+      requests++;
+      if (maxRequests !== undefined && requests > maxRequests) return fail(res, 429, 'provider request limit reached');
       const body = await bodyFrom(req);
       let payload: Record<string, unknown>;
       try { payload = JSON.parse(body.toString('utf8')) as Record<string, unknown>; }

@@ -143,6 +143,14 @@
             <button id="reload-models" type="button" class="secondary">Reload settings</button>
             <span id="settings-version" class="version-note"></span>
           </div>
+          <section class="settings-card settings-wide" aria-labelledby="parallel-workers-heading">
+            <div class="card-head"><span class="card-icon">⋈</span><div><h3 id="parallel-workers-heading">Parallel workers</h3><p>Run separate, approved intents at the same time</p></div></div>
+            <label for="max-parallel-workers">Maximum workers for this task</label>
+            <input id="max-parallel-workers" type="number" min="1" step="1" value="3" />
+            <p id="parallel-worker-status" class="field-help" role="status" aria-live="polite">Choose a task to see its worker slots.</p>
+            <p class="field-help">The planner remains one run at a time. Each worker gets its own Codex process and intent; changing this limit affects new runs only.</p>
+            <button id="save-parallel-workers" type="button" class="secondary">Save worker limit</button>
+          </section>
           <section class="settings-card settings-wide" aria-labelledby="intent-models-heading">
             <div class="card-head"><span class="card-icon">↳</span><div><h3 id="intent-models-heading">Intent overrides</h3><p>Assign a different model to a particular Codex worker</p></div></div>
             <div id="intent-models" class="intent-models"><p class="field-help">Choose a BreakMyDay task to see its intents.</p></div>

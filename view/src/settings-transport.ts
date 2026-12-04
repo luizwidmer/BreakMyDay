@@ -27,6 +27,8 @@ function task(value: unknown): TaskSettings | null {
     description: string(raw.description), goal: string(raw.goal), mode: string(raw.mode),
     status: string(raw.status), version: positiveVersion(raw.version ?? raw.task_version),
     planner_model: string(raw.planner_model) || "inherit", worker_model: string(raw.worker_model) || "inherit",
+    max_parallel_workers: Number.isSafeInteger(Number(raw.max_parallel_workers)) && Number(raw.max_parallel_workers) > 0
+      ? Number(raw.max_parallel_workers) : 3,
     planner_access_program: accessProgram(raw.planner_access_program),
     worker_access_program: accessProgram(raw.worker_access_program),
   };
@@ -91,7 +93,8 @@ function job(value: unknown): ExternalJob | null {
       diff: string(file.diff).slice(0, 12000) };
   }) : undefined;
   return {
-    job_id: string(raw.job_id), status: string(raw.status), role: string(raw.role),
+    job_id: string(raw.job_id), intent_id: string(raw.intent_id) || undefined,
+    status: string(raw.status), role: string(raw.role),
     requested_model: string(raw.requested_model), actual_model: string(raw.actual_model),
     model_provider: string(raw.model_provider), provider_kind: string(raw.provider_kind),
     requested_access_program: string(raw.requested_access_program),
@@ -171,6 +174,10 @@ export function mcpSettingsTransport(call: (name: string, args: Json) => Promise
       return write("artex_set_task_models", { task_id: record.id, planner_model: planner, worker_model: worker,
         planner_access_program: plannerAccess, worker_access_program: workerAccess,
         expected_version: record.version });
+    },
+    setTaskParallelism(record, maxWorkers) {
+      return write("artex_set_task_parallelism", { task_id: record.id,
+        max_parallel_workers: maxWorkers, expected_version: record.version });
     },
     async setIntentModel(taskId, record, model, accessOverride) {
       return write("artex_set_intent_worker_model", { task_id: taskId, intent_id: record.id, model,
@@ -262,6 +269,10 @@ export function previewSettingsTransport(basePath: string): SettingsTransport {
         worker_model: worker, planner_access_program: plannerAccess,
         worker_access_program: workerAccess, expected_version: record.version });
     },
+    setTaskParallelism(record, maxWorkers) {
+      return writeJson("POST", "task-parallelism", { task_id: record.id,
+        max_parallel_workers: maxWorkers, expected_version: record.version });
+    },
     setIntentModel(taskId, record, model, accessOverride) {
       return writeJson("POST", "intent-model", { task_id: taskId, intent_id: record.id,
         worker_model: model, access_program_override: accessOverride, expected_version: record.version });
@@ -306,6 +317,8 @@ export function readonlySettingsTransport(exploration: unknown): SettingsTranspo
   const record: TaskSettings = { id, name: `Saved task #${id}`, status: string(graph.task_status),
     version: positiveVersion(graph.task_version), planner_model: string(graph.planner_model) || "inherit",
     worker_model: string(graph.worker_model) || "inherit",
+    max_parallel_workers: Number.isSafeInteger(Number(graph.max_parallel_workers)) && Number(graph.max_parallel_workers) > 0
+      ? Number(graph.max_parallel_workers) : 3,
     planner_access_program: accessProgram(graph.planner_access_program),
     worker_access_program: accessProgram(graph.worker_access_program) };
   const intents = (Array.isArray(graph.nodes) ? graph.nodes : []).filter(item => object(item).type === "intent");
@@ -313,7 +326,8 @@ export function readonlySettingsTransport(exploration: unknown): SettingsTranspo
   return {
     kind: "readonly",
     async read() { return normalized({ tasks: [record], task: record, intents }, id); },
-    async setTaskModels() { unavailable(); }, async setIntentModel() { unavailable(); },
+    async setTaskModels() { unavailable(); }, async setTaskParallelism() { unavailable(); },
+    async setIntentModel() { unavailable(); },
     async createTask() { unavailable(); return { task: record }; },
   };
 }

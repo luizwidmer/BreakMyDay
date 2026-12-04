@@ -90,6 +90,14 @@ let queuedMode: ViewMode | null = null;
 let activityEntries: ActivityEntry[] = [];
 let foldTaskId = "";
 const foldExpanded = new Map<string, number>();
+const LIVE_REFRESH_MS = 2500;
+let liveTimer: number | undefined;
+let liveRunning = false;
+let liveClosed = false;
+let liveFailures = 0;
+let findingsSignature = "";
+let selectedFindingId = "";
+let findingsTaskId = "";
 
 function setDisplayMode(fullscreen: boolean): void {
   appShell.classList.toggle("fullscreen", fullscreen);
@@ -124,7 +132,7 @@ function statusText(data: GraphSnapshot): string {
   const status = data.paused === true || data.taskStatus.toLowerCase() === "paused"
     ? "Paused"
     : data.taskStatus === "unknown" ? "State unknown" : data.taskStatus;
-  return `${data.source} · ${status} · graph read only${offlineMode && !previewMode ? " · saved snapshot" : ""}`;
+  return `${data.source} · ${status} · graph read only${offlineMode && !previewMode ? " · saved snapshot" : " · live"}`;
 }
 
 function updateTabs(): void {
@@ -425,6 +433,7 @@ function clearFindingLineage(): void {
 }
 
 function selectFinding(data: GraphSnapshot, finding: DisplayNode, card: HTMLElement): void {
+  selectedFindingId = finding.id;
   for (const item of findingsList.querySelectorAll(".finding-card")) item.classList.remove("selected");
   card.classList.add("selected");
   const lineage = findingLineage(data, finding.id);
@@ -444,7 +453,11 @@ function selectFinding(data: GraphSnapshot, finding: DisplayNode, card: HTMLElem
 function renderFindings(data: GraphSnapshot): void {
   if (data.kind !== "exploration") throw new Error("Findings require an exploration snapshot.");
   clearRenderedGraph();
-  clearFindingLineage();
+  if (findingsTaskId !== data.taskId) {
+    clearFindingLineage();
+    selectedFindingId = "";
+    findingsTaskId = data.taskId;
+  }
   findingsList.replaceChildren();
   stateElement.textContent = statusText(data);
   stateElement.classList.toggle("paused", data.paused === true || data.taskStatus.toLowerCase() === "paused");
@@ -460,7 +473,7 @@ function renderFindings(data: GraphSnapshot): void {
   if (!findings.length) {
     findingsList.append(findingElement("p", "finding-empty", data.truncated
       ? "No finding nodes appear in the returned snapshot. Other findings may exist beyond the cap."
-      : "No findings recorded for this task yet. Refresh after workers add a verified finding to the exploration graph."));
+      : "No findings recorded for this task yet. This view updates when a verified finding is added."));
     return;
   }
   for (const finding of findings) {
@@ -491,8 +504,9 @@ function renderFindings(data: GraphSnapshot): void {
     card.append(actions);
     findingsList.append(card);
   }
-  const first = findingsList.querySelector<HTMLElement>(".finding-card");
-  if (first) selectFinding(data, findings[0], first);
+  const selectedIndex = Math.max(0, findings.findIndex(finding => finding.id === selectedFindingId));
+  const selectedCard = findingsList.querySelectorAll<HTMLElement>(".finding-card")[selectedIndex];
+  if (selectedCard) selectFinding(data, findings[selectedIndex], selectedCard);
 }
 
 function showFindingsError(error: unknown, title: string, fallback: string): void {
@@ -596,6 +610,9 @@ function showGraphError(error: unknown, title: string, fallback: string): void {
 }
 
 function draw(data: GraphSnapshot): void {
+  const previousCoverage = graph && snapshot?.kind === "coverage" && snapshot.taskId === data.taskId
+    ? { positions: new Map(graph.nodes().map(node => [node.id(), { ...node.position() }] as const)),
+      pan: { ...graph.pan() }, zoom: graph.zoom() } : null;
   snapshot = data;
   mode = data.kind;
   graphArea.classList.toggle("coverage-mode", data.kind === "coverage");
@@ -618,7 +635,7 @@ function draw(data: GraphSnapshot): void {
       flowRoot = null;
       fitExploration = null;
       graphElement.replaceChildren();
-      emptyElement.textContent = `No exploration nodes yet for task ${data.taskId || "this task"}. Open Model settings to start or resume it, then refresh after workers record progress.`;
+      emptyElement.textContent = `No exploration nodes yet for task ${data.taskId || "this task"}. Open Model settings to start or resume it; progress appears here automatically.`;
       emptyElement.hidden = false;
       updateSummary(data);
       return;
@@ -716,17 +733,29 @@ function draw(data: GraphSnapshot): void {
     numIter: 600,
     animate: false,
   }).run();
-  graph.fit(undefined, 34);
-  if (graph.zoom() > 1) {
-    graph.zoom(1);
-    graph.center();
+  if (previousCoverage) {
+    graph.nodes().forEach(node => {
+      const position = previousCoverage.positions.get(node.id());
+      if (position) node.position(position);
+    });
+    graph.zoom(previousCoverage.zoom);
+    graph.pan(previousCoverage.pan);
+  } else {
+    graph.fit(undefined, 34);
+    if (graph.zoom() > 1) {
+      graph.zoom(1);
+      graph.center();
+    }
   }
   updateSummary(data);
   applySearch();
 }
 
 function present(data: GraphSnapshot, selectedView: GraphKind | "findings"): void {
-  if (selectedView === "findings") renderFindings(data);
+  if (selectedView === "findings") {
+    findingsSignature = JSON.stringify(data);
+    renderFindings(data);
+  }
   else draw(data);
 }
 
@@ -851,6 +880,85 @@ async function load(selectedView: ViewMode): Promise<void> {
   } finally { finishPendingLoad(); }
 }
 
+async function refreshLive(): Promise<void> {
+  if (liveRunning || pending || document.hidden || !taskId || activeTab === "settings" ||
+      demoMode || (offlineMode && !previewMode)) return;
+  liveRunning = true;
+  const requestedTaskId = taskId;
+  const requestedView = activeTab;
+  try {
+    if (requestedView === "activity") {
+      let result: unknown;
+      if (previewMode) {
+        const response = await fetch(`${window.location.pathname}/api/activity?task_id=${encodeURIComponent(requestedTaskId)}`,
+          { credentials: "same-origin", cache: "no-store" });
+        if (!response.ok) throw new Error(`Local activity request failed (${response.status}).`);
+        result = await response.json();
+      } else {
+        result = await app.callServerTool({ name: "artex_list_activity",
+          arguments: { task_id: requestedTaskId, limit: 100 } });
+      }
+      const entries = parseActivityResult(result, requestedTaskId);
+      if (!document.hidden && !pending && activeTab === requestedView && taskId === requestedTaskId) {
+        if (JSON.stringify(entries) !== JSON.stringify(activityEntries)) renderActivity(entries);
+        if (liveFailures) {
+          stateElement.textContent = "Local task activity · live";
+          stateElement.classList.remove("error");
+        }
+        liveFailures = 0;
+      }
+      return;
+    }
+    const selectedMode: GraphKind = requestedView === "coverage" ? "coverage" : "exploration";
+    let result: unknown;
+    if (previewMode) {
+      const response = await fetch(`${window.location.pathname}/api/${selectedMode}?task_id=${encodeURIComponent(requestedTaskId)}`,
+        { credentials: "same-origin", cache: "no-store" });
+      if (!response.ok) throw new Error(`Local graph request failed (${response.status}).`);
+      result = await response.json();
+    } else {
+      result = await app.callServerTool({ name: selectedMode === "coverage"
+        ? "artex_coverage_graph" : "artex_exploration_graph", arguments: { task_id: requestedTaskId } });
+    }
+    const parsed = parseGraphResult(result, selectedMode, requestedTaskId);
+    if (document.hidden || pending || activeTab !== requestedView || taskId !== requestedTaskId) return;
+    if (liveFailures) {
+      stateElement.textContent = statusText(parsed);
+      stateElement.classList.remove("error");
+    }
+    liveFailures = 0;
+    const signature = JSON.stringify(parsed);
+    if (requestedView === "findings") {
+      if (signature !== findingsSignature) present(parsed, "findings");
+    } else if (signature !== JSON.stringify(snapshot)) draw(parsed);
+  } catch {
+    // Keep the last good graph visible; the next tick retries the read.
+    if (activeTab === requestedView && taskId === requestedTaskId && ++liveFailures >= 2) {
+      stateElement.textContent = previewMode
+        ? "Live updates disconnected · reopen this graph"
+        : "Live updates paused · retrying";
+      stateElement.classList.add("error");
+    }
+  } finally { liveRunning = false; }
+}
+
+function scheduleLive(delay = LIVE_REFRESH_MS): void {
+  if (liveTimer !== undefined) window.clearTimeout(liveTimer);
+  liveTimer = undefined;
+  if (liveClosed || demoMode || (offlineMode && !previewMode) || document.hidden) return;
+  liveTimer = window.setTimeout(() => {
+    liveTimer = undefined;
+    void refreshLive().finally(() => { scheduleLive(); });
+  }, delay);
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    if (liveTimer !== undefined) window.clearTimeout(liveTimer);
+    liveTimer = undefined;
+  } else scheduleLive(0);
+});
+
 explorationTab.addEventListener("click", () => { void load("exploration"); });
 coverageTab.addEventListener("click", () => { void load("coverage"); });
 findingsTab.addEventListener("click", () => { void load("findings"); });
@@ -892,7 +1000,7 @@ app.ontoolinput = (input) => {
   if (typeof args?.task_id === "string" || typeof args?.task_id === "number") taskId = String(args.task_id);
 };
 app.ontoolresult = (result) => {
-  if (pending || activeTab === "settings" || activeTab === "activity") return;
+  if (pending || liveRunning || activeTab === "settings" || activeTab === "activity") return;
   const envelope = toolObject(result);
   const graphResult = envelope?.data && typeof envelope.data === "object"
     ? envelope.data as Record<string, unknown> : envelope;
@@ -900,7 +1008,7 @@ app.ontoolresult = (result) => {
   try {
     const parsed = parseGraphResult(result, mode, taskId);
     if (parsed.taskId) taskId = parsed.taskId;
-    if (activeTab === "findings" && parsed.kind === "exploration") renderFindings(parsed);
+    if (activeTab === "findings" && parsed.kind === "exploration") present(parsed, "findings");
     else if (activeTab === parsed.kind) draw(parsed);
   } catch (error) {
     if (activeTab === "findings") showFindingsError(error, "Findings unavailable · read only", "Unable to load findings.");
@@ -912,6 +1020,8 @@ app.onhostcontextchanged = (context) => {
   if (context.displayMode) setDisplayMode(context.displayMode === "fullscreen");
 };
 app.onteardown = async () => {
+  liveClosed = true;
+  if (liveTimer !== undefined) window.clearTimeout(liveTimer);
   graph?.destroy();
   graph = null;
   flowRoot?.unmount();
@@ -936,13 +1046,14 @@ if (offlineMode) {
     emptyElement.textContent = offlineError;
     emptyElement.hidden = false;
   }
+  if (previewMode) scheduleLive();
 } else if (demoMode) {
   taskId = "demo-1";
   const initialView = new URLSearchParams(window.location.search).get("view");
   if (initialView === "findings" || initialView === "activity") void load(initialView);
   else draw(parseGraphResult(explorationFixture(), "exploration"));
 } else {
-  void app.connect().catch((error) => {
+  void app.connect().then(() => { scheduleLive(); }).catch((error) => {
     stateElement.textContent = "View disconnected";
     stateElement.classList.add("error");
     emptyElement.textContent = error instanceof Error ? error.message : "Could not connect to host.";

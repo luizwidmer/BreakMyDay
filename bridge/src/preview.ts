@@ -115,6 +115,7 @@ export class GraphPreview {
     return { csrf_token: link.csrf, task: this.store.getTask(taskId),
       tasks: this.store.listTasks(200).map(task => ({ id: task.id, name: task.name, mode: task.mode,
         status: task.status, version: task.version, planner_model: task.planner_model, worker_model: task.worker_model,
+        max_parallel_workers: task.max_parallel_workers,
         planner_access_program: task.planner_access_program, worker_access_program: task.worker_access_program })),
       intents, providers: this.store.listProviderProfiles(),
       external_workers_available: this.workers?.available() ?? false,
@@ -205,6 +206,16 @@ export class GraphPreview {
         worker_model: optionalString(body.worker_model, 'worker_model', 160),
         planner_access_program: accessProgramField(body.planner_access_program),
         worker_access_program: accessProgramField(body.worker_access_program),
+        expected_version: versionField(body.expected_version), actor, provenance });
+      return json(res, 200, { task });
+    }
+    if (req.method === 'POST' && route === 'task-parallelism') {
+      if (typeof body.max_parallel_workers !== 'number' || !Number.isSafeInteger(body.max_parallel_workers) ||
+          body.max_parallel_workers < 1) {
+        throw new Error('max_parallel_workers must be a positive integer');
+      }
+      const task = this.store.setTaskParallelism({ task_id: idField(body.task_id, 'task_id'),
+        max_parallel_workers: body.max_parallel_workers,
         expected_version: versionField(body.expected_version), actor, provenance });
       return json(res, 200, { task });
     }

@@ -92,6 +92,10 @@ test('localhost settings require origin, CSRF and task versions', async () => {
     assert.equal((await fetch(`${api}/task-models`, { method: 'POST', body, headers })).status, 200);
     assert.equal(store.getTask(String(task.id)).worker_model, 'gpt-6-luna');
     assert.equal((await fetch(`${api}/task-models`, { method: 'POST', body, headers })).status, 409);
+    const parallelBody = JSON.stringify({ task_id: task.id, max_parallel_workers: 4, expected_version: 2 });
+    assert.equal((await fetch(`${api}/task-parallelism`, { method: 'POST', body: parallelBody, headers })).status, 200);
+    assert.equal(store.getTask(String(task.id)).max_parallel_workers, 4);
+    assert.equal((await fetch(`${api}/task-parallelism`, { method: 'POST', body: parallelBody, headers })).status, 409);
     assert.equal((await fetch(`${api}/state`, { method: 'OPTIONS' })).status, 404);
     const key = 'synthetic-local-settings-key';
     const save = await fetch(`${api}/providers`, { method: 'POST', headers,

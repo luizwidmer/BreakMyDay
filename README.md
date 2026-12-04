@@ -13,7 +13,10 @@ asset coverage; separate Findings and Activity views make results easier to
 review. A Settings panel selects planner and worker models, provider
 profiles, and each OpenAI worker's Standard or Daybreak Blue program. An intent
 can override the task's worker model and program. New tasks start paused, and
-creating or viewing a task never launches research.
+creating or viewing a task never launches research. Live graph, Findings, and
+Activity views check for changes every 2.5 seconds while visible, preserving
+the current exploration layout and coverage viewport.
+Separate intents can run in parallel with a task limit visible in Settings.
 
 ## Build and install
 
@@ -66,6 +69,9 @@ The **Model settings** view is available when you want to change routing:
    reasoning effort. Available effort levels follow the chosen OpenAI model.
    Open the paused task, then start the run. **Approve for me** is the default; **Full access**
    is a separate choice for that run.
+4. Set **Parallel workers** to a positive whole number for the task (default 3). The main chat can
+   dispatch several independent intents together; their statuses and graph
+   transitions remain separate. The limit applies to new runs.
 
 The graph and Findings views show saved research state; they do not start a
 worker. Keep raw proof and credentials in local, gitignored evidence storage.
@@ -97,6 +103,13 @@ approvals, and Codex automatic review. The user can choose **Full access** for
 one run in Settings. Runs require an open task, a bounded assignment, and an
 explicit launch; pausing task metadata does not interrupt an active worker.
 Worker jobs are process-local and do not resume after a plugin restart.
+The planner is limited to one active run per task. A second launch of an active
+intent is rejected. The main chat collects each worker's verified result before
+writing shared research notes. Workers have no default wall-clock cutoff; the
+planner gives each intent a finite completion criterion, and the worker runs
+until it returns that result or an explicit stop condition applies. External
+provider workers likewise have no default model-request cutoff; the disposable
+provider Test retains its small explicit cap.
 
 The bundled [research skills](plugin/skills/README.md) and
 [tool catalog](plugin/tools/README.md) help select methods and local scripts.

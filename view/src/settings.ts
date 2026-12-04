@@ -8,6 +8,7 @@ export interface TaskSettings {
   version: number;
   planner_model: string;
   worker_model: string;
+  max_parallel_workers: number;
   planner_access_program: "standard" | "daybreakBlue";
   worker_access_program: "standard" | "daybreakBlue";
 }
@@ -45,6 +46,7 @@ export interface ExternalApproval {
 
 export interface ExternalJob {
   job_id: string;
+  intent_id?: string;
   status: string;
   role: string;
   requested_model: string;
@@ -121,6 +123,7 @@ export interface SettingsTransport {
   read(taskId: string): Promise<SettingsState>;
   setTaskModels(task: TaskSettings, planner: string, worker: string,
     plannerAccess: "standard" | "daybreakBlue", workerAccess: "standard" | "daybreakBlue"): Promise<unknown>;
+  setTaskParallelism(task: TaskSettings, maxWorkers: number): Promise<unknown>;
   setIntentModel(taskId: string, intent: IntentSettings, model: string,
     accessOverride: "standard" | "daybreakBlue" | null): Promise<unknown>;
   createTask(input: NewTaskInput): Promise<{ task: TaskSettings; preview_url?: string }>;
@@ -219,6 +222,7 @@ export class SettingsPanel {
     private readonly onStateLoaded: (state: SettingsState) => void) {
     element<HTMLButtonElement>("reload-models").addEventListener("click", () => { void this.load(true); });
     element<HTMLButtonElement>("save-task-models").addEventListener("click", () => { void this.saveTaskModels(); });
+    element<HTMLButtonElement>("save-parallel-workers").addEventListener("click", () => { void this.saveTaskParallelism(); });
     element<HTMLButtonElement>("new-task-toggle").addEventListener("click", () => {
       const panel = element<HTMLElement>("new-task-panel");
       panel.hidden = !panel.hidden;
@@ -299,6 +303,7 @@ export class SettingsPanel {
       if (this.state?.task?.id !== taskId) return;
       this.state.jobs = jobs;
       this.renderJobs();
+      this.renderLaunch();
       if (reportError) this.setFeedback("Codex run status refreshed.", "success");
     } catch (error) { if (reportError) this.setFeedback(errorMessage(error), "error"); }
   }
@@ -319,6 +324,8 @@ export class SettingsPanel {
     const hasTask = Boolean(this.state?.task);
     element<HTMLButtonElement>("save-task-models").disabled = !writable || !hasTask
       || !this.modelSelectionStatus("planner").eligible || !this.modelSelectionStatus("worker").eligible;
+    element<HTMLButtonElement>("save-parallel-workers").disabled = !writable || !hasTask;
+    element<HTMLInputElement>("max-parallel-workers").disabled = !writable || !hasTask;
     element<HTMLButtonElement>("create-task").disabled = !writable;
     element<HTMLButtonElement>("new-task-toggle").disabled = !writable;
     element<HTMLButtonElement>("refresh-worker-jobs").disabled = this.busy || !hasTask;
@@ -472,6 +479,7 @@ export class SettingsPanel {
       this.currentTaskId = task.id;
       this.taskSelect.value = task.id;
       this.taskBadge.textContent = `${task.name} · #${task.id} · ${task.status ?? "state unknown"}`;
+      element<HTMLInputElement>("max-parallel-workers").value = String(task.max_parallel_workers);
       element<HTMLSpanElement>("settings-version").textContent = `Task version ${task.version} · saved preferences`;
       this.plannerAccess.value = task.planner_access_program;
       this.workerAccess.value = task.worker_access_program;
@@ -479,6 +487,7 @@ export class SettingsPanel {
       this.populateModel("worker", task.worker_model || "inherit");
     } else {
       this.taskBadge.textContent = "No task selected";
+      element<HTMLInputElement>("max-parallel-workers").value = "3";
       element<HTMLSpanElement>("settings-version").textContent = "Create a paused task to save model preferences";
       this.plannerAccess.value = "standard";
       this.workerAccess.value = "standard";
@@ -704,6 +713,12 @@ export class SettingsPanel {
     const target = element<HTMLDivElement>("worker-jobs");
     target.replaceChildren();
     const jobs = this.state?.jobs ?? [];
+    const active = jobs.filter(job => job.role === "worker" &&
+      ["starting", "running", "waiting_approval"].includes(job.status)).length;
+    const limit = this.state?.task?.max_parallel_workers ?? 3;
+    element<HTMLElement>("parallel-worker-status").textContent = this.state?.task
+      ? `${active} of ${limit} worker slots active · ${Math.max(0, limit - active)} available`
+      : "Choose a task to see its worker slots.";
     if (!jobs.length) {
       target.append(node("p", "field-help", "No Codex worker runs for this task. A saved model preference alone does not start a run."));
       return;
@@ -711,7 +726,7 @@ export class SettingsPanel {
     for (const job of jobs.slice(0, 12)) {
       const card = node("div", "worker-job");
       const head = node("div", "worker-job-head");
-      head.append(node("strong", "", `${job.role || "Worker"} · ${job.status}`));
+      head.append(node("strong", "", `${job.role || "Worker"}${job.intent_id ? ` #${job.intent_id}` : ""} · ${job.status}`));
       head.append(node("span", "", job.job_id.slice(0, 16)));
       card.append(head);
       card.append(node("p", "", `Requested ${job.requested_model || "unknown"} · actual ${job.actual_model || "not reported"} · provider ${job.model_provider || "not reported"}`));
@@ -748,6 +763,14 @@ export class SettingsPanel {
       ? "This task is paused. Open it before dispatching a run." : "The task must be open before dispatch.";
     if (!this.state?.external_workers_available) return "The Codex worker harness is unavailable.";
     const role = element<HTMLSelectElement>("launch-role").value;
+    if (role === "worker") {
+      const active = this.state.jobs.filter(job => job.role === "worker" &&
+        ["starting", "running", "waiting_approval"].includes(job.status)).length;
+      if (active >= task.max_parallel_workers) return `All ${task.max_parallel_workers} worker slots are active. Wait for a run to finish or raise the limit.`;
+    } else if (this.state.jobs.some(job => job.role === "planner" &&
+      ["starting", "running", "waiting_approval"].includes(job.status))) {
+      return "A planner is already running for this task.";
+    }
     const openIntents = this.state.intents.filter(intent => intent.state === "open");
     if (role === "worker" && !openIntents.length) return "Add an open intent to this task before starting a worker.";
     const selectedIntent = openIntents.find(intent => intent.id === element<HTMLSelectElement>("launch-intent").value);
@@ -1008,6 +1031,22 @@ export class SettingsPanel {
       await this.transport.setTaskModels(task, planner, worker, plannerAccess, workerAccess);
       await this.loadAfterWrite();
       this.setFeedback(`Saved planner ${planner} (${plannerAccess === "daybreakBlue" ? "Daybreak Blue" : "Standard"}) and worker ${worker} (${workerAccess === "daybreakBlue" ? "Daybreak Blue" : "Standard"}) for task #${task.id}.`, "success");
+    } catch (error) { this.setFeedback(errorMessage(error), "error"); }
+    finally { this.setBusy(false); }
+  }
+
+  private async saveTaskParallelism(): Promise<void> {
+    const task = this.state?.task;
+    if (!task || this.busy) return;
+    const value = Number(element<HTMLInputElement>("max-parallel-workers").value);
+    if (!Number.isSafeInteger(value) || value < 1) {
+      this.setFeedback("Choose a positive whole number of parallel workers.", "error"); return;
+    }
+    this.setBusy(true);
+    try {
+      await this.transport.setTaskParallelism(task, value);
+      await this.loadAfterWrite();
+      this.setFeedback(`Task #${task.id} now allows ${value} parallel worker${value === 1 ? "" : "s"}. Running jobs continue.`, "success");
     } catch (error) { this.setFeedback(errorMessage(error), "error"); }
     finally { this.setBusy(false); }
   }

@@ -13,9 +13,11 @@ Fill the fields that apply before dispatch. Store only concise, nonsensitive sum
 | Prior work | Current goal, complete attempt ledger, linked notes/evidence, and the new condition or evidence gap. |
 | Controls | Owner/authorized positive control, restricted negative control, one changed candidate variable. |
 | Falsifier | Result that would close or redirect this path; next same-actor handoff if the primitive works. |
-| Operational bounds | Owned data/identities, stop conditions, health or rollback check, file ownership, and cost/time limit. |
+| Completion and bounds | Finite question, decisive proof or falsifier, exact answer that closes the intent, owned data/identities, stop conditions, health or rollback check, and file ownership. Include a cost or time limit only when the user or program set one. |
 | Output | Evidence destination, required actor/target/UTC/hash record, concise result and limits for graph and attempt ledger. |
 
 Assign independent intents to separate Codex workers only when they can share the workspace safely. Native OpenAI models use the plugin's Codex app-server route with the selected Standard or Daybreak program; configured `api:` models use the provider route without implied Daybreak access. Tell each worker it is not alone, must not revert others' edits, and must stop at its assigned boundary. The lead agent remains responsible for scope, reconciliation, graph state, and user communication. If the user's instruction is only to prepare, leave the task paused and do not spawn a worker.
+
+Do not invent a wall-clock cutoff for a running worker. The bounded assignment supplies its end; let the worker return its final result unless the user stops it or an explicit scope, safety, provider, or cost condition requires interruption.
 
 Include every path and rule the worker needs in this packet. A stored model preference does not alter a running agent or prove what model or access program the Codex harness supplied.

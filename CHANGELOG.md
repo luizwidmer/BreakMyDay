@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.7.3 — 2026-12-04
+
+- Graph, Findings, and Activity views now poll live task state while visible,
+  updating changed content without a manual refresh and preserving graph layout.
+- Removed the fixed eight-worker ceiling; the saved positive task limit controls
+  concurrent dispatch. Rebuilt the local preview with a matching backend so
+  the Settings save control works.
+- Removed implicit wall-clock cancellation and the external provider's default
+  model-request cap. Planner handoffs now require a finite completion condition;
+  workers continue until they finish or an explicit stop condition applies.
+
+## 0.7.2 — 2026-12-04
+
+- Added a saved per-task parallel worker limit (default 3, range 1–8), a
+  global cap of 8, and a one-planner-per-task guard.
+- Added concurrent dispatch of distinct intents through native OpenAI or
+  configured external Codex workers, with per-intent startup results.
+- Added worker slot visibility and limit controls to Settings. Dispatch now
+  rejects duplicate active intent launches during asynchronous startup.
+
 ## 0.7.1 — 2026-12-04
 
 - Added explicit per-run reasoning effort for native OpenAI planners and workers,

@@ -66,3 +66,29 @@ test('provider proxy keeps key out of Codex, fixes route/model and blocks redire
     await new Promise<void>(resolve => mock.close(() => resolve()));
   }
 });
+
+test('normal provider workers have no default model-request cutoff', async () => {
+  let upstreamRequests = 0;
+  const mock = createServer((_req, res) => {
+    upstreamRequests++;
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end('{"id":"synthetic","object":"response","output":[]}');
+  });
+  await new Promise<void>(resolve => mock.listen(0, '127.0.0.1', resolve));
+  const port = (mock.address() as AddressInfo).port;
+  const proxy = await startProviderProxy({ upstream_base_url: `http://127.0.0.1:${port}/v1`,
+    api_key: 'synthetic-loopback-key', model: 'test-model' });
+  try {
+    for (let index = 0; index < 129; index++) {
+      const response = await fetch(`${proxy.base_url}/responses`, { method: 'POST',
+        headers: { 'Content-Type': 'application/json' }, body: '{"model":"test-model"}' });
+      assert.equal(response.status, 200);
+      await response.text();
+    }
+    assert.equal(upstreamRequests, 129);
+    assert.equal(proxy.metrics().requests, 129);
+  } finally {
+    await proxy.close();
+    await new Promise<void>(resolve => mock.close(() => resolve()));
+  }
+});

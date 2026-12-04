@@ -13,6 +13,7 @@ export class ObservedWorkers {
 
   available(): boolean { return this.runtime.available(); }
   listOpenAIModels(): Promise<Snapshot> { return this.runtime.listOpenAIModels(); }
+  capacity(taskId: string): Snapshot { return this.runtime.capacity(taskId); }
 
   private observe(snapshot: Snapshot): Snapshot {
     const jobId = String(snapshot.job_id ?? '');

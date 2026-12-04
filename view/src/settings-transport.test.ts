@@ -17,7 +17,7 @@ test("MCP settings read saved models and write with the task version", async () 
       { id: "gpt-6.1-sol", display_name: "GPT-6.1 Sol", standard_available: true, daybreak_blue_available: false },
     ] });
     if (name === "artex_get_task") return tool({ id: "7", name: "Synthetic", status: "paused",
-      version: 4, planner_model: "gpt-6.1-sol", worker_model: "gpt-6-luna",
+      version: 4, planner_model: "gpt-6.1-sol", worker_model: "gpt-6-luna", max_parallel_workers: 5,
       planner_access_program: "standard", worker_access_program: "daybreakBlue" });
     if (name === "artex_exploration_graph") return tool({ nodes: [{ id: "9", type: "intent", state: "open",
       version: 2, payload: JSON.stringify({ summary: "Synthetic check" }), worker_model_override: null,
@@ -30,6 +30,7 @@ test("MCP settings read saved models and write with the task version", async () 
   const state = await transport.read("7");
   assert.equal(state.task?.planner_model, "gpt-6.1-sol");
   assert.equal(state.task?.worker_model, "gpt-6-luna");
+  assert.equal(state.task?.max_parallel_workers, 5);
   assert.equal(state.task?.planner_access_program, "standard");
   assert.equal(state.task?.worker_access_program, "daybreakBlue");
   assert.equal(state.intents[0]?.summary, "Synthetic check");
@@ -44,6 +45,10 @@ test("MCP settings read saved models and write with the task version", async () 
   assert.equal(write?.args.planner_model, "gpt-6.2-sol");
   assert.equal(write?.args.planner_access_program, "standard");
   assert.equal(write?.args.worker_access_program, "daybreakBlue");
+  await transport.setTaskParallelism(state.task!, 2);
+  const parallelWrite = calls.find(call => call.name === "artex_set_task_parallelism");
+  assert.equal(parallelWrite?.args.max_parallel_workers, 2);
+  assert.equal(parallelWrite?.args.expected_version, 4);
   await transport.setIntentModel("7", state.intents[0]!, "inherit", "standard");
   const intentWrite = calls.find(call => call.name === "artex_set_intent_worker_model");
   assert.equal(intentWrite?.args.access_program_override, "standard");
@@ -93,6 +98,7 @@ test("localhost settings send CSRF and version with same-origin JSON writes", as
     const state = await transport.read("7");
     assert.equal(state.daybreak.models[0]?.id, "gpt-6-luna");
     await transport.setTaskModels(state.task!, "gpt-6.1-sol", "gpt-6-luna", "standard", "daybreakBlue");
+    await transport.setTaskParallelism(state.task!, 4);
     await transport.setIntentModel("7", { id: "9", version: 2, state: "open", summary: "Synthetic",
       worker_model_override: null, requested_worker_model: null, worker_access_program_override: null,
       requested_worker_access_program: "standard" }, "inherit", "daybreakBlue");
@@ -108,6 +114,8 @@ test("localhost settings send CSRF and version with same-origin JSON writes", as
     assert.equal((write?.init?.headers as Record<string, string>)["X-Artex-CSRF"], "synthetic-csrf");
     assert.equal(JSON.parse(String(write?.init?.body)).expected_version, 3);
     assert.equal(JSON.parse(String(write?.init?.body)).worker_access_program, "daybreakBlue");
+    const parallelWrite = requests.find(request => request.url.endsWith("/api/task-parallelism"));
+    assert.equal(JSON.parse(String(parallelWrite?.init?.body)).max_parallel_workers, 4);
     const intentWrite = requests.find(request => request.url.endsWith("/api/intent-model") && request.init?.method === "POST");
     assert.equal(JSON.parse(String(intentWrite?.init?.body)).access_program_override, "daybreakBlue");
     const launch = requests.find(request => request.url.endsWith("/api/external-workers") && request.init?.method === "POST");

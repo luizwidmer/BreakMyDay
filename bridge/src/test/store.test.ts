@@ -40,6 +40,26 @@ test('task creation is paused metadata with the initial exploration graph', () =
   reopened.close();
 });
 
+test('worker parallelism is persisted, bounded, and versioned', () => {
+  const { path, store } = fixture();
+  const task = store.createTask({ name: 'Parallel', description: 'Synthetic', goal: 'Independent intents',
+    mode: 'offline', ...meta });
+  assert.equal(task.max_parallel_workers, 3);
+  assert.throws(() => store.setTaskParallelism({ task_id: String(task.id), max_parallel_workers: 0,
+    expected_version: 1, ...meta }), /positive integer/);
+  const changed = store.setTaskParallelism({ task_id: String(task.id), max_parallel_workers: 12,
+    expected_version: 1, ...meta });
+  assert.equal(changed.max_parallel_workers, 12);
+  assert.equal(changed.version, 2);
+  assert.equal(store.explorationGraph(String(task.id)).max_parallel_workers, 12);
+  assert.throws(() => store.setTaskParallelism({ task_id: String(task.id), max_parallel_workers: 2,
+    expected_version: 1, ...meta }), /version conflict/);
+  store.close();
+  const reopened = new GraphStore(path);
+  assert.equal(reopened.getTask(String(task.id)).max_parallel_workers, 12);
+  reopened.close();
+});
+
 test('planner and worker model preferences are versioned, normalized, and overridable per intent', () => {
   const { path, store } = fixture();
   const task = store.createTask({ name: 'Models', description: 'Synthetic', goal: 'Review a graph', mode: 'offline',

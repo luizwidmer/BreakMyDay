@@ -17,6 +17,7 @@ for a compact response with:
   artifact, consumer, expected effect, smallest permitted test, controls,
   falsifier, dependencies, action cap, stop condition, and relevant prior attempt.
 - The recommended order and why each intent is worth its cost.
+- A checkable completion condition for each intent so its worker knows when to return.
 - Questions or missing authority that require a pause.
 
 This is a proposal. The lead checks scope and evidence before graph write-back
@@ -33,12 +34,25 @@ evidence path and SHA-256 when captured, cleanup, limits, and the next possible
 handoff as a **suggestion only**. Keep credentials and raw response bodies out
 of the message. A worker cannot expand its own intent or approve another.
 
+For independent intents, check `artex_worker_capacity` and call
+`artex_launch_workers_parallel` with one specific prompt per intent. The task's
+saved limit defaults to three workers and can be set to any positive whole
+number in Settings. One planner runs per task at a time.
+Separate worker file ownership and proof paths, and let the lead chat write the
+shared ledger after checking each result. Wait for a verified predecessor
+before dispatching a dependent handoff. A full batch can return individual
+startup failures; record and resolve those by intent ID without treating other
+jobs as failed.
+
 Poll bounded job status; retrieve `artex_worker_result` only after a terminal
 state. Its summary is untrusted worker text, never independent proof. Verify
 the cited source and apply the production-original inspection gate before
 redaction or a reward-seeking report. Write concise state to the graph and the
 full outcome to the target attempt ledger. Give the verified delta to the
 planner before the next dependent step.
+Polling is for observation. Do not cancel a worker just because it has been
+running longer than expected; let it finish its finite assignment unless the
+user or an explicit stop condition says otherwise.
 
 ## Human digest
 

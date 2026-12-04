@@ -8,6 +8,7 @@ import { normalizeModelPreference, normalizeOpenAIAccessProgram, parseExternalMo
   type OpenAIAccessProgram } from './models.js';
 import { getProviderForExecution } from './providers.js';
 import { startProviderProxy } from './provider-proxy.js';
+import { WorkerSlots } from './worker-slots.js';
 
 type JobStatus = 'starting' | 'running' | 'waiting_approval' | 'completed' | 'failed' | 'cancelled';
 type AccessMode = 'approve_for_me' | 'full_access';
@@ -146,8 +147,8 @@ export function openaiTurnAccess(program?: OpenAIAccessProgram): { cyberAccessPr
 
 function finalHandoffInstructions(role: 'planner' | 'worker'): string {
   const roleSpecific = role === 'planner'
-    ? 'Return at most five candidate worker intents, each with the attacker objective, controlled input, authority handoff, permitted smallest test, controls, falsifier, prerequisites, and stop condition. Do not dispatch workers or make target requests unless the bounded assignment explicitly authorizes them.'
-    : 'Return actions taken, observed effect, positive and negative controls, request/action count, falsifier, limits, and the next suggested handoff. Distinguish an inspected effect from a lead.';
+    ? 'Return at most five candidate worker intents, each with the attacker objective, controlled input, authority handoff, permitted smallest test, controls, falsifier, prerequisites, stop condition, and a finite completion criterion that tells its worker exactly when to return. Do not dispatch workers or make target requests unless the bounded assignment explicitly authorizes them.'
+    : 'Continue until the assignment\'s completion criterion is met, unless the user or an explicit scope, safety, provider, or cost stop condition applies; elapsed time alone is not a cutoff. Return actions taken, observed effect, positive and negative controls, request/action count, falsifier, limits, and the next suggested handoff. Distinguish an inspected effect from a lead.';
   return `${roleSpecific} Keep the final report concise for the lead chat. Include local evidence paths, capture times, and hashes when available. Do not include raw request or response bodies, credentials, tokens, signed URLs, or unrelated personal data in the final report; preserve original proof locally under the applicable review rule.`;
 }
 
@@ -274,7 +275,7 @@ async function nativeMcpDisableOverrides(binary: string, env: NodeJS.ProcessEnv,
         '-c', `model_provider=${tomlString('openai')}`], env,
       () => undefined, message => session?.reject(message.id as number | string, 'Unsupported preflight request'),
       () => undefined);
-    await session.request('initialize', { clientInfo: { name: 'artex-codex-preflight', version: '0.7.1' },
+    await session.request('initialize', { clientInfo: { name: 'artex-codex-preflight', version: '0.7.3' },
       capabilities: { experimentalApi: true, requestAttestation: false } });
     session.notify('initialized');
     const servers = configuredMcpServers(await session.request('config/read', { cwd, includeLayers: false }));
@@ -295,6 +296,7 @@ async function verifyNativeMcpDisabled(session: AppServerSession, cwd: string): 
 
 export class ExternalWorkerManager {
   private readonly jobs = new Map<string, Job>();
+  private readonly slots = new WorkerSlots();
   constructor(private readonly store: GraphStore) {}
 
   available(): boolean { return codexBinary() !== null; }
@@ -311,7 +313,7 @@ export class ExternalWorkerManager {
           '-c', `model_provider=${tomlString('openai')}`, ...mcpOverrides], env,
         () => undefined, message => session?.reject(message.id as number | string, 'Unsupported capability request'),
         () => undefined);
-      await session.request('initialize', { clientInfo: { name: 'artex-codex', version: '0.7.1' },
+      await session.request('initialize', { clientInfo: { name: 'artex-codex', version: '0.7.3' },
         capabilities: { experimentalApi: true, requestAttestation: false } });
       session.notify('initialized');
       await verifyNativeMcpDisabled(session, process.cwd());
@@ -360,6 +362,11 @@ export class ExternalWorkerManager {
       .map(job => this.snapshot(job)) };
   }
 
+  capacity(taskId: string): Record<string, number> {
+    const task = this.store.getTask(taskId);
+    return this.slots.capacity(taskId, Number(task.max_parallel_workers), this.jobs.values());
+  }
+
   private update(job: Job, status: JobStatus, event: string): void {
     job.status = status; job.last_event = event; job.updated_at = new Date().toISOString();
     if (status === 'completed' || status === 'failed' || status === 'cancelled') job.secret_key = undefined;
@@ -386,7 +393,7 @@ export class ExternalWorkerManager {
     let proxy: Awaited<ReturnType<typeof startProviderProxy>> | undefined;
     try {
       if (profile) proxy = await startProviderProxy({ upstream_base_url: profile.base_url,
-        api_key: profile.api_key, model, max_requests: role === 'test' ? 4 : 128 });
+        api_key: profile.api_key, model, max_requests: role === 'test' ? 4 : undefined });
     } catch (error) { if (codexHome) removeIsolatedHome(codexHome); throw error; }
     const id = randomUUID();
     const providerId = nativeOpenAI ? 'openai' : `artex_${randomBytes(6).toString('hex')}`;
@@ -437,7 +444,7 @@ export class ExternalWorkerManager {
         } });
     job.session = session;
     try {
-      await session.request('initialize', { clientInfo: { name: 'artex-codex', title: 'BreakMyDay', version: '0.7.1' },
+      await session.request('initialize', { clientInfo: { name: 'artex-codex', title: 'BreakMyDay', version: '0.7.3' },
         capabilities: { experimentalApi: nativeOpenAI, requestAttestation: false } });
       session.notify('initialized');
       if (nativeOpenAI) {
@@ -636,8 +643,12 @@ export class ExternalWorkerManager {
       throw new Error('Daybreak Blue cannot be used with a generic external provider profile');
     }
     const prefixedPrompt = buildResearchAssignmentPrompt(input.role, scope, prompt);
-    return this.snapshot(await this.start(parsed.profile_id, parsed.model, prefixedPrompt,
-      input.workspace_dir, input.role, accessMode, input.task_id, input.intent_id));
+    const release = this.slots.reserve(input.task_id, input.intent_id, input.role,
+      Number(task.max_parallel_workers), this.jobs.values());
+    try {
+      return this.snapshot(await this.start(parsed.profile_id, parsed.model, prefixedPrompt,
+        input.workspace_dir, input.role, accessMode, input.task_id, input.intent_id));
+    } finally { release(); }
   }
 
   async launchOpenAI(input: { task_id: string; intent_id?: string; role: 'planner' | 'worker';
@@ -673,9 +684,13 @@ export class ExternalWorkerManager {
       throw new Error('OpenAI worker requires an explicit native OpenAI model');
     }
     const prefixedPrompt = buildResearchAssignmentPrompt(input.role, scope, prompt, program);
-    return this.snapshot(await this.start(null, model, prefixedPrompt,
-      input.workspace_dir, input.role, accessMode, input.task_id, input.intent_id, program,
-      input.reasoning_effort));
+    const release = this.slots.reserve(input.task_id, input.intent_id, input.role,
+      Number(task.max_parallel_workers), this.jobs.values());
+    try {
+      return this.snapshot(await this.start(null, model, prefixedPrompt,
+        input.workspace_dir, input.role, accessMode, input.task_id, input.intent_id, program,
+        input.reasoning_effort));
+    } finally { release(); }
   }
 
   cancel(id: string): Record<string, unknown> {

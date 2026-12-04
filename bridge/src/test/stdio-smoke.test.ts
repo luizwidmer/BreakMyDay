@@ -52,6 +52,9 @@ test('bundled stdio server lists tools, calls health, and serves graph App resou
     assert.ok(names.includes('artex_coverage_graph'));
     assert.ok(names.includes('artex_create_task'));
     assert.ok(names.includes('artex_set_task_models'));
+    assert.ok(names.includes('artex_set_task_parallelism'));
+    assert.ok(names.includes('artex_worker_capacity'));
+    assert.ok(names.includes('artex_launch_workers_parallel'));
     assert.ok(names.includes('artex_set_intent_worker_model'));
     assert.ok(names.includes('artex_graph_preview'));
     assert.ok(names.includes('artex_provider_profiles'));
@@ -70,6 +73,7 @@ test('bundled stdio server lists tools, calls health, and serves graph App resou
     assert.deepEqual(hints('artex_worker_result'), [true, false, false]);
     assert.deepEqual(hints('artex_create_task'), [false, false, false]);
     assert.deepEqual(hints('artex_set_task_models'), [false, true, false]);
+    assert.deepEqual(hints('artex_launch_workers_parallel'), [false, true, true]);
     assert.deepEqual(hints('artex_delete_provider_profile'), [false, true, false]);
     assert.deepEqual(hints('artex_test_provider_profile'), [false, false, true]);
     assert.deepEqual(hints('artex_launch_external_worker'), [false, true, true]);
@@ -96,6 +100,13 @@ test('bundled stdio server lists tools, calls health, and serves graph App resou
       task_id: task.id, worker_model: 'Astra 6.2', expected_version: task.version, ...meta,
     } });
     assert.equal((changed.structuredContent as Record<string, unknown>).worker_model, 'gpt-6.2-astra');
+    const parallel = await request('tools/call', { name: 'artex_set_task_parallelism', arguments: {
+      task_id: task.id, max_parallel_workers: 4,
+      expected_version: (changed.structuredContent as Record<string, unknown>).version, ...meta,
+    } });
+    assert.equal((parallel.structuredContent as Record<string, unknown>).max_parallel_workers, 4);
+    const capacity = await request('tools/call', { name: 'artex_worker_capacity', arguments: { task_id: task.id } });
+    assert.equal((capacity.structuredContent as Record<string, unknown>).available_slots, 4);
     const added = await request('tools/call', { name: 'artex_add_node', arguments: {
       task_id: task.id, kind: 'intent', state: 'paused', payload: { summary: 'Synthetic' }, ...meta,
     } });

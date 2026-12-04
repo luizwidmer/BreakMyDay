@@ -163,6 +163,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   mode TEXT NOT NULL CHECK (mode IN ('offline','owned_lab','production')),
   planner_model TEXT NOT NULL DEFAULT 'inherit',
   worker_model TEXT NOT NULL DEFAULT 'inherit',
+  max_parallel_workers INTEGER NOT NULL DEFAULT 3 CHECK (max_parallel_workers > 0),
   planner_access_program TEXT NOT NULL DEFAULT 'standard' CHECK (planner_access_program IN ('standard','daybreakBlue')),
   worker_access_program TEXT NOT NULL DEFAULT 'standard' CHECK (worker_access_program IN ('standard','daybreakBlue')),
   status TEXT NOT NULL DEFAULT 'paused' CHECK (status IN ('paused','open','done','failed')),
@@ -282,6 +283,9 @@ export class GraphStore {
     }
     if (!taskColumns.some(column => column.name === 'worker_model')) {
       this.db.exec("ALTER TABLE tasks ADD COLUMN worker_model TEXT NOT NULL DEFAULT 'inherit'");
+    }
+    if (!taskColumns.some(column => column.name === 'max_parallel_workers')) {
+      this.db.exec('ALTER TABLE tasks ADD COLUMN max_parallel_workers INTEGER NOT NULL DEFAULT 3 CHECK (max_parallel_workers > 0)');
     }
     if (!taskColumns.some(column => column.name === 'planner_access_program')) {
       this.db.exec("ALTER TABLE tasks ADD COLUMN planner_access_program TEXT NOT NULL DEFAULT 'standard' CHECK (planner_access_program IN ('standard','daybreakBlue'))");
@@ -471,6 +475,23 @@ export class GraphStore {
       return this.getTask(taskId);
     });
   }
+  setTaskParallelism(input: { task_id: string; max_parallel_workers: number;
+    expected_version: number } & Attribution): Row {
+    const taskId = positiveId(input.task_id, 'task_id');
+    if (!Number.isSafeInteger(input.max_parallel_workers) || input.max_parallel_workers < 1) {
+      throw new Error('max_parallel_workers must be a positive integer');
+    }
+    const meta = this.attribution(input);
+    return this.tx(() => {
+      const task = this.requireTask(taskId);
+      if (task.version !== input.expected_version) throw new Error('task version conflict');
+      if (task.status === 'done' || task.status === 'failed') throw new Error('terminal task parallelism cannot be changed');
+      this.db.prepare('UPDATE tasks SET max_parallel_workers=?,version=version+1,updated_at=? WHERE id=?')
+        .run(input.max_parallel_workers, this.now(), taskId);
+      this.activity(taskId, 'parallelism_changed', `Worker limit set to ${input.max_parallel_workers}`, meta);
+      return this.getTask(taskId);
+    });
+  }
   addNode(input: { task_id: string; kind: NodeKind; state: string; payload: Record<string, unknown>; priority?: number; origin?: string } & Attribution): Row {
     const taskId = positiveId(input.task_id, 'task_id');
     validState(input.kind, input.state);
@@ -578,6 +599,7 @@ export class GraphStore {
       .map(a => ({ node_id: String(a.node_id), asset_id: String(a.asset_id) }));
     return { graph_kind: 'exploration', task_id: String(taskId), task_status: task.status, paused: task.paused, task_version: task.version,
       planner_model: task.planner_model, worker_model: task.worker_model,
+      max_parallel_workers: task.max_parallel_workers,
       planner_access_program: task.planner_access_program, worker_access_program: task.worker_access_program,
       model_availability: 'unverified',
       nodes, edges, anchors, total_nodes: totalNodes, total_edges: totalEdges,
@@ -708,6 +730,7 @@ export class GraphStore {
       WHERE src_id IN (SELECT id FROM visible) AND dst_id IN (SELECT id FROM visible)`).get(taskId)).n);
     return { graph_kind: 'coverage', task_id: String(taskId), task_status: task.status, paused: task.paused, task_version: task.version,
       planner_model: task.planner_model, worker_model: task.worker_model,
+      max_parallel_workers: task.max_parallel_workers,
       planner_access_program: task.planner_access_program, worker_access_program: task.worker_access_program,
       model_availability: 'unverified',
       nodes, edges, total_nodes: totalNodes, total_edges: totalEdges,

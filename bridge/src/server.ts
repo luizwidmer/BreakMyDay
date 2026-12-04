@@ -14,6 +14,7 @@ import { confirmLocalAction, reviewValue } from './user-presence.js';
 import { assertOpenAILaunchSelectionUnchanged, assertLaunchSelectionUnchanged,
   captureOpenAILaunchSelection, captureLaunchSelection } from './launch-confirmation.js';
 import { workerResult } from './worker-result.js';
+import { parseExternalModelRef } from './models.js';
 
 const id = z.string().regex(/^[1-9]\d*$/);
 const actor = z.string().min(1).max(120);
@@ -60,15 +61,17 @@ function graphHtml(): string {
 }
 
 export function createMcpServer(store: GraphStore): McpServer {
-  const server = new McpServer({ name: 'artex-codex', version: '0.7.1' }, { capabilities: { tools: {}, resources: {} } });
+  const server = new McpServer({ name: 'artex-codex', version: '0.7.3' }, { capabilities: { tools: {}, resources: {} } });
   const workers = new ObservedWorkers(store, new ExternalWorkerManager(store));
-  const preview = new GraphPreview(store, graphHtml, workers);
+  let viewHtml: string | undefined;
+  const pinnedGraphHtml = () => viewHtml ??= graphHtml();
+  const preview = new GraphPreview(store, pinnedGraphHtml, workers);
 
   server.registerTool('artex_health', {
     title: 'BreakMyDay local state health',
     description: 'Check local graph storage and external Codex harness availability. Workers start only on explicit dispatch.',
     inputSchema: z.object({}), annotations: localRead,
-  }, async () => result({ ok: true, plugin_version: '0.7.1', storage: 'local SQLite',
+  }, async () => result({ ok: true, plugin_version: '0.7.3', storage: 'local SQLite',
     autonomous_execution: false, external_workers_available: workers.available() }));
 
   server.registerTool('artex_create_task', {
@@ -104,6 +107,13 @@ export function createMcpServer(store: GraphStore): McpServer {
       expected_version: z.number().int().positive(), ...attribution }),
     annotations: localOverwrite,
   }, async args => guarded(() => store.setTaskModels(args)));
+
+  server.registerTool('artex_set_task_parallelism', {
+    title: 'Set BreakMyDay parallel worker limit',
+    description: 'Set how many independent worker intents may run at once in a task. Existing runs continue; new dispatches obey the positive integer limit.',
+    inputSchema: z.object({ task_id: id, max_parallel_workers: z.number().int().positive(),
+      expected_version: z.number().int().positive(), ...attribution }), annotations: localOverwrite,
+  }, async args => guarded(() => store.setTaskParallelism(args)));
 
   server.registerTool('artex_set_task_status', {
     title: 'Set BreakMyDay task status',
@@ -262,6 +272,57 @@ export function createMcpServer(store: GraphStore): McpServer {
     return workers.launch(args);
   }));
 
+  server.registerTool('artex_launch_workers_parallel', {
+    title: 'Launch independent BreakMyDay intents in parallel',
+    description: 'Dispatch up to the task’s available worker slots concurrently. Every assignment has its own bounded prompt, intent, Codex process, status, and graph transition. Native OpenAI and configured external providers may be mixed. This model-visible tool always uses Approve for me.',
+    inputSchema: z.object({ task_id: id, expected_version: z.number().int().positive(),
+      scope_summary: z.string().min(20).max(2000), workspace_dir: z.string().min(1).max(1024),
+      assignments: z.array(z.object({ intent_id: id, prompt: z.string().min(1).max(4000),
+        reasoning_effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']).optional() }))
+        .min(1) }), annotations: workerAction,
+  }, async args => guardedAsync(async () => {
+    const task = store.getTask(args.task_id);
+    if (task.status !== 'open' || task.version !== args.expected_version) {
+      throw new Error('task must be open at the expected version before parallel dispatch');
+    }
+    const ids = args.assignments.map(item => item.intent_id);
+    if (new Set(ids).size !== ids.length) throw new Error('parallel assignments must have distinct intent IDs');
+    const capacity = workers.capacity(args.task_id);
+    if (args.assignments.length > Number(capacity.available_slots)) {
+      throw new Error(`only ${capacity.available_slots} worker slots are available; reduce the batch or wait for running jobs`);
+    }
+    const routes = args.assignments.map(item => {
+      const intent = store.getNode(args.task_id, item.intent_id);
+      if (intent.kind !== 'intent' || !['open', 'active'].includes(String(intent.state))) {
+        throw new Error(`intent ${item.intent_id} must be open or active`);
+      }
+      const model = String(intent.worker_model ?? task.worker_model);
+      const external = parseExternalModelRef(model) !== null;
+      if (external && item.reasoning_effort) {
+        throw new Error(`reasoning effort is unavailable for external intent ${item.intent_id}`);
+      }
+      return { item, external };
+    });
+    const results = await Promise.all(routes.map(async ({ item, external }) => {
+      try {
+        const input = { task_id: args.task_id, intent_id: item.intent_id, role: 'worker' as const,
+          prompt: item.prompt, scope_summary: args.scope_summary, workspace_dir: args.workspace_dir,
+          expected_version: args.expected_version, access_mode: 'approve_for_me' as const };
+        const job = external ? await workers.launch(input)
+          : await workers.launchOpenAI({ ...input, reasoning_effort: item.reasoning_effort });
+        return job.status === 'failed'
+          ? { intent_id: item.intent_id, error: String(job.error ?? 'Codex worker failed to start'),
+            job_id: job.job_id }
+          : { intent_id: item.intent_id, job: workerMetadata(job) };
+      } catch (error) {
+        return { intent_id: item.intent_id,
+          error: error instanceof Error ? error.message : 'Codex worker could not start' };
+      }
+    }));
+    return { task_id: args.task_id, started: results.filter(item => 'job' in item),
+      failed: results.filter(item => 'error' in item) };
+  }));
+
   server.registerTool('artex_external_worker_status', {
     title: 'Read external Codex worker status',
     description: 'Read bounded job status and approval request metadata. Never returns an API key or raw proof.',
@@ -281,6 +342,12 @@ export function createMcpServer(store: GraphStore): McpServer {
     inputSchema: z.object({ task_id: id }), annotations: localRead,
   }, async ({ task_id }) => guarded(() => ({ jobs: (workers.listJobs(task_id).jobs as Array<Record<string, unknown>>)
     .map(workerMetadata) })));
+
+  server.registerTool('artex_worker_capacity', {
+    title: 'Read BreakMyDay worker capacity',
+    description: 'Show this task’s active worker count and available parallel slots before dispatch.',
+    inputSchema: z.object({ task_id: id }), annotations: localRead,
+  }, async ({ task_id }) => guarded(() => workers.capacity(task_id)));
 
   registerAppTool(server, 'artex_app_external_worker_jobs', {
     title: 'Show external worker jobs in app',
@@ -335,7 +402,7 @@ export function createMcpServer(store: GraphStore): McpServer {
 
   registerAppResource(server, 'BreakMyDay graphs', graphUri, {
     description: 'Read-only exploration and asset coverage graph viewer for local BreakMyDay Codex state.',
-  }, async () => ({ contents: [{ uri: graphUri, mimeType: RESOURCE_MIME_TYPE, text: graphHtml(),
+  }, async () => ({ contents: [{ uri: graphUri, mimeType: RESOURCE_MIME_TYPE, text: pinnedGraphHtml(),
     _meta: { 'openai/ui': { availableDisplayModes: ['fullscreen', 'inline'] } },
   }] }));
 

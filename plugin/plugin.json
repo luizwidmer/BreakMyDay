@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "artex-codex",
-  "version": "0.7.1",
+  "version": "0.7.3",
   "description": "Coordinate authorized security research from the main chat through a planner, workers, and a visual graph. Inspired by ARTEX.",
   "homepage": "https://github.com/luizwidmer/BreakMyDay",
   "repository": "https://github.com/luizwidmer/BreakMyDay",
@@ -17,7 +17,7 @@
         "logo": "./assets/brand/breakmyday-icon.png",
         "composerIcon": "./assets/brand/breakmyday-icon.png",
         "shortDescription": "Research graph for Codex",
-        "longDescription": "Ask the main chat to run an authorized investigation. BreakMyDay relays scoped work to configurable planner and worker models, records the exploration and coverage graphs, and brings results back for a human digest. Includes independent Daybreak settings, external provider profiles, and bundled research skills. Inspired by ARTEX.",
+        "longDescription": "Ask the main chat to run an authorized investigation. BreakMyDay relays scoped work to configurable planner and worker models, live exploration and coverage graphs, and brings results back for a human digest. Includes configurable parallel workers, independent Daybreak settings, external provider profiles, and bundled research skills. Inspired by ARTEX.",
         "category": "Security",
         "capabilities": ["Interactive"],
         "defaultPrompt": "Help me plan an authorized security investigation with BreakMyDay. Show my tasks and ask for any scope details needed before starting workers."
