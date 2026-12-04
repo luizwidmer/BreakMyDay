@@ -20,6 +20,16 @@ for a compact response with:
 - A checkable completion condition for each intent so its worker knows when to return.
 - Questions or missing authority that require a pause.
 
+For a “keep researching until a finding” campaign, include the current goal
+node's campaign rule and the last verified negative result in every planner
+packet. Ask the planner to return `NEXT_INTENTS`, `CANDIDATE_FOR_LEAD_REVIEW`,
+or `NO_AUTHORIZED_ROUTE`. A completed planner turn is a handoff, not completion
+of the campaign. After a negative worker result, relay its checked delta and
+request a different authorized boundary. A candidate carries the exact claimed
+effect, controls, and original evidence pointer; the lead must inspect it before
+calling it a finding or notifying the user. After one verified finding, pause
+dispatch and report it in the main chat. Resume only on the user's new direction.
+
 This is a proposal. The lead checks scope and evidence before graph write-back
 or dispatch. If the brief or permitted path is missing, keep the task paused;
 the lead may review local material and ask for the missing authority before a

@@ -12,7 +12,7 @@
     "artex-codex": [
       {
         "path": "references/chat-relay.md",
-        "sha256": "14b59b8373cac304dc768cb5d735d5a76f8f4e27f816f9c108e4b9e8d7a82142"
+        "sha256": "62002ccc7d2f8fbff9e7aacd999aa3cb53d47f99746c8cb8dc92ae35486fc119"
       },
       {
         "path": "references/graph-lifecycle.md",
@@ -40,7 +40,7 @@
       },
       {
         "path": "SKILL.md",
-        "sha256": "2b48efd28d86dfbdb5e4a69057885426ced0c0f4cb58a380112e3f368619f0d9"
+        "sha256": "7da8e7f0b8cc4b605097a0e1c5d9dbb9303c155df0921a49821bdb9b7915f9fa"
       }
     ],
     "bounty-agent-tool-boundaries": [

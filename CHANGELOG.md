@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.4 — 2026-12-04
+
+- Added a campaign relay rule: a negative bounded worker result returns to the
+  planner for a new authorized boundary; one independently verified finding
+  pauses dispatch and returns control to the main chat until the user resumes.
+- Clarified that planner turns and worker assignments stay finite even when the
+  research campaign continues, and that app restart does not resume it.
+
 ## 0.7.3 — 2026-12-04
 
 - Graph, Findings, and Activity views now poll live task state while visible,

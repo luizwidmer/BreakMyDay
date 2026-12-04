@@ -54,6 +54,14 @@ reading progress does not start another worker. The chat also opens the graph
 for you on request. If scope or another required boundary is missing, the task
 stays paused while the chat asks for it.
 
+You can tell the chat to keep a research campaign going until it verifies a
+finding. The planner then proposes successive bounded intents; negative results
+send it to a different authorized boundary. The main chat checks each result,
+pauses dispatch at the first verified finding, and reports it here. Say “go back
+and find more” to resume after that pause. This relay runs while the chat is
+active; it is not an unattended scheduler or a promise that a vulnerability
+exists.
+
 The **Model settings** view is available when you want to change routing:
 
 1. Choose planner and default worker models separately. Use **Intent
