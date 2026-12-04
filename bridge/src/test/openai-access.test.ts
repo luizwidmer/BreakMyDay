@@ -38,14 +38,19 @@ test('Codex access-program parameter is explicit for OpenAI and absent for exter
 
 test('native and external assignments give role-specific safe handoffs to the lead chat', () => {
   const planner = buildResearchAssignmentPrompt('planner', 'Synthetic offline workspace only',
-    'Plan a bounded check', 'daybreakBlue');
+    'Plan a bounded check', 'daybreakBlue',
+    { max_parallel_workers: 12, active_workers: 8, available_slots: 4 });
   const worker = buildResearchAssignmentPrompt('worker', 'Synthetic offline workspace only',
     'Run a bounded check');
   assert.match(planner, /OpenAI access program daybreakBlue/);
   assert.match(planner, /candidate worker intents/);
+  assert.match(planner, /limit 12; 8 active; 4 available/);
+  assert.match(planner, /Plan up to 4 independent justified assignments/);
+  assert.doesNotMatch(planner, /at most five/);
   assert.match(planner, /Do not dispatch workers/);
   assert.match(worker, /actions taken, observed effect/);
   assert.doesNotMatch(worker, /OpenAI access program/);
+  assert.doesNotMatch(worker, /Task worker capacity now/);
   for (const prompt of [planner, worker]) {
     assert.match(prompt, /Scope and permission summary: Synthetic offline workspace only/);
     assert.match(prompt, /Do not promote a lead to a finding without inspected proof/);

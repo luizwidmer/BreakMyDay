@@ -17,6 +17,8 @@ creating or viewing a task never launches research. Live graph, Findings, and
 Activity views check for changes every 2.5 seconds while visible, preserving
 the current exploration layout and coverage viewport.
 Separate intents can run in parallel with a task limit visible in Settings.
+Every planner launch receives the current limit, active count, and free slots
+so it can propose independent bounded work for the available capacity.
 
 ## Build and install
 

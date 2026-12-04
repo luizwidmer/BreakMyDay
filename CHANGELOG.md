@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.6 — 2026-12-04
+
+- Native OpenAI and external planner launches now receive the live saved worker
+  limit, active count, and free slots from the runtime. Removed a fixed
+  five-intent instruction that conflicted with larger configured limits.
+
 ## 0.7.5 — 2026-12-04
 
 - Planner packets now include the saved worker limit and available slots. The

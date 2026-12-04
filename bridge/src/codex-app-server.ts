@@ -147,15 +147,19 @@ export function openaiTurnAccess(program?: OpenAIAccessProgram): { cyberAccessPr
 
 function finalHandoffInstructions(role: 'planner' | 'worker'): string {
   const roleSpecific = role === 'planner'
-    ? 'Return at most five candidate worker intents, each with the attacker objective, controlled input, authority handoff, permitted smallest test, controls, falsifier, prerequisites, stop condition, and a finite completion criterion that tells its worker exactly when to return. Do not dispatch workers or make target requests unless the bounded assignment explicitly authorizes them.'
+    ? 'Return enough distinct candidate worker intents to use available slots when justified, plus a ranked backlog if more fit the scope. Each intent needs the attacker objective, controlled input, authority handoff, permitted smallest test, controls, falsifier, prerequisites, stop condition, and a finite completion criterion that tells its worker exactly when to return. Do not invent filler work or parallelize dependent steps. Do not dispatch workers or make target requests unless the bounded assignment explicitly authorizes them.'
     : 'Continue until the assignment\'s completion criterion is met, unless the user or an explicit scope, safety, provider, or cost stop condition applies; elapsed time alone is not a cutoff. Return actions taken, observed effect, positive and negative controls, request/action count, falsifier, limits, and the next suggested handoff. Distinguish an inspected effect from a lead.';
   return `${roleSpecific} Keep the final report concise for the lead chat. Include local evidence paths, capture times, and hashes when available. Do not include raw request or response bodies, credentials, tokens, signed URLs, or unrelated personal data in the final report; preserve original proof locally under the applicable review rule.`;
 }
 
 export function buildResearchAssignmentPrompt(role: 'planner' | 'worker', scope: string, prompt: string,
-  openaiProgram?: OpenAIAccessProgram): string {
+  openaiProgram?: OpenAIAccessProgram,
+  capacity?: { max_parallel_workers: number; active_workers: number; available_slots: number }): string {
   const program = openaiProgram ? ` with OpenAI access program ${openaiProgram}` : '';
-  return `BreakMyDay ${role} assignment${program}. Scope and permission summary: ${scope}\n\n${prompt}\n\nStay within the assigned scope and stop when the bounded work is complete. Do not promote a lead to a finding without inspected proof. ${finalHandoffInstructions(role)}`;
+  const slots = role === 'planner' && capacity
+    ? `Task worker capacity now: limit ${capacity.max_parallel_workers}; ${capacity.active_workers} active; ${capacity.available_slots} available. Plan up to ${capacity.available_slots} independent justified assignments for current free slots, with a ranked backlog for later slots. Recheck capacity before dispatch.\n\n`
+    : '';
+  return `BreakMyDay ${role} assignment${program}. Scope and permission summary: ${scope}\n\n${slots}${prompt}\n\nStay within the assigned scope and stop when the bounded work is complete. Do not promote a lead to a finding without inspected proof. ${finalHandoffInstructions(role)}`;
 }
 
 export function requireOpenAIModelProgram(models: OpenAIModel[], model: string,
@@ -275,7 +279,7 @@ async function nativeMcpDisableOverrides(binary: string, env: NodeJS.ProcessEnv,
         '-c', `model_provider=${tomlString('openai')}`], env,
       () => undefined, message => session?.reject(message.id as number | string, 'Unsupported preflight request'),
       () => undefined);
-    await session.request('initialize', { clientInfo: { name: 'artex-codex-preflight', version: '0.7.5' },
+    await session.request('initialize', { clientInfo: { name: 'artex-codex-preflight', version: '0.7.6' },
       capabilities: { experimentalApi: true, requestAttestation: false } });
     session.notify('initialized');
     const servers = configuredMcpServers(await session.request('config/read', { cwd, includeLayers: false }));
@@ -313,7 +317,7 @@ export class ExternalWorkerManager {
           '-c', `model_provider=${tomlString('openai')}`, ...mcpOverrides], env,
         () => undefined, message => session?.reject(message.id as number | string, 'Unsupported capability request'),
         () => undefined);
-      await session.request('initialize', { clientInfo: { name: 'artex-codex', version: '0.7.5' },
+      await session.request('initialize', { clientInfo: { name: 'artex-codex', version: '0.7.6' },
         capabilities: { experimentalApi: true, requestAttestation: false } });
       session.notify('initialized');
       await verifyNativeMcpDisabled(session, process.cwd());
@@ -362,7 +366,7 @@ export class ExternalWorkerManager {
       .map(job => this.snapshot(job)) };
   }
 
-  capacity(taskId: string): Record<string, number> {
+  capacity(taskId: string): ReturnType<WorkerSlots['capacity']> {
     const task = this.store.getTask(taskId);
     return this.slots.capacity(taskId, Number(task.max_parallel_workers), this.jobs.values());
   }
@@ -444,7 +448,7 @@ export class ExternalWorkerManager {
         } });
     job.session = session;
     try {
-      await session.request('initialize', { clientInfo: { name: 'artex-codex', title: 'BreakMyDay', version: '0.7.5' },
+      await session.request('initialize', { clientInfo: { name: 'artex-codex', title: 'BreakMyDay', version: '0.7.6' },
         capabilities: { experimentalApi: nativeOpenAI, requestAttestation: false } });
       session.notify('initialized');
       if (nativeOpenAI) {
@@ -642,10 +646,11 @@ export class ExternalWorkerManager {
     if (program !== 'standard') {
       throw new Error('Daybreak Blue cannot be used with a generic external provider profile');
     }
-    const prefixedPrompt = buildResearchAssignmentPrompt(input.role, scope, prompt);
     const release = this.slots.reserve(input.task_id, input.intent_id, input.role,
       Number(task.max_parallel_workers), this.jobs.values());
     try {
+      const capacity = input.role === 'planner' ? this.capacity(input.task_id) : undefined;
+      const prefixedPrompt = buildResearchAssignmentPrompt(input.role, scope, prompt, undefined, capacity);
       return this.snapshot(await this.start(parsed.profile_id, parsed.model, prefixedPrompt,
         input.workspace_dir, input.role, accessMode, input.task_id, input.intent_id));
     } finally { release(); }
@@ -683,10 +688,11 @@ export class ExternalWorkerManager {
     if (model === 'inherit' || parseExternalModelRef(model)) {
       throw new Error('OpenAI worker requires an explicit native OpenAI model');
     }
-    const prefixedPrompt = buildResearchAssignmentPrompt(input.role, scope, prompt, program);
     const release = this.slots.reserve(input.task_id, input.intent_id, input.role,
       Number(task.max_parallel_workers), this.jobs.values());
     try {
+      const capacity = input.role === 'planner' ? this.capacity(input.task_id) : undefined;
+      const prefixedPrompt = buildResearchAssignmentPrompt(input.role, scope, prompt, program, capacity);
       return this.snapshot(await this.start(null, model, prefixedPrompt,
         input.workspace_dir, input.role, accessMode, input.task_id, input.intent_id, program,
         input.reasoning_effort));
