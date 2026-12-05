@@ -1,6 +1,6 @@
 /* Adapted from ARTEX v0.7.1 web/src/components/exploration-graph.tsx.
  * Original frontend Copyright (c) 2024 Mohammed Arham Khan, MIT License.
- * See ../licenses/artex-web-LICENSE. Adaptation keeps graph layout, digest
+ * See ../licenses/artex-web-LICENSE. Adaptation keeps graph presentation, digest
  * folding, cards, edge presentation, controls, minimap, and detail drawer. */
 
 import * as React from "react";
@@ -25,6 +25,7 @@ import {
 import "@xyflow/react/dist/style.css";
 
 import { Bug, Compass, Flag, FlaskConical, Layers, Lightbulb, type LucideIcon, Target } from "lucide-react";
+import { computeLayout } from "./graph-layout.ts";
 
 import { Badge, cn, intlLocale, ScrollArea, Sheet, SheetContent, SheetHeader,
   SheetTitle, StatusBadge, t, toneClasses, type Edge, type ExploreKind,
@@ -205,123 +206,8 @@ function collapseDigestGraph(nodes: TaskNode[], edges: Edge[]): { viewNodes: Tas
   return { viewNodes, viewEdges };
 }
 
-const COL_W = 360;
-const ROW_H = 140;
-
 type ExploreNodeData = { node: TaskNode; dimmed?: boolean; match?: boolean };
 type ExploreRFNode = RFNode<ExploreNodeData, "explore">;
-
-function pushMap(m: Map<string, string[]>, k: string, v: string) {
-  const a = m.get(k);
-  if (a) a.push(v);
-  else m.set(k, [v]);
-}
-
-// computeLayout auto-layers nodes by longest path along edges (cycle-safe DFS
-// break + barycenter ordering), so origin → … → finding reads left-to-right.
-function computeLayout(nodes: TaskNode[], edges: Edge[]): Map<string, { x: number; y: number }> {
-  const order = nodes.map((n) => n.id);
-  const idset = new Set(order);
-  const valid = edges.filter((e) => idset.has(e.src) && idset.has(e.dst));
-  const key = (s: string, d: string) => `${s}->${d}`;
-
-  const out = new Map<string, string[]>();
-  for (const e of valid) pushMap(out, e.src, e.dst);
-
-  const seen = new Map<string, 0 | 1 | 2>();
-  const back = new Set<string>();
-  for (const root of order) {
-    if ((seen.get(root) ?? 0) !== 0) continue;
-    const stack: Array<{ u: string; i: number }> = [{ u: root, i: 0 }];
-    seen.set(root, 1);
-    while (stack.length) {
-      const top = stack[stack.length - 1];
-      const nbrs = out.get(top.u) ?? [];
-      if (top.i >= nbrs.length) {
-        seen.set(top.u, 2);
-        stack.pop();
-        continue;
-      }
-      const v = nbrs[top.i++];
-      const s = seen.get(v) ?? 0;
-      if (s === 1) back.add(key(top.u, v));
-      else if (s === 0) {
-        seen.set(v, 1);
-        stack.push({ u: v, i: 0 });
-      }
-    }
-  }
-
-  const dagSucc = new Map<string, string[]>();
-  const indeg = new Map<string, number>(order.map((id) => [id, 0]));
-  for (const e of valid) {
-    if (back.has(key(e.src, e.dst))) continue;
-    pushMap(dagSucc, e.src, e.dst);
-    indeg.set(e.dst, (indeg.get(e.dst) ?? 0) + 1);
-  }
-  const layer = new Map<string, number>(order.map((id) => [id, 0]));
-  const queue = order.filter((id) => (indeg.get(id) ?? 0) === 0);
-  for (let qi = 0; qi < queue.length; qi++) {
-    const u = queue[qi];
-    for (const v of dagSucc.get(u) ?? []) {
-      layer.set(v, Math.max(layer.get(v) ?? 0, (layer.get(u) ?? 0) + 1));
-      const d = (indeg.get(v) ?? 0) - 1;
-      indeg.set(v, d);
-      if (d === 0) queue.push(v);
-    }
-  }
-
-  const maxLayer = Math.max(0, ...layer.values());
-  const columns: string[][] = Array.from({ length: maxLayer + 1 }, () => []);
-  for (const id of order) columns[layer.get(id) ?? 0].push(id);
-
-  const colIndexOf = new Map<string, number>();
-  columns.forEach((ids, c) => {
-    ids.forEach((id) => {
-      colIndexOf.set(id, c);
-    });
-  });
-  const neighbors = new Map<string, string[]>();
-  for (const e of valid) {
-    const cs = colIndexOf.get(e.src);
-    const cd = colIndexOf.get(e.dst);
-    if (cs === undefined || cd === undefined || Math.abs(cs - cd) !== 1) continue;
-    pushMap(neighbors, e.src, e.dst);
-    pushMap(neighbors, e.dst, e.src);
-  }
-  const sweep = (dir: 1 | -1) => {
-    const start = dir === 1 ? 1 : columns.length - 2;
-    const end = dir === 1 ? columns.length : -1;
-    for (let c = start; c !== end; c += dir) {
-      const ref = c - dir;
-      const refIndex = new Map(columns[ref].map((id, i) => [id, i]));
-      const scored = columns[c].map((id, i) => {
-        const ns = (neighbors.get(id) ?? [])
-          .map((nid) => refIndex.get(nid))
-          .filter((v): v is number => v !== undefined);
-        const bary = ns.length ? ns.reduce((a, b) => a + b, 0) / ns.length : i;
-        return { id, bary, i };
-      });
-      scored.sort((a, b) => a.bary - b.bary || a.i - b.i);
-      columns[c] = scored.map((s) => s.id);
-    }
-  };
-  for (let iter = 0; iter < 4; iter++) {
-    sweep(1);
-    sweep(-1);
-  }
-
-  const maxCount = Math.max(1, ...columns.map((c) => c.length));
-  const midline = ((maxCount - 1) * ROW_H) / 2;
-  const pos = new Map<string, { x: number; y: number }>();
-  columns.forEach((ids, c) => {
-    const startY = midline - ((ids.length - 1) * ROW_H) / 2;
-    ids.forEach((id, i) => {
-      pos.set(id, { x: c * COL_W, y: startY + i * ROW_H });
-    });
-  });
-  return pos;
-}
 
 // Dify-style node card.
 function ExploreNode({ data, selected }: NodeProps<ExploreRFNode>) {
@@ -586,8 +472,8 @@ function NodeDetailSheet({
 }
 
 // ExplorationGraphInner renders the given nodes/edges as a React Flow canvas.
-// Positions are auto-laid-out and preserved across prop updates (so a polling
-// caller's graph doesn't jump); click a node to open its detail drawer.
+// Polling recomputes automatic positions, while explicitly dragged positions
+// stay where the user put them; click a node to open its detail drawer.
 function ExplorationGraphInner({
   nodes,
   edges,
@@ -604,6 +490,7 @@ function ExplorationGraphInner({
   const [rfNodes, setRfNodes, onNodesChange] = useNodesState<ExploreRFNode>([]);
   const [rfEdges, setRfEdges, onEdgesChange] = useEdgesState<RFEdge>([]);
   const [selected, setSelected] = React.useState<TaskNode | null>(null);
+  const manualPositions = React.useRef(new Map<string, { x: number; y: number }>());
   // Full node index (incl. folded members) so the digest drawer can resolve
   // covered members even though they are not rendered on the canvas.
   const nodesById = React.useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
@@ -618,14 +505,13 @@ function ExplorationGraphInner({
     );
     const layout = computeLayout(viewNodes, viewEdges);
     const query = searchQuery.trim().toLocaleLowerCase();
-    setRfNodes((prev) => {
-      const prevPos = new Map(prev.map((p) => [p.id, p.position]));
+    setRfNodes(() => {
       return viewNodes.map((n) => {
         const matches = !query || [n.id, n.type, n.state, nodeSummary(n)].join(" ").toLocaleLowerCase().includes(query);
         return {
           id: n.id,
           type: "explore" as const,
-          position: prevPos.get(n.id) ?? layout.get(n.id) ?? { x: 0, y: 0 },
+          position: manualPositions.current.get(n.id) ?? layout.get(n.id) ?? { x: 0, y: 0 },
           data: { node: n, dimmed: Boolean(query) && !matches, match: Boolean(query) && matches },
           sourcePosition: Position.Right,
           targetPosition: Position.Left,
@@ -659,6 +545,8 @@ function ExplorationGraphInner({
         edges={rfEdges}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
+        onNodeDrag={(_, node) => manualPositions.current.set(node.id, node.position)}
+        onNodeDragStop={(_, node) => manualPositions.current.set(node.id, node.position)}
         onNodeClick={(_, node) => setSelected(node.data.node)}
         nodeTypes={nodeTypes}
         onInit={(instance) => onReady?.(() => { void instance.fitView({ padding: 0.2 }); })}
@@ -694,6 +582,19 @@ function ExplorationGraphInner({
         />
         <Panel position="top-left">
           <div className="bg-card/95 flex flex-col gap-2.5 rounded-lg border p-3 text-xs shadow-sm backdrop-blur">
+            <button
+              type="button"
+              className="text-foreground hover:bg-accent self-start rounded border px-2 py-1"
+              onClick={() => {
+                manualPositions.current.clear();
+                const layout = computeLayout(viewNodes, viewEdges);
+                setRfNodes((current) => current.map((node) => ({
+                  ...node, position: layout.get(node.id) ?? node.position,
+                })));
+              }}
+            >
+              {t("Reflow graph")}
+            </button>
             {isEmpty && <span className="text-muted-foreground">{emptyHint}</span>}
             <div className="flex flex-wrap gap-x-3 gap-y-1.5">
               {(["begin", "goal", "intent", "fact", "finding", "hint", "digest"] as ExploreKind[]).map((k) => {

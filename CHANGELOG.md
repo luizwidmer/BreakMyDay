@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.17 — 2026-12-05
+
+- Paginated crowded research branches horizontally while keeping facts near
+  their parent intents and preserving left-to-right causal edges.
+- Live graph updates now reflow automatic nodes. Dragged nodes keep their
+  positions, and the new Reflow graph control restores the computed layout.
+
 ## 0.7.16 — 2026-12-05
 
 - Moved graph state, worker registry, planner dispatch, and dashboard preview

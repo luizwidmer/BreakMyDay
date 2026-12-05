@@ -23,8 +23,8 @@
 Open **BreakMyDay** in the Codex sidebar or a chat tab. Its MCP App dashboard
 opens directly, without a task ID, graph string, or local URL. Choose a task to
 move between the exploration graph, asset coverage, findings, activity, and
-model settings. Visible views refresh every 2.5 seconds while preserving your
-graph layout and viewport.
+model settings. Visible views refresh every 2.5 seconds, extend crowded graphs
+horizontally, and preserve your dragged node positions and viewport.
 
 | View | What it answers |
 | --- | --- |

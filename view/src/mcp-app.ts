@@ -625,6 +625,7 @@ function renderExploration(data: GraphSnapshot): void {
   const nodes = toTaskNodes(data.nodes);
   const edges: TaskEdge[] = data.edges.map((edge) => ({ src: edge.source, dst: edge.target, rel: edge.label }));
   flowRoot.render(React.createElement(ExplorationGraph, {
+    key: data.taskId,
     nodes, edges, className: "h-full", searchQuery: searchElement.value,
     onReady: (fitView: () => void) => { fitExploration = fitView; },
   }));
@@ -692,6 +693,7 @@ function selectFinding(data: GraphSnapshot, finding: DisplayNode, card: HTMLElem
   findingLineageArea.hidden = false;
   if (!lineageRoot) lineageRoot = createRoot(findingLineageGraph);
   lineageRoot.render(React.createElement(ExplorationGraph, {
+    key: `${data.taskId}:${finding.id}`,
     nodes: toTaskNodes(lineage.nodes),
     edges: lineage.edges.map((edge) => ({ src: edge.source, dst: edge.target, rel: edge.label })),
     className: "h-full", emptyHint: "No linked path is recorded for this finding.", searchQuery: "",
