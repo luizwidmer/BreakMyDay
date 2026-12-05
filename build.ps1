@@ -26,6 +26,14 @@ $knowledgeViewBundle = Join-Path $viewRoot 'dist/knowledge-app.html'
 foreach ($artifact in @($bridgeBundle, $daemonBundle, $knowledgeBundle, $viewBundle, $knowledgeViewBundle)) {
     if (-not (Test-Path -LiteralPath $artifact)) { throw "Missing build artifact: $artifact" }
 }
+foreach ($page in @($viewBundle, $knowledgeViewBundle)) {
+    $html = Get-Content -LiteralPath $page -Raw
+    if ($html -match '<script[^>]+\bsrc\s*=' -or
+        $html -match 'from["'']\./' -or
+        $html -match '\bimport\s*["'']\./') {
+        throw "MCP App HTML has an external JavaScript dependency: $page"
+    }
+}
 
 $serverDir = Join-Path $pluginRoot 'server'
 $pluginViewDir = Join-Path $pluginRoot 'view'
@@ -204,7 +212,7 @@ Add-Type -AssemblyName System.IO.Compression
 $zip = [System.IO.Compression.ZipFile]::OpenRead($archive)
 try {
     $entries = @($zip.Entries | ForEach-Object FullName)
-    foreach ($required in @('plugin.json', 'mcp.json', 'assets/brand/breakmyday-icon.png', 'server/index.js', 'server/daemon.js', 'view/mcp-app.html', 'skills/artex-codex/SKILL.md', 'skills/README.md', 'skills/SOURCE_MANIFEST.json', 'tools/catalog.json', 'tools/SOURCE_MANIFEST.json', 'tools/README.md')) {
+    foreach ($required in @('plugin.json', 'mcp.json', 'assets/brand/breakmyday-icon.png', 'server/index.js', 'server/daemon.js', 'server/knowledge.js', 'view/mcp-app.html', 'view/knowledge-app.html', 'skills/artex-codex/SKILL.md', 'skills/README.md', 'skills/SOURCE_MANIFEST.json', 'tools/catalog.json', 'tools/SOURCE_MANIFEST.json', 'tools/README.md')) {
         if ($required -notin $entries) { throw "Archive missing $required" }
     }
     foreach ($licenseFile in $requiredLicenseFiles) {

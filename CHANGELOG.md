@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.26 — 2026-12-05
+
+- Build each MCP App page independently so the Knowledge and graph HTML bundles
+  contain every script required to initialize in Codex.
+
 ## 0.7.25 — 2026-12-05
 
 - Package the dedicated Knowledge entrypoint with its updated bundled skill so

@@ -2,7 +2,7 @@ import { App, applyDocumentTheme } from "@modelcontextprotocol/ext-apps";
 import { parseKnowledgeResult, type KnowledgeEntry } from "./knowledge-data.ts";
 import "./style.css";
 
-const app = new App({ name: "BreakMyDay Knowledge", version: "0.7.25" });
+const app = new App({ name: "BreakMyDay Knowledge", version: "0.7.26" });
 const demo = new URLSearchParams(window.location.search).get("demo") === "1";
 const connection = document.querySelector<HTMLElement>("#knowledge-connection")!;
 const status = document.querySelector<HTMLElement>("#knowledge-status")!;

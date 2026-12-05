@@ -22,7 +22,7 @@ function guarded(fn: () => Record<string, unknown>) {
 
 /** A separate MCP App can open the library while an older campaign daemon runs. */
 export function createKnowledgeMcpServer(store: GraphStore, html: () => string): McpServer {
-  const server = new McpServer({ name: 'breakmyday-knowledge', version: '0.7.25' },
+  const server = new McpServer({ name: 'breakmyday-knowledge', version: '0.7.26' },
     { capabilities: { tools: {}, resources: {} } });
 
   registerAppTool(server, 'breakmyday_knowledge_library', {
