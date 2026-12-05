@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.16 — 2026-12-05
+
+- Moved graph state, worker registry, planner dispatch, and dashboard preview
+  into a persistent local daemon. MCP clients reconnect to the same daemon
+  after chat or desktop restarts without losing running jobs.
+- Added daemon health metadata and a reconnect test covering the dashboard.
+  A daemon crash still requires reconciling any interrupted worker.
+
 ## 0.7.8 — 2026-12-05
 
 - Show a specific access-program diagnostic when Codex blocks a cybersecurity

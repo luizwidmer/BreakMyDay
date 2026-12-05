@@ -6,7 +6,7 @@
   "description": "Local ARTEX-style graph state for native Codex workers",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "build": "npm run typecheck && esbuild src/stdio.ts --bundle --platform=node --format=esm --target=node26 --outfile=dist/index.js",
+    "build": "npm run typecheck && esbuild src/stdio.ts --bundle --platform=node --format=esm --target=node26 --outfile=dist/index.js && esbuild src/daemon.ts --bundle --platform=node --format=esm --target=node26 --outfile=dist/daemon.js",
     "test": "npm run build && tsx --test src/test/*.test.ts",
     "start": "node dist/index.js"
   },

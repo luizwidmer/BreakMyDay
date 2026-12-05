@@ -1,18 +1,21 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { basename, join, resolve, sep } from 'node:path';
 import { test } from 'node:test';
+import { daemonEndpoint } from '../daemon-endpoint.js';
+import { stopTestDaemon } from './daemon-helper.js';
 
 test('bundled stdio server lists tools, calls health, and serves graph App resource', { timeout: 15000 }, async () => {
   const dir = mkdtempSync(join(process.cwd(), '.test-tmp-'));
   const target = resolve(dir);
   const root = resolve(process.cwd()) + sep;
   if (!target.startsWith(root) || !basename(target).startsWith('.test-tmp-')) throw new Error('unsafe test target');
+  const database = join(dir, 'state.sqlite');
   const child = spawn(process.execPath, [join(process.cwd(), 'dist', 'index.js')], {
-    cwd: process.cwd(), env: { ...process.env, ARTEX_STATE_DB: join(dir, 'state.sqlite') },
+    cwd: process.cwd(), env: { ...process.env, ARTEX_STATE_DB: database, ARTEX_DAEMON_TEST_MODE: '1' },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   let stderr = '';
@@ -152,6 +155,7 @@ test('bundled stdio server lists tools, calls health, and serves graph App resou
     child.kill();
     await exit;
     lines.close();
+    if (existsSync(daemonEndpoint(database).descriptorPath)) await stopTestDaemon(database);
     rmSync(target, { recursive: true, force: true });
   }
 });

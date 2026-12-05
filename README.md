@@ -123,13 +123,16 @@ say **“go back and find more.”**
 - The plugin runs a local stdio MCP server. Graph state is SQLite at
   `%LOCALAPPDATA%/ARTEX-Codex/state.sqlite` on Windows; set `ARTEX_STATE_DB`
   to an absolute path to use another database.
+- Its stdio entrypoint connects to a persistent local daemon. The daemon owns
+  the graph, worker registry, planner dispatch, and dashboard preview, so a
+  chat or MCP connection can reopen the same running jobs and live view.
 - Native OpenAI planner and worker assignments use Codex app-server sessions.
   External provider profiles use separate Codex workers and a bounded local
   proxy that adds the saved key without exposing it in child arguments or the
   environment.
-- Worker jobs are process-local and cannot resume after a plugin process
-  restart. Saved graph state and owned result notes remain available for
-  reconciliation. Avoid upgrading during active jobs.
+- The daemon survives Codex MCP connection and desktop restarts. A daemon crash
+  still interrupts child workers; saved graph state and owned result notes
+  remain available for reconciliation. Avoid replacing the daemon during active jobs.
 - The local `artex_dashboard_preview` tool is a fallback for hosts that
   cannot render MCP Apps. While its preview server is running, the bare
   `127.0.0.1:<port>` address redirects to a fresh dashboard session. The MCP

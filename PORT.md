@@ -50,8 +50,9 @@ original-proof review requirements belong to the live program and workspace.
 
 - A Codex host may need the localhost panel to display the graph; MCP App
   mounting varies by host.
-- Jobs are process-local. Persisted graph transitions do not resume a child
-  worker after the plugin restarts.
+- A local daemon owns worker jobs and dashboard state across MCP connection and
+  Codex desktop restarts. A daemon crash still interrupts child workers;
+  persisted graph transitions do not restart them automatically.
 - This plugin does not automatically record all network traffic or reproduce
   ARTEX's container egress isolation, background scheduler, admin console,
   traffic viewer, report editor, or PostgreSQL history migration.

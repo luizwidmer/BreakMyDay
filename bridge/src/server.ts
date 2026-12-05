@@ -61,19 +61,33 @@ function graphHtml(): string {
   throw new Error('BreakMyDay graph view is missing; build the view and package view/mcp-app.html');
 }
 
-export function createMcpServer(store: GraphStore): McpServer {
-  const server = new McpServer({ name: 'artex-codex', version: '0.7.15' }, { capabilities: { tools: {}, resources: {} } });
+export interface RuntimeServices {
+  workers: ObservedWorkers;
+  plannerDispatch: PlannerDispatch;
+  preview: GraphPreview;
+  graphTemplate: () => string;
+  persistent: boolean;
+}
+
+export function createRuntimeServices(store: GraphStore, persistent = false): RuntimeServices {
   const workers = new ObservedWorkers(store, new ExternalWorkerManager(store));
   const plannerDispatch = new PlannerDispatch(store, workers);
   let viewHtml: string | undefined;
-  const pinnedGraphHtml = () => viewHtml ??= graphHtml();
-  const preview = new GraphPreview(store, pinnedGraphHtml, workers);
+  const graphTemplate = () => viewHtml ??= graphHtml();
+  const preview = new GraphPreview(store, graphTemplate, workers);
+  return { workers, plannerDispatch, preview, graphTemplate, persistent };
+}
+
+export function createMcpServer(store: GraphStore, services = createRuntimeServices(store)): McpServer {
+  const server = new McpServer({ name: 'artex-codex', version: '0.7.16' }, { capabilities: { tools: {}, resources: {} } });
+  const { workers, plannerDispatch, preview, graphTemplate } = services;
 
   server.registerTool('artex_health', {
     title: 'BreakMyDay local state health',
     description: 'Check local graph storage and external Codex harness availability. Workers start only on explicit dispatch.',
     inputSchema: z.object({}), annotations: localRead,
-  }, async () => result({ ok: true, plugin_version: '0.7.15', storage: 'local SQLite',
+  }, async () => result({ ok: true, plugin_version: '0.7.16', storage: 'local SQLite',
+    persistent_daemon: services.persistent, ...(services.persistent ? { daemon_pid: process.pid } : {}),
     autonomous_execution: false, external_workers_available: workers.available() }));
 
   server.registerTool('artex_create_task', {
@@ -383,7 +397,7 @@ export function createMcpServer(store: GraphStore): McpServer {
 
   registerAppResource(server, 'BreakMyDay graphs', graphUri, {
     description: 'Read-only exploration and asset coverage graph viewer for local BreakMyDay Codex state.',
-  }, async () => ({ contents: [{ uri: graphUri, mimeType: RESOURCE_MIME_TYPE, text: pinnedGraphHtml(),
+  }, async () => ({ contents: [{ uri: graphUri, mimeType: RESOURCE_MIME_TYPE, text: graphTemplate(),
     _meta: { 'openai/ui': { availableDisplayModes: ['fullscreen', 'inline'] } },
   }] }));
 

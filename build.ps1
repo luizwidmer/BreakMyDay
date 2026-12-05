@@ -19,8 +19,9 @@ foreach ($sourceRoot in @($bridgeRoot, $viewRoot)) {
 }
 
 $bridgeBundle = Join-Path $bridgeRoot 'dist/index.js'
+$daemonBundle = Join-Path $bridgeRoot 'dist/daemon.js'
 $viewBundle = Join-Path $viewRoot 'dist/mcp-app.html'
-foreach ($artifact in @($bridgeBundle, $viewBundle)) {
+foreach ($artifact in @($bridgeBundle, $daemonBundle, $viewBundle)) {
     if (-not (Test-Path -LiteralPath $artifact)) { throw "Missing build artifact: $artifact" }
 }
 
@@ -31,6 +32,7 @@ $projectLicense = Join-Path $projectRoot 'LICENSE'
 if (-not (Test-Path -LiteralPath $projectLicense -PathType Leaf)) { throw 'Missing project LICENSE' }
 Copy-Item -LiteralPath $projectLicense -Destination (Join-Path $pluginRoot 'LICENSE') -Force
 Copy-Item -LiteralPath $bridgeBundle -Destination (Join-Path $serverDir 'index.js') -Force
+Copy-Item -LiteralPath $daemonBundle -Destination (Join-Path $serverDir 'daemon.js') -Force
 Copy-Item -LiteralPath $viewBundle -Destination (Join-Path $pluginViewDir 'mcp-app.html') -Force
 $bridgeNotices = Join-Path $bridgeRoot 'THIRD_PARTY_NOTICES.md'
 if (Test-Path -LiteralPath $bridgeNotices) {
@@ -197,7 +199,7 @@ Add-Type -AssemblyName System.IO.Compression
 $zip = [System.IO.Compression.ZipFile]::OpenRead($archive)
 try {
     $entries = @($zip.Entries | ForEach-Object FullName)
-    foreach ($required in @('plugin.json', 'mcp.json', 'assets/brand/breakmyday-icon.png', 'server/index.js', 'view/mcp-app.html', 'skills/artex-codex/SKILL.md', 'skills/README.md', 'skills/SOURCE_MANIFEST.json', 'tools/catalog.json', 'tools/SOURCE_MANIFEST.json', 'tools/README.md')) {
+    foreach ($required in @('plugin.json', 'mcp.json', 'assets/brand/breakmyday-icon.png', 'server/index.js', 'server/daemon.js', 'view/mcp-app.html', 'skills/artex-codex/SKILL.md', 'skills/README.md', 'skills/SOURCE_MANIFEST.json', 'tools/catalog.json', 'tools/SOURCE_MANIFEST.json', 'tools/README.md')) {
         if ($required -notin $entries) { throw "Archive missing $required" }
     }
     foreach ($licenseFile in $requiredLicenseFiles) {
