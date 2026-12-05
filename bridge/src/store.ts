@@ -370,6 +370,30 @@ export class GraphStore {
       worker_access_program: row.worker_access_program,
       paused: row.status === 'paused' }));
   }
+  dashboard(): { tasks: Row[] } {
+    const counts = this.db.prepare(`SELECT task_id,
+      SUM(CASE WHEN kind='intent' AND state='running' THEN 1 ELSE 0 END) AS running_intents,
+      SUM(CASE WHEN kind='intent' AND state='open' THEN 1 ELSE 0 END) AS queued_intents,
+      SUM(CASE WHEN kind='finding' AND state='confirmed' THEN 1 ELSE 0 END) AS confirmed_findings,
+      MAX(updated_at) AS last_graph_at
+      FROM graph_nodes GROUP BY task_id`).all().map(asRow);
+    const byTask = new Map(counts.map(row => [String(row.task_id), row]));
+    const tasks: Row[] = this.listTasks(200).map(task => {
+      const count = byTask.get(String(task.id));
+      return { ...task,
+        running_intents: Number(count?.running_intents ?? 0),
+        queued_intents: Number(count?.queued_intents ?? 0),
+        confirmed_findings: Number(count?.confirmed_findings ?? 0),
+        last_activity_at: String(count?.last_graph_at ?? task.updated_at) };
+    });
+    tasks.sort((a, b) => {
+      const rank = (status: unknown) => status === 'open' ? 0 : status === 'paused' ? 1 : 2;
+      return rank(a.status) - rank(b.status)
+        || String(b.last_activity_at).localeCompare(String(a.last_activity_at))
+        || Number(b.id) - Number(a.id);
+    });
+    return { tasks };
+  }
   listProviderProfiles(): Row[] {
     return this.db.prepare('SELECT id,name,base_url,model,secret_blob IS NOT NULL AS has_api_key,version,created_at,updated_at FROM provider_profiles ORDER BY name,id LIMIT 100')
       .all().map(asRow).map(row => ({ ...row, has_api_key: row.has_api_key === 1 }));

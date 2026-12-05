@@ -71,7 +71,9 @@ export class GraphPreview {
     private readonly workers?: ObservedWorkers,
     private readonly confirm: (message: string) => Promise<boolean> = confirmLocalAction) {}
 
-  async open(taskId: string): Promise<{ task_id: string; url: string; expires_at: string; read_only: false }> {
+  async open(requestedTaskId?: string): Promise<{ task_id: string; url: string; expires_at: string; read_only: false }> {
+    const taskId = requestedTaskId ?? String(this.store.dashboard().tasks[0]?.id ?? '');
+    if (!taskId) throw new Error('Create a BreakMyDay task before opening the local dashboard');
     this.store.explorationGraph(taskId);
     this.store.coverageGraph(taskId);
     if (!this.server) await this.listen();
@@ -164,6 +166,7 @@ export class GraphPreview {
       return;
     }
     if (req.method === 'GET' && route === 'state') return json(res, 200, this.state(url, link));
+    if (req.method === 'GET' && route === 'dashboard') return json(res, 200, this.store.dashboard());
     if (req.method === 'GET' && route === 'exploration') return json(res, 200,
       this.store.explorationGraph(this.selectedTask(url, link)));
     if (req.method === 'GET' && route === 'coverage') return json(res, 200,

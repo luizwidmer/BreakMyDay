@@ -8,13 +8,15 @@ adapts parts of ARTEX v0.7.1's graph UI under its separate MIT frontend license.
 BreakMyDay is an independent implementation; it does not run the ARTEX server,
 database, containers, or workers.
 
-The graph shows research goals, intents, evidence-backed facts, findings, and
-asset coverage; separate Findings and Activity views make results easier to
-review. A Settings panel selects planner and worker models, provider
+The central dashboard lists every task with its status, running and queued
+intents, confirmed findings, and direct links to its live views. The graph
+shows research goals, intents, evidence-backed facts, findings, and asset
+coverage; separate Findings and Activity views make results easier to review.
+A Settings panel selects planner and worker models, provider
 profiles, and each OpenAI worker's Standard or Daybreak Blue program. An intent
 can override the task's worker model and program. New tasks start paused, and
-creating or viewing a task never launches research. Live graph, Findings, and
-Activity views check for changes every 2.5 seconds while visible, preserving
+creating or viewing a task never launches research. The dashboard, graph,
+Findings, and Activity views check for changes every 2.5 seconds while visible, preserving
 the current exploration layout and coverage viewport.
 Separate intents can run in parallel with a task limit visible in Settings.
 Every planner launch receives the current limit, active count, and free slots
@@ -67,6 +69,11 @@ pauses dispatch at the first verified finding, and reports it here. Say “go ba
 and find more” to resume after that pause. This relay runs while the chat is
 active; it is not an unattended scheduler or a promise that a vulnerability
 exists.
+
+Open BreakMyDay with `artex_dashboard` in a host that supports MCP Apps, or
+call `artex_graph_preview` without a task ID and open its returned local URL in
+Codex. The dashboard chooses the active task automatically and lets you switch
+to another task's graph, findings, activity, or settings without finding its ID.
 
 The **Model settings** view is available when you want to change routing:
 

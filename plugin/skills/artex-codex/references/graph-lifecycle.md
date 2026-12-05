@@ -22,15 +22,20 @@ The separate asset graph uses `artex_upsert_asset`, `artex_add_asset_edge`, `art
 
 ## View the graph in the app
 
-In a local Codex project chat, call `artex_graph_preview` for the task and open
-its returned loopback URL with `mcp__codex_app__open_in_codex` using
-`target: { type: "browser", url: returned_url }`. The preview is read-only and
-runs from the local plugin process; graph data and worker execution remain
-separate. `artex_exploration_graph` and `artex_coverage_graph` provide structured
-data for reasoning but do not themselves launch a Codex browser panel. In a
-ChatGPT host that supports MCP Apps, those graph tools attach the packaged UI
-resource instead. Do not claim a graph was visually displayed until the host
-panel has actually opened and rendered it.
+In a local Codex project chat, call `artex_graph_preview` without a task ID to
+open the central dashboard, then open its returned loopback URL with
+`mcp__codex_app__open_in_codex` using
+`target: { type: "browser", url: returned_url }`. The dashboard lists every
+task, prioritizes open tasks, and links to each task's live exploration graph,
+asset coverage, findings, activity, and model settings. If the app queues the
+panel instead of displaying it, use the available in-app browser to visibly
+open the returned local URL. The graph display is read-only; settings actions
+remain explicit user controls. Graph data and worker execution remain separate.
+`artex_exploration_graph` and `artex_coverage_graph` provide structured data
+for reasoning but do not themselves launch a Codex browser panel. In a ChatGPT
+host that supports MCP Apps, call `artex_dashboard` to open the packaged UI
+without guessing a task ID. Do not claim a dashboard or graph was visually
+displayed until the host panel has actually opened and rendered it.
 
 Use `artex_append_activity` for concise assignment, controls, observed state, and pause/stop decisions; use `artex_list_activity` to reconcile a resumed chat. The target-specific attempt ledger remains authoritative and needs the full result, including negatives and limits.
 

@@ -13,6 +13,8 @@ test('localhost graph preview is current and limited to its token', async () => 
   try {
     const task = store.createTask({ name: 'Offline preview', description: 'synthetic', goal: 'Display only',
       mode: 'offline', actor: 'test', provenance: 'synthetic' });
+    const defaultLink = await preview.open();
+    assert.equal(defaultLink.task_id, task.id);
     const link = await preview.open(String(task.id));
     assert.match(link.url, /^http:\/\/127\.0\.0\.1:\d+\/graph\/[A-Za-z0-9_-]{32}$/);
     const first = await fetch(link.url);
@@ -29,6 +31,19 @@ test('localhost graph preview is current and limited to its token', async () => 
       actor: 'test', provenance: 'synthetic' });
     const otherTask = store.createTask({ name: 'Other task', description: 'synthetic', goal: 'Separate activity',
       mode: 'offline', actor: 'test', provenance: 'synthetic' });
+    const running = store.addNode({ task_id: String(task.id), kind: 'intent', state: 'running',
+      payload: { summary: 'Trace a synthetic boundary' }, actor: 'test', provenance: 'synthetic' });
+    store.addNode({ task_id: String(task.id), kind: 'finding', state: 'confirmed',
+      payload: { summary: 'Synthetic confirmed effect' }, actor: 'test', provenance: 'synthetic' });
+    assert.equal(store.getNode(String(task.id), String(running.id)).state, 'running');
+    const overview = await fetch(`${link.url}/api/dashboard`);
+    assert.equal(overview.status, 200);
+    const dashboard = await overview.json() as { tasks: Array<{ id: string; running_intents: number;
+      confirmed_findings: number }> };
+    assert.equal(dashboard.tasks.length, 2);
+    const campaign = dashboard.tasks.find(item => item.id === task.id);
+    assert.equal(campaign?.running_intents, 1);
+    assert.equal(campaign?.confirmed_findings, 1);
     store.appendActivity({ task_id: String(otherTask.id), kind: 'test_event', summary: 'second task activity',
       actor: 'test', provenance: 'synthetic' });
     const activity = await fetch(`${link.url}/api/activity`);

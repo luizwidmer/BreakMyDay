@@ -3,20 +3,21 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>BreakMyDay graphs</title>
+    <title>BreakMyDay dashboard</title>
   </head>
   <body>
     <main class="app-shell">
       <header class="topbar">
         <div>
           <div class="eyebrow">BREAKMYDAY WORKBENCH</div>
-          <h1>Research graphs</h1>
+          <h1>Research dashboard</h1>
         </div>
         <div id="state" class="state">Waiting for BreakMyDay data</div>
       </header>
       <div class="toolbar">
         <div class="tabs" role="tablist" aria-label="BreakMyDay view">
-          <button id="exploration-tab" class="active" type="button" role="tab" aria-selected="true">Exploration graph</button>
+          <button id="dashboard-tab" class="active" type="button" role="tab" aria-selected="true">Dashboard</button>
+          <button id="exploration-tab" type="button" role="tab" aria-selected="false">Exploration graph</button>
           <button id="coverage-tab" type="button" role="tab" aria-selected="false">Asset coverage</button>
           <button id="findings-tab" type="button" role="tab" aria-selected="false">Findings</button>
           <button id="activity-tab" type="button" role="tab" aria-selected="false">Activity</button>
@@ -31,7 +32,16 @@
         <button id="refresh" type="button" class="secondary">Refresh</button>
       </div>
       <div id="truncation" class="truncation" role="status" hidden></div>
-      <section class="graph-area" aria-label="BreakMyDay graph">
+      <section id="dashboard-area" class="dashboard-area" aria-label="BreakMyDay task dashboard">
+        <div class="dashboard-heading">
+          <div><div class="eyebrow">ALL RESEARCH TASKS</div><h2>Choose a task</h2>
+            <p>Open its live graph, findings, activity, or model settings from one place.</p></div>
+          <label for="dashboard-search">Find task<input id="dashboard-search" type="search" placeholder="Search name, goal, or status" /></label>
+        </div>
+        <div id="dashboard-summary" class="dashboard-summary" role="status">Loading tasks…</div>
+        <div id="dashboard-tasks" class="dashboard-tasks" aria-live="polite"></div>
+      </section>
+      <section class="graph-area" aria-label="BreakMyDay graph" hidden>
         <div id="graph"></div>
         <div id="coverage-legend" class="coverage-legend" hidden>
           <div id="coverage-stats" class="coverage-stats"></div>

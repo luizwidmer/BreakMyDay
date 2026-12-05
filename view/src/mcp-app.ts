@@ -41,6 +41,11 @@ function explorationFixture() {
   return demoDigest ? foldedDigestDemo : demoCapped ? cappedExplorationDemo : explorationDemo;
 }
 const appShell = document.querySelector<HTMLElement>(".app-shell")!;
+const dashboardArea = document.querySelector<HTMLElement>("#dashboard-area")!;
+const dashboardSummary = document.querySelector<HTMLElement>("#dashboard-summary")!;
+const dashboardTasks = document.querySelector<HTMLElement>("#dashboard-tasks")!;
+const dashboardSearch = document.querySelector<HTMLInputElement>("#dashboard-search")!;
+const dashboardTab = document.querySelector<HTMLButtonElement>("#dashboard-tab")!;
 const graphArea = document.querySelector<HTMLElement>(".graph-area")!;
 const graphElement = document.querySelector<HTMLDivElement>("#graph")!;
 const emptyElement = document.querySelector<HTMLDivElement>("#empty")!;
@@ -79,7 +84,7 @@ const coverageStats = document.querySelector<HTMLElement>("#coverage-stats")!;
 let taskId = "";
 let mode: GraphKind = "exploration";
 type ViewMode = GraphKind | "findings" | "activity";
-let activeTab: ViewMode | "settings" = "exploration";
+let activeTab: ViewMode | "settings" | "dashboard" = "dashboard";
 let graph: Core | null = null;
 let flowRoot: Root | null = null;
 let lineageRoot: Root | null = null;
@@ -98,6 +103,12 @@ let liveFailures = 0;
 let findingsSignature = "";
 let selectedFindingId = "";
 let findingsTaskId = "";
+type DashboardTask = { id: string; name: string; goal: string; mode: string; status: string;
+  plannerModel: string; workerModel: string; workerLimit: number; running: number;
+  queued: number; findings: number; lastActivityAt: string };
+let dashboardItems: DashboardTask[] = [];
+let dashboardSignature = "";
+let dashboardLoading = false;
 
 function setDisplayMode(fullscreen: boolean): void {
   appShell.classList.toggle("fullscreen", fullscreen);
@@ -136,12 +147,31 @@ function statusText(data: GraphSnapshot): string {
 }
 
 function updateTabs(): void {
-  for (const [button, selected] of [[explorationTab, activeTab === "exploration"], [coverageTab, activeTab === "coverage"],
+  for (const [button, selected] of [[dashboardTab, activeTab === "dashboard"],
+    [explorationTab, activeTab === "exploration"], [coverageTab, activeTab === "coverage"],
     [findingsTab, activeTab === "findings"], [activityTab, activeTab === "activity"],
     [settingsTab, activeTab === "settings"]] as const) {
     button.classList.toggle("active", selected);
     button.setAttribute("aria-selected", String(selected));
   }
+}
+
+function showDashboardArea(): void {
+  activeTab = "dashboard";
+  settingsPanel.hide();
+  clearFindingLineage();
+  appShell.classList.remove("settings-view", "findings-view", "activity-view");
+  appShell.classList.add("dashboard-view");
+  dashboardArea.hidden = false;
+  graphArea.hidden = true;
+  findingsArea.hidden = true;
+  activityArea.hidden = true;
+  settingsArea.hidden = true;
+  searchLabel.hidden = true;
+  fitButton.hidden = true;
+  refreshButton.hidden = false;
+  truncationElement.hidden = true;
+  updateTabs();
 }
 
 function showGraphArea(selectedMode: GraphKind): void {
@@ -151,6 +181,8 @@ function showGraphArea(selectedMode: GraphKind): void {
   appShell.classList.remove("settings-view");
   appShell.classList.remove("findings-view");
   appShell.classList.remove("activity-view");
+  appShell.classList.remove("dashboard-view");
+  dashboardArea.hidden = true;
   graphArea.hidden = false;
   findingsArea.hidden = true;
   activityArea.hidden = true;
@@ -167,6 +199,8 @@ function showFindingsArea(): void {
   appShell.classList.remove("settings-view");
   appShell.classList.add("findings-view");
   appShell.classList.remove("activity-view");
+  appShell.classList.remove("dashboard-view");
+  dashboardArea.hidden = true;
   graphArea.hidden = true;
   findingsArea.hidden = false;
   activityArea.hidden = true;
@@ -183,6 +217,8 @@ function showActivityArea(): void {
   clearFindingLineage();
   appShell.classList.remove("settings-view", "findings-view");
   appShell.classList.add("activity-view");
+  appShell.classList.remove("dashboard-view");
+  dashboardArea.hidden = true;
   graphArea.hidden = true;
   findingsArea.hidden = true;
   activityArea.hidden = false;
@@ -251,12 +287,155 @@ const settingsPanel = new SettingsPanel(settingsTransport, (selectedTaskId, prev
   }
 });
 
+function dashboardTask(value: unknown): DashboardTask | null {
+  if (!value || typeof value !== "object") return null;
+  const row = value as Record<string, unknown>;
+  const id = String(row.id ?? "");
+  if (!id) return null;
+  const number = (input: unknown): number => {
+    const result = Number(input);
+    return Number.isSafeInteger(result) && result >= 0 ? result : 0;
+  };
+  return { id, name: String(row.name ?? `Task #${id}`), goal: String(row.goal ?? ""),
+    mode: String(row.mode ?? ""), status: String(row.status ?? "unknown"),
+    plannerModel: String(row.planner_model ?? "inherit"), workerModel: String(row.worker_model ?? "inherit"),
+    workerLimit: number(row.max_parallel_workers), running: number(row.running_intents),
+    queued: number(row.queued_intents), findings: number(row.confirmed_findings),
+    lastActivityAt: String(row.last_activity_at ?? row.updated_at ?? "") };
+}
+
+async function readDashboard(): Promise<DashboardTask[]> {
+  let result: unknown;
+  if (previewMode) {
+    const response = await fetch(`${window.location.pathname}/api/dashboard`,
+      { credentials: "same-origin", cache: "no-store" });
+    result = await response.json();
+    if (!response.ok) throw new Error(`Local dashboard request failed (${response.status}).`);
+  } else if (offlineMode || demoMode) {
+    const state = await settingsTransport.read(taskId);
+    result = { tasks: state.tasks };
+  } else {
+    result = await app.callServerTool({ name: "artex_dashboard", arguments: {} });
+  }
+  const data = toolObject(result) ?? result as Record<string, unknown>;
+  if (!Array.isArray(data?.tasks)) throw new Error("BreakMyDay did not return a task list.");
+  return data.tasks.map(dashboardTask).filter((item): item is DashboardTask => item !== null);
+}
+
+function dashboardButton(label: string, task: DashboardTask, view: ViewMode | "settings"): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = label;
+  button.addEventListener("click", () => {
+    taskId = task.id;
+    if (previewMode) {
+      const next = new URL(window.location.href);
+      next.searchParams.set("task_id", task.id);
+      window.history.replaceState(null, "", next.pathname + next.search);
+    }
+    if (view === "settings") void showSettings();
+    else void load(view);
+  });
+  return button;
+}
+
+function renderDashboard(): void {
+  const open = dashboardItems.filter(item => item.status === "open").length;
+  const running = dashboardItems.reduce((sum, item) => sum + item.running, 0);
+  const findings = dashboardItems.reduce((sum, item) => sum + item.findings, 0);
+  dashboardSummary.textContent = `${dashboardItems.length} task${dashboardItems.length === 1 ? "" : "s"} · ${open} open · ${running} running intent${running === 1 ? "" : "s"} · ${findings} confirmed finding${findings === 1 ? "" : "s"}`;
+  const query = dashboardSearch.value.trim().toLowerCase();
+  const items = dashboardItems.filter(item => !query || [item.name, item.goal, item.mode, item.status, item.id]
+    .some(value => value.toLowerCase().includes(query)));
+  dashboardTasks.replaceChildren();
+  if (!items.length) {
+    const empty = document.createElement("p");
+    empty.className = "dashboard-empty";
+    empty.textContent = dashboardItems.length ? "No tasks match this search." : "No tasks yet. Open Model settings to create a paused task.";
+    dashboardTasks.append(empty);
+    return;
+  }
+  for (const task of items) {
+    const card = document.createElement("article");
+    card.className = "dashboard-card";
+    card.dataset.status = task.status;
+    const head = document.createElement("div");
+    head.className = "dashboard-card-head";
+    const title = document.createElement("h3");
+    title.textContent = task.name;
+    const status = document.createElement("span");
+    status.className = "dashboard-card-status";
+    status.textContent = task.status;
+    head.append(title, status);
+    const goal = document.createElement("p");
+    goal.className = "dashboard-card-goal";
+    goal.textContent = task.goal || "No goal recorded.";
+    const meta = document.createElement("div");
+    meta.className = "dashboard-card-meta";
+    for (const label of [`#${task.id}`, task.mode, `Planner ${task.plannerModel}`, `Workers ${task.workerModel}`]) {
+      const chip = document.createElement("span");
+      chip.textContent = label;
+      meta.append(chip);
+    }
+    const stats = document.createElement("div");
+    stats.className = "dashboard-card-stats";
+    for (const [value, label] of [[task.running, "running"], [task.queued, "queued"],
+      [task.findings, "findings"], [task.workerLimit, "worker limit"]] as const) {
+      const span = document.createElement("span");
+      const strong = document.createElement("strong");
+      strong.textContent = String(value);
+      span.append(strong, ` ${label}`);
+      stats.append(span);
+    }
+    const actions = document.createElement("div");
+    actions.className = "dashboard-card-actions";
+    actions.append(dashboardButton("Exploration graph", task, "exploration"),
+      dashboardButton("Asset coverage", task, "coverage"),
+      dashboardButton("Findings", task, "findings"),
+      dashboardButton("Activity", task, "activity"),
+      dashboardButton("Models", task, "settings"));
+    card.append(head, goal, meta, stats, actions);
+    dashboardTasks.append(card);
+  }
+}
+
+async function refreshDashboard(force = false): Promise<void> {
+  if (dashboardLoading) return;
+  dashboardLoading = true;
+  try {
+    const items = await readDashboard();
+    if (activeTab !== "dashboard") return;
+    const signature = JSON.stringify(items);
+    if (force || signature !== dashboardSignature) {
+      dashboardSignature = signature;
+      dashboardItems = items;
+      renderDashboard();
+    }
+    stateElement.textContent = "All local tasks · live";
+    stateElement.classList.remove("error");
+    summaryElement.textContent = `Dashboard · ${items.length} task${items.length === 1 ? "" : "s"}`;
+  } catch (error) {
+    if (activeTab !== "dashboard") return;
+    const message = error instanceof Error ? error.message : "Unable to load tasks.";
+    stateElement.textContent = "Dashboard unavailable";
+    stateElement.classList.add("error");
+    dashboardSummary.textContent = message;
+  } finally { dashboardLoading = false; }
+}
+
+async function showDashboard(): Promise<void> {
+  showDashboardArea();
+  await refreshDashboard(true);
+}
+
 async function showSettings(): Promise<void> {
   activeTab = "settings";
   clearFindingLineage();
   appShell.classList.add("settings-view");
   appShell.classList.remove("findings-view");
   appShell.classList.remove("activity-view");
+  appShell.classList.remove("dashboard-view");
+  dashboardArea.hidden = true;
   graphArea.hidden = true;
   findingsArea.hidden = true;
   activityArea.hidden = true;
@@ -881,12 +1060,16 @@ async function load(selectedView: ViewMode): Promise<void> {
 }
 
 async function refreshLive(): Promise<void> {
-  if (liveRunning || pending || document.hidden || !taskId || activeTab === "settings" ||
+  if (liveRunning || pending || document.hidden || (!taskId && activeTab !== "dashboard") || activeTab === "settings" ||
       demoMode || (offlineMode && !previewMode)) return;
   liveRunning = true;
   const requestedTaskId = taskId;
   const requestedView = activeTab;
   try {
+    if (requestedView === "dashboard") {
+      await refreshDashboard();
+      return;
+    }
     if (requestedView === "activity") {
       let result: unknown;
       if (previewMode) {
@@ -959,13 +1142,15 @@ document.addEventListener("visibilitychange", () => {
   } else scheduleLive(0);
 });
 
+dashboardTab.addEventListener("click", () => { void showDashboard(); });
 explorationTab.addEventListener("click", () => { void load("exploration"); });
 coverageTab.addEventListener("click", () => { void load("coverage"); });
 findingsTab.addEventListener("click", () => { void load("findings"); });
 activityTab.addEventListener("click", () => { void load("activity"); });
 settingsTab.addEventListener("click", () => { void showSettings(); });
 document.querySelector<HTMLButtonElement>("#refresh")!.addEventListener("click", () => {
-  void load(activeTab === "findings" || activeTab === "activity" ? activeTab : mode);
+  if (activeTab === "dashboard") void refreshDashboard(true);
+  else void load(activeTab === "findings" || activeTab === "activity" ? activeTab : mode);
 });
 if (offlineMode && !previewMode) document.querySelector<HTMLButtonElement>("#refresh")!.textContent = "Redraw";
 document.querySelector<HTMLButtonElement>("#fit")!.addEventListener("click", () => {
@@ -993,6 +1178,7 @@ fullscreenButton.addEventListener("click", async () => {
 });
 document.querySelector<HTMLButtonElement>("#close-details")!.addEventListener("click", () => { detailsElement.hidden = true; });
 searchElement.addEventListener("input", applySearch);
+dashboardSearch.addEventListener("input", renderDashboard);
 activitySearch.addEventListener("input", drawActivityList);
 
 app.ontoolinput = (input) => {
@@ -1000,7 +1186,7 @@ app.ontoolinput = (input) => {
   if (typeof args?.task_id === "string" || typeof args?.task_id === "number") taskId = String(args.task_id);
 };
 app.ontoolresult = (result) => {
-  if (pending || liveRunning || activeTab === "settings" || activeTab === "activity") return;
+  if (pending || liveRunning || activeTab === "settings" || activeTab === "activity" || activeTab === "dashboard") return;
   const envelope = toolObject(result);
   const graphResult = envelope?.data && typeof envelope.data === "object"
     ? envelope.data as Record<string, unknown> : envelope;
@@ -1035,7 +1221,7 @@ if (offlineMode) {
     try {
       const initial = parseGraphResult(offlineGraphs.exploration, "exploration");
       taskId = initial.taskId;
-      draw(initial);
+      void showDashboard();
     } catch (error) {
       offlineError = error instanceof Error ? error.message : "The offline snapshot is invalid.";
     }
@@ -1051,9 +1237,10 @@ if (offlineMode) {
   taskId = "demo-1";
   const initialView = new URLSearchParams(window.location.search).get("view");
   if (initialView === "findings" || initialView === "activity") void load(initialView);
-  else draw(parseGraphResult(explorationFixture(), "exploration"));
+  else if (initialView === "exploration" || initialView === "coverage") void load(initialView);
+  else void showDashboard();
 } else {
-  void app.connect().then(() => { scheduleLive(); }).catch((error) => {
+  void app.connect().then(() => { void showDashboard(); scheduleLive(); }).catch((error) => {
     stateElement.textContent = "View disconnected";
     stateElement.classList.add("error");
     emptyElement.textContent = error instanceof Error ? error.message : "Could not connect to host.";

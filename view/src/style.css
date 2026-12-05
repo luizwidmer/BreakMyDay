@@ -41,6 +41,30 @@ h1 { margin: 3px 0 0; font-size: 20px; letter-spacing: -.025em; }
 .search-label input { width: 100%; min-width: 80px; border: 1px solid var(--border); border-radius: 7px; padding: 7px 9px; color: var(--ink); background: var(--panel); font-size: 12px; outline: none; }
 .search-label input:focus { border-color: var(--accent); }
 .graph-area { position: relative; min-height: 0; flex: 1; overflow: hidden; background: #f0f2f7; }
+.dashboard-area { flex: 1; min-height: 0; overflow: auto; padding: 24px; background: var(--surface); }
+.dashboard-heading { display: flex; align-items: end; justify-content: space-between; gap: 18px; max-width: 1160px; margin: 0 auto 18px; }
+.dashboard-heading h2 { margin: 4px 0 5px; font-size: 23px; letter-spacing: -.025em; }
+.dashboard-heading p { margin: 0; color: var(--muted); font-size: 12px; }
+.dashboard-heading label { display: grid; gap: 5px; min-width: min(300px, 100%); color: var(--muted); font-size: 11px; }
+.dashboard-heading input { width: 100%; min-height: 35px; padding: 7px 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--panel); color: var(--ink); font-size: 12px; }
+.dashboard-summary { max-width: 1160px; margin: 0 auto 14px; color: var(--muted); font-size: 12px; }
+.dashboard-tasks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 14px; max-width: 1160px; margin: 0 auto; }
+.dashboard-card { display: flex; flex-direction: column; min-width: 0; padding: 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); box-shadow: 0 2px 9px #0f172a0c; }
+.dashboard-card[data-status="open"] { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+.dashboard-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.dashboard-card h3 { margin: 0; font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
+.dashboard-card-status { flex: none; padding: 4px 8px; border-radius: 999px; background: var(--surface); color: var(--muted); font-size: 10px; font-weight: 700; text-transform: capitalize; }
+.dashboard-card[data-status="open"] .dashboard-card-status { background: color-mix(in srgb, var(--accent) 13%, var(--panel)); color: var(--accent); }
+.dashboard-card-goal { margin: 11px 0; color: var(--muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.dashboard-card-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
+.dashboard-card-meta span { padding: 4px 7px; border: 1px solid var(--border); border-radius: 6px; color: var(--muted); background: var(--surface); font-size: 10px; }
+.dashboard-card-stats { display: flex; flex-wrap: wrap; gap: 13px; margin: 14px 0 12px; color: var(--ink); font-size: 11px; }
+.dashboard-card-stats strong { font-size: 15px; }
+.dashboard-card-actions { display: flex; flex-wrap: wrap; gap: 7px; padding-top: 12px; border-top: 1px solid var(--border); }
+.dashboard-card-actions button { padding: 7px 9px; border: 1px solid var(--border); border-radius: 7px; color: var(--ink); background: var(--surface); font-size: 11px; }
+.dashboard-card-actions button:hover { border-color: var(--accent); color: var(--accent); }
+.dashboard-empty { grid-column: 1 / -1; padding: 22px; border: 1px dashed var(--border); border-radius: 10px; color: var(--muted); background: var(--panel); font-size: 12px; }
+.dashboard-view .footer span:last-child { display: none; }
 .graph-area.coverage-mode { background: radial-gradient(circle at center, #f8fafc, #edf3f9); }
 @media (prefers-color-scheme: dark) {
   .graph-area:not(.coverage-mode) { background: #0a0a0a; }
@@ -206,6 +230,8 @@ h1 { margin: 3px 0 0; font-size: 20px; letter-spacing: -.025em; }
   .toolbar { flex-wrap: wrap; }
   .search-label { order: 2; width: 100%; flex-basis: 100%; }
   .settings-content { padding: 18px 14px 28px; }
+  .dashboard-area { padding: 16px 12px; }
+  .dashboard-heading { align-items: stretch; flex-direction: column; }
   .findings-area { padding: 16px 12px; }
   .findings-layout { grid-template-columns: 1fr; }
   .finding-lineage { min-height: 440px; }

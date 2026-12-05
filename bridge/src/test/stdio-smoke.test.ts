@@ -65,6 +65,7 @@ test('bundled stdio server lists tools, calls health, and serves graph App resou
     }
     assert.ok(names.includes('artex_set_intent_worker_model'));
     assert.ok(names.includes('artex_graph_preview'));
+    assert.ok(names.includes('artex_dashboard'));
     assert.ok(names.includes('artex_provider_profiles'));
     assert.ok(names.includes('artex_worker_result'));
     for (const tool of tools) {
