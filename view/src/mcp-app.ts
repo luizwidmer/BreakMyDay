@@ -106,6 +106,7 @@ let findingsTaskId = "";
 type DashboardTask = { id: string; name: string; goal: string; mode: string; status: string;
   plannerModel: string; workerModel: string; workerLimit: number; running: number;
   queued: number; findings: number; lastActivityAt: string; plannerRunning: boolean;
+  plannerAttention: "review" | "failed" | null; checkpointSummary: string; checkpointAt: string;
   activeIntents: Array<{ id: string; state: string; summary: string }> };
 let dashboardItems: DashboardTask[] = [];
 let dashboardSignature = "";
@@ -307,7 +308,12 @@ function dashboardTask(value: unknown): DashboardTask | null {
     workerLimit: number(row.max_parallel_workers), running: number(row.running_intents),
     queued: number(row.queued_intents), findings: number(row.confirmed_findings),
     lastActivityAt: String(row.last_activity_at ?? row.updated_at ?? ""),
-    plannerRunning: row.planner_running === true, activeIntents };
+    plannerRunning: row.planner_running === true,
+    plannerAttention: row.planner_attention === "review" || row.planner_attention === "failed"
+      ? row.planner_attention : null,
+    checkpointSummary: typeof row.checkpoint_summary === "string" ? row.checkpoint_summary.slice(0, 600) : "",
+    checkpointAt: typeof row.checkpoint_at === "string" ? row.checkpoint_at : "",
+    activeIntents };
 }
 
 async function readDashboard(): Promise<DashboardTask[]> {
@@ -352,7 +358,8 @@ function renderDashboard(): void {
   const findings = dashboardItems.reduce((sum, item) => sum + item.findings, 0);
   dashboardSummary.textContent = `${dashboardItems.length} task${dashboardItems.length === 1 ? "" : "s"} · ${open} open · ${planners} planner${planners === 1 ? "" : "s"} running · ${running} worker intent${running === 1 ? "" : "s"} running · ${findings} confirmed finding${findings === 1 ? "" : "s"}`;
   const query = dashboardSearch.value.trim().toLowerCase();
-  const items = dashboardItems.filter(item => !query || [item.name, item.goal, item.mode, item.status, item.id]
+  const items = dashboardItems.filter(item => !query || [item.name, item.goal, item.mode, item.status,
+    item.id, item.checkpointSummary]
     .some(value => value.toLowerCase().includes(query)));
   dashboardTasks.replaceChildren();
   if (!items.length) {
@@ -377,6 +384,7 @@ function renderDashboard(): void {
     const goal = document.createElement("p");
     goal.className = "dashboard-card-goal";
     goal.textContent = task.goal || "No goal recorded.";
+    goal.title = task.goal;
     const meta = document.createElement("div");
     meta.className = "dashboard-card-meta";
     for (const label of [`#${task.id}`, task.mode, `Planner ${task.plannerModel}`, `Workers ${task.workerModel}`]) {
@@ -403,6 +411,12 @@ function renderDashboard(): void {
       const planner = document.createElement("p");
       planner.textContent = "Planner is choosing the next assignments.";
       current.append(planner);
+    } else if (task.plannerAttention) {
+      const planner = document.createElement("p");
+      planner.textContent = task.plannerAttention === "failed"
+        ? "Planner stopped with an error. Main chat needs to review it."
+        : "Planner finished. Main chat needs to review its decision.";
+      current.append(planner);
     }
     if (task.activeIntents.length) {
       const list = document.createElement("ul");
@@ -422,7 +436,7 @@ function renderDashboard(): void {
         more.textContent = `${hidden} more assignment${hidden === 1 ? "" : "s"}; open Exploration graph for the full list.`;
         current.append(more);
       }
-    } else if (!task.plannerRunning) {
+    } else if (!task.plannerRunning && !task.plannerAttention) {
       const idle = document.createElement("p");
       idle.textContent = task.status === "paused" ? "Paused. No active work." : "No active job. See Activity for the latest result.";
       current.append(idle);
@@ -434,7 +448,22 @@ function renderDashboard(): void {
       dashboardButton("Findings", task, "findings"),
       dashboardButton("Activity", task, "activity"),
       dashboardButton("Models", task, "settings"));
-    card.append(head, goal, meta, stats, current, actions);
+    const checkpoint = document.createElement("section");
+    checkpoint.className = "dashboard-card-checkpoint";
+    if (task.checkpointSummary) {
+      const label = document.createElement("h4");
+      label.textContent = "Latest decision";
+      const summary = document.createElement("p");
+      summary.textContent = task.checkpointSummary;
+      checkpoint.append(label, summary);
+      if (task.checkpointAt) checkpoint.title = `Recorded ${task.checkpointAt}`;
+    }
+    const hasCurrentWork = task.plannerRunning || Boolean(task.plannerAttention) || task.activeIntents.length > 0;
+    card.append(head);
+    if (hasCurrentWork) card.append(current);
+    if (task.checkpointSummary) card.append(checkpoint);
+    if (!hasCurrentWork && !task.checkpointSummary) card.append(current);
+    card.append(goal, meta, stats, actions);
     dashboardTasks.append(card);
   }
 }

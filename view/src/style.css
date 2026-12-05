@@ -55,18 +55,21 @@ h1 { margin: 3px 0 0; font-size: 20px; letter-spacing: -.025em; }
 .dashboard-card h3 { margin: 0; font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
 .dashboard-card-status { flex: none; padding: 4px 8px; border-radius: 999px; background: var(--surface); color: var(--muted); font-size: 10px; font-weight: 700; text-transform: capitalize; }
 .dashboard-card[data-status="open"] .dashboard-card-status { background: color-mix(in srgb, var(--accent) 13%, var(--panel)); color: var(--accent); }
-.dashboard-card-goal { margin: 11px 0; color: var(--muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.dashboard-card-goal { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: 11px 0; color: var(--muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .dashboard-card-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
 .dashboard-card-meta span { padding: 4px 7px; border: 1px solid var(--border); border-radius: 6px; color: var(--muted); background: var(--surface); font-size: 10px; }
 .dashboard-card-stats { display: flex; flex-wrap: wrap; gap: 13px; margin: 14px 0 12px; color: var(--ink); font-size: 11px; }
 .dashboard-card-stats strong { font-size: 15px; }
-.dashboard-card-current { min-height: 68px; max-height: 190px; overflow: auto; margin: 0 0 12px; padding: 10px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.dashboard-card-current { min-height: 68px; max-height: 190px; overflow: auto; margin: 12px 0 0; padding: 10px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 .dashboard-card-current h4 { margin: 0 0 6px; font-size: 11px; letter-spacing: .03em; text-transform: uppercase; }
 .dashboard-card-current p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.4; }
 .dashboard-card-current ul { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
 .dashboard-card-current li { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 11px; line-height: 1.35; }
 .dashboard-card-current li span { min-width: 0; overflow-wrap: anywhere; }
 .dashboard-card-current li small { flex: none; color: var(--muted); font-size: 10px; }
+.dashboard-card-checkpoint { max-height: 160px; overflow: auto; margin: 12px 0 0; padding: 10px 11px; border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border)); border-radius: 8px; background: color-mix(in srgb, var(--accent) 5%, var(--panel)); }
+.dashboard-card-checkpoint h4 { margin: 0 0 6px; color: var(--ink); font-size: 11px; letter-spacing: .03em; text-transform: uppercase; }
+.dashboard-card-checkpoint p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
 .dashboard-card-actions { display: flex; flex-wrap: wrap; gap: 7px; padding-top: 12px; border-top: 1px solid var(--border); }
 .dashboard-card-actions button { padding: 7px 9px; border: 1px solid var(--border); border-radius: 7px; color: var(--ink); background: var(--surface); font-size: 11px; }
 .dashboard-card-actions button:hover { border-color: var(--accent); color: var(--accent); }

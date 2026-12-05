@@ -381,6 +381,10 @@ export class GraphStore {
     const activity = this.db.prepare('SELECT task_id, MAX(created_at) AS last_activity_at FROM activity GROUP BY task_id')
       .all().map(asRow);
     const activityByTask = new Map(activity.map(row => [String(row.task_id), row]));
+    const checkpoints = this.db.prepare(`SELECT a.task_id,a.summary,a.created_at FROM activity a
+      JOIN (SELECT task_id, MAX(id) AS last_id FROM activity WHERE kind='checkpoint' GROUP BY task_id) latest
+      ON latest.last_id=a.id`).all().map(asRow);
+    const checkpointByTask = new Map(checkpoints.map(row => [String(row.task_id), row]));
     const activeIntentRows = this.db.prepare(`SELECT id,state,payload FROM graph_nodes
       WHERE task_id=? AND kind='intent' AND state IN ('running','open')
       ORDER BY CASE state WHEN 'running' THEN 0 ELSE 1 END, updated_at DESC LIMIT 64`);
@@ -395,11 +399,14 @@ export class GraphStore {
         return { id: String(row.id), state: String(row.state), summary };
       });
       const lastActivity = activityByTask.get(String(task.id));
+      const checkpoint = checkpointByTask.get(String(task.id));
       return { ...task,
         running_intents: Number(count?.running_intents ?? 0),
         queued_intents: Number(count?.queued_intents ?? 0),
         confirmed_findings: Number(count?.confirmed_findings ?? 0),
         active_intents: activeIntents,
+        checkpoint_summary: checkpoint ? safeStoredText(checkpoint.summary).slice(0, 600) : null,
+        checkpoint_at: checkpoint ? String(checkpoint.created_at) : null,
         last_activity_at: [task.updated_at, count?.last_graph_at, lastActivity?.last_activity_at]
           .map(value => String(value ?? '')).sort().at(-1) };
     });

@@ -9,7 +9,9 @@ BreakMyDay is an independent implementation; it does not run the ARTEX server,
 database, containers, or workers.
 
 The central dashboard lists every task with its current planner and worker
-assignments, queued intents, confirmed findings, and direct links to its live views. The graph
+assignments, queued intents, confirmed findings, the latest reviewed decision and next step,
+and direct links to its live views. It flags planner decisions that still need main-chat review.
+The graph
 shows research goals, intents, evidence-backed facts, findings, and asset
 coverage; separate Findings and Activity views make results easier to review.
 A Settings panel selects planner and worker models, provider
