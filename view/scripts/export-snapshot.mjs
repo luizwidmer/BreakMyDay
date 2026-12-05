@@ -45,21 +45,29 @@ function escapedJson(value) {
   });
 }
 
+function previewTemplate(template, options = {}) {
+  if (!template.includes('</head>') || !template.includes('</body>') || !template.includes('id="graph"')) {
+    throw new Error('The graph HTML template is missing its expected page structure');
+  }
+  const connection = options.editablePreview === true ? "'self'" : "'none'";
+  const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src ${connection}; frame-src 'none'; object-src 'none'">`;
+  return template.replace('</head>', `${csp}\n</head>`);
+}
+
+export function buildDashboardHtml(template) {
+  return previewTemplate(template, { editablePreview: true });
+}
+
 export function buildSnapshotHtml(template, explorationInput, coverageInput, options = {}) {
   const exploration = validateGraph(explorationInput, 'exploration');
   const coverage = validateGraph(coverageInput, 'coverage');
   if (exploration.task_id !== coverage.task_id) {
     throw new Error('Graph inputs belong to different tasks');
   }
-  if (!template.includes('</head>') || !template.includes('</body>') || !template.includes('id="graph"')) {
-    throw new Error('The graph HTML template is missing its expected page structure');
-  }
-  const connection = options.editablePreview === true ? "'self'" : "'none'";
-  const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src ${connection}; frame-src 'none'; object-src 'none'">`;
   const data = escapedJson({ exploration, coverage });
   if (Buffer.byteLength(data, 'utf8') > 8 * 1024 * 1024) {
     throw new Error('Embedded graph data exceeds 8 MiB');
   }
   const payload = `<script id="artex-snapshot-data" type="application/json">${data}</script>`;
-  return template.replace('</head>', `${csp}\n</head>`).replace('</body>', `${payload}\n</body>`);
+  return previewTemplate(template, options).replace('</body>', `${payload}\n</body>`);
 }

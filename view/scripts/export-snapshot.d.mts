@@ -6,3 +6,4 @@ export type GraphInput = Record<string, unknown> & {
 
 export declare function validateGraph(value: unknown, expectedKind: 'exploration' | 'coverage'): GraphInput;
 export declare function buildSnapshotHtml(template: string, explorationInput: unknown, coverageInput: unknown, options?: { editablePreview?: boolean }): string;
+export declare function buildDashboardHtml(template: string): string;

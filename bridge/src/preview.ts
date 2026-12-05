@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { buildSnapshotHtml } from '../../view/scripts/export-snapshot.mjs';
+import { buildDashboardHtml, buildSnapshotHtml } from '../../view/scripts/export-snapshot.mjs';
 import { upsertProvider } from './providers.js';
 import type { GraphStore, TaskMode } from './store.js';
 import type { ObservedWorkers } from './observed-workers.js';
@@ -14,7 +14,7 @@ import { dashboardState } from './dashboard.js';
 const LIFETIME_MS = 30 * 60 * 1000;
 const MAX_LINKS = 32;
 const MAX_BODY_BYTES = 16 * 1024;
-type Link = { taskId: string; expires: number; csrf: string; testJobs: Set<string> };
+type Link = { taskId?: string; expires: number; csrf: string; testJobs: Set<string> };
 
 function objectBody(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('invalid request body');
@@ -72,19 +72,17 @@ export class GraphPreview {
     private readonly workers?: ObservedWorkers,
     private readonly confirm: (message: string) => Promise<boolean> = confirmLocalAction) {}
 
-  async open(requestedTaskId?: string): Promise<{ task_id: string; url: string; expires_at: string; read_only: false }> {
-    const taskId = requestedTaskId ?? String(this.store.dashboard().tasks[0]?.id ?? '');
-    if (!taskId) throw new Error('Create a BreakMyDay task before opening the local dashboard');
-    this.store.explorationGraph(taskId);
-    this.store.coverageGraph(taskId);
+  async open(requestedTaskId?: string): Promise<{ task_id?: string; url: string; expires_at: string; read_only: false }> {
+    if (requestedTaskId) this.store.getTask(requestedTaskId);
     if (!this.server) await this.listen();
     const now = Date.now();
     for (const [key, value] of this.links) if (value.expires <= now) this.links.delete(key);
     while (this.links.size >= MAX_LINKS) this.links.delete(this.links.keys().next().value!);
     const token = randomBytes(24).toString('base64url');
     const expires = now + LIFETIME_MS;
-    this.links.set(token, { taskId, expires, csrf: randomBytes(24).toString('base64url'), testJobs: new Set() });
-    return { task_id: taskId, url: `http://127.0.0.1:${this.port}/graph/${token}`,
+    this.links.set(token, { taskId: requestedTaskId, expires, csrf: randomBytes(24).toString('base64url'), testJobs: new Set() });
+    return { ...(requestedTaskId ? { task_id: requestedTaskId } : {}),
+      url: `http://127.0.0.1:${this.port}/${requestedTaskId ? 'graph' : 'dashboard'}/${token}`,
       expires_at: new Date(expires).toISOString(), read_only: false };
   }
 
@@ -96,15 +94,15 @@ export class GraphPreview {
   }
 
   private selectedTask(url: URL, link: Link): string {
-    const taskId = url.searchParams.get('task_id') ?? link.taskId;
+    const taskId = url.searchParams.get('task_id') ?? link.taskId ?? String(this.store.dashboard().tasks[0]?.id ?? '');
     if (!/^[1-9]\d*$/.test(taskId)) throw new Error('invalid task_id');
     this.store.getTask(taskId);
     return taskId;
   }
   private state(url: URL, link: Link): Record<string, unknown> {
-    const taskId = this.selectedTask(url, link);
-    const graph = this.store.explorationGraph(taskId);
-    const intents = (graph.nodes as Array<Record<string, unknown>>).filter(node => node.type === 'intent').map(node => {
+    const taskId = url.searchParams.get('task_id') ?? link.taskId ?? String(this.store.dashboard().tasks[0]?.id ?? '');
+    const graph = taskId ? this.store.explorationGraph(this.selectedTask(url, link)) : null;
+    const intents = ((graph?.nodes ?? []) as Array<Record<string, unknown>>).filter(node => node.type === 'intent').map(node => {
       let summary = 'Intent';
       try {
         const payload = JSON.parse(String(node.payload)) as Record<string, unknown>;
@@ -115,7 +113,7 @@ export class GraphPreview {
         worker_access_program_override: node.worker_access_program_override,
         requested_worker_access_program: node.requested_worker_access_program };
     });
-    return { csrf_token: link.csrf, task: this.store.getTask(taskId),
+    return { csrf_token: link.csrf, task: taskId ? this.store.getTask(taskId) : null,
       tasks: this.store.listTasks(200).map(task => ({ id: task.id, name: task.name, mode: task.mode,
         status: task.status, version: task.version, planner_model: task.planner_model, worker_model: task.worker_model,
         max_parallel_workers: task.max_parallel_workers,
@@ -146,17 +144,19 @@ export class GraphPreview {
     let url: URL;
     try { url = new URL(req.url ?? '', `http://${host}`); }
     catch { return json(res, 404, { error: 'unavailable' }); }
-    const match = /^\/graph\/([A-Za-z0-9_-]{32})(?:\/api(?:\/(.*))?)?$/.exec(url.pathname);
+    const match = /^\/(dashboard|graph)\/([A-Za-z0-9_-]{32})(?:\/api(?:\/(.*))?)?$/.exec(url.pathname);
     if (!match) return json(res, 404, { error: 'unavailable' });
-    const token = match[1]!;
+    const token = match[2]!;
     const link = this.links.get(token);
     if (!link || link.expires <= Date.now()) return json(res, 404, { error: 'unavailable' });
-    const route = match[2];
+    const route = match[3];
     if (req.method === 'GET' && route === undefined) {
       try {
-        const taskId = this.selectedTask(url, link);
-        const html = buildSnapshotHtml(this.template(), this.store.explorationGraph(taskId),
-          this.store.coverageGraph(taskId), { editablePreview: true });
+        const html = match[1] === 'dashboard' ? buildDashboardHtml(this.template()) : (() => {
+          const taskId = this.selectedTask(url, link);
+          return buildSnapshotHtml(this.template(), this.store.explorationGraph(taskId),
+            this.store.coverageGraph(taskId), { editablePreview: true });
+        })();
         res.writeHead(200, {
           'Cache-Control': 'no-store, max-age=0', 'Content-Type': 'text/html; charset=utf-8',
           'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
@@ -202,7 +202,7 @@ export class GraphPreview {
         worker_model: optionalString(body.worker_model, 'worker_model', 160),
         planner_access_program: accessProgramField(body.planner_access_program),
         worker_access_program: accessProgramField(body.worker_access_program), actor, provenance });
-      return json(res, 201, { task, preview_url: `/graph/${token}?task_id=${task.id}` });
+      return json(res, 201, { task, preview_url: `/dashboard/${token}?task_id=${task.id}` });
     }
     if (req.method === 'POST' && route === 'task-models') {
       const task = this.store.setTaskModels({ task_id: idField(body.task_id, 'task_id'),

@@ -62,7 +62,7 @@ function graphHtml(): string {
 }
 
 export function createMcpServer(store: GraphStore): McpServer {
-  const server = new McpServer({ name: 'artex-codex', version: '0.7.12' }, { capabilities: { tools: {}, resources: {} } });
+  const server = new McpServer({ name: 'artex-codex', version: '0.7.13' }, { capabilities: { tools: {}, resources: {} } });
   const workers = new ObservedWorkers(store, new ExternalWorkerManager(store));
   const plannerDispatch = new PlannerDispatch(store, workers);
   let viewHtml: string | undefined;
@@ -73,7 +73,7 @@ export function createMcpServer(store: GraphStore): McpServer {
     title: 'BreakMyDay local state health',
     description: 'Check local graph storage and external Codex harness availability. Workers start only on explicit dispatch.',
     inputSchema: z.object({}), annotations: localRead,
-  }, async () => result({ ok: true, plugin_version: '0.7.12', storage: 'local SQLite',
+  }, async () => result({ ok: true, plugin_version: '0.7.13', storage: 'local SQLite',
     autonomous_execution: false, external_workers_available: workers.available() }));
 
   server.registerTool('artex_create_task', {
@@ -158,11 +158,17 @@ export function createMcpServer(store: GraphStore): McpServer {
   }, async ({ task_id }) => guarded(() => store.coverageGraph(task_id)));
 
   server.registerTool('artex_graph_preview', {
-    title: 'Open BreakMyDay dashboard in Codex panel',
-    description: 'Return a short-lived bearer localhost URL for the central dashboard and live graphs. Omit task_id to select the most active task automatically. The URL exposes same-origin settings routes; privileged actions require a Windows Yes confirmation. Opening the page does not contact a target.',
+    title: 'Open BreakMyDay graph in Codex panel',
+    description: 'Return a short-lived bearer localhost URL for a selected task graph. Omit task_id to open the central dashboard without loading a graph. The URL exposes same-origin settings routes; privileged actions require a Windows Yes confirmation. Opening the page does not contact a target.',
     inputSchema: z.object({ task_id: id.optional() }),
     annotations: localWrite,
   }, async ({ task_id }) => guardedAsync(() => preview.open(task_id)));
+
+  server.registerTool('artex_dashboard_preview', {
+    title: 'Open BreakMyDay central dashboard in Codex panel',
+    description: 'Open the central dashboard without a task ID or graph snapshot. Returns a short-lived local bearer URL; privileged settings actions still require confirmation. Does not contact a target.',
+    inputSchema: z.object({}), annotations: localWrite,
+  }, async () => guardedAsync(() => preview.open()));
 
   server.registerTool('artex_provider_profiles', {
     title: 'List BreakMyDay model providers',

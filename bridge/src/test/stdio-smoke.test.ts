@@ -65,6 +65,7 @@ test('bundled stdio server lists tools, calls health, and serves graph App resou
     }
     assert.ok(names.includes('artex_set_intent_worker_model'));
     assert.ok(names.includes('artex_graph_preview'));
+    assert.ok(names.includes('artex_dashboard_preview'));
     assert.ok(names.includes('artex_dashboard'));
     assert.ok(names.includes('artex_provider_profiles'));
     assert.ok(names.includes('artex_worker_result'));
@@ -130,6 +131,10 @@ test('bundled stdio server lists tools, calls health, and serves graph App resou
     assert.equal(contents[0].mimeType, 'text/html;profile=mcp-app');
     assert.ok(contents[0].text.includes('<html'));
     assert.deepEqual((contents[0]._meta?.['openai/ui'] as Record<string, unknown>).availableDisplayModes, ['fullscreen', 'inline']);
+    const dashboardPreview = await request('tools/call', { name: 'artex_dashboard_preview', arguments: {} });
+    const dashboardPage = dashboardPreview.structuredContent as { url: string };
+    assert.match(dashboardPage.url, /\/dashboard\/[A-Za-z0-9_-]{32}$/);
+    assert.doesNotMatch(await (await fetch(dashboardPage.url)).text(), /<script id="artex-snapshot-data"/);
     const preview = await request('tools/call', { name: 'artex_graph_preview', arguments: { task_id: task.id } });
     const page = preview.structuredContent as { url: string; read_only: boolean };
     assert.equal(page.read_only, false);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildSnapshotHtml, validateGraph } from './export-snapshot.mjs';
+import { buildDashboardHtml, buildSnapshotHtml, validateGraph } from './export-snapshot.mjs';
 
 const template = '<html><head></head><body><div id="graph"></div></body></html>';
 const graph = (kind, taskId = '7') => ({
@@ -23,4 +23,10 @@ test('offline export embeds same-task graphs without executable label markup', (
 test('offline export rejects mixed tasks and unbounded graph arrays', () => {
   assert.throws(() => buildSnapshotHtml(template, graph('exploration'), graph('coverage', '8')), /different tasks/);
   assert.throws(() => validateGraph({ ...graph('exploration'), nodes: Array(2001).fill({}) }, 'exploration'), /bounded/);
+});
+
+test('dashboard page needs no graph data', () => {
+  const html = buildDashboardHtml(template);
+  assert.match(html, /connect-src 'self'/);
+  assert.doesNotMatch(html, /artex-snapshot-data/);
 });

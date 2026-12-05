@@ -73,8 +73,8 @@ active; it is not an unattended scheduler or a promise that a vulnerability
 exists.
 
 Open BreakMyDay with `artex_dashboard` in a host that supports MCP Apps, or
-call `artex_graph_preview` without a task ID and open its returned local URL in
-Codex. The dashboard chooses the active task automatically and lets you switch
+ask the main Codex chat to open `artex_dashboard_preview` for you. The central
+dashboard opens without a task ID or graph snapshot and lets you switch
 to another task's graph, findings, activity, or settings without finding its ID.
 
 The **Model settings** view is available when you want to change routing:

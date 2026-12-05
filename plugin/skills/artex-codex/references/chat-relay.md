@@ -30,7 +30,10 @@ For a “keep researching until a finding” campaign, include the current goal
 node's campaign rule and the last verified negative result in every planner
 assignment. A completed planner turn is a handoff, not completion
 of the campaign. After a negative worker result, relay its checked delta and
-request a different authorized boundary. A candidate carries the exact claimed
+request a different authorized boundary. If the current lead set runs dry,
+request a fresh set of attacker-outcome hypotheses from distinct authorized
+source paths. Do not treat a negative screen as `NO_AUTHORIZED_ROUTE` or block
+the campaign merely because no lead is currently open. A candidate carries the exact claimed
 effect, controls, and original evidence pointer; the lead must inspect it before
 calling it a finding or notifying the user. After one verified finding, pause
 dispatch and report it in the main chat. Resume only on the user's new direction.

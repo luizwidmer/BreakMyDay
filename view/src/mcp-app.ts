@@ -34,8 +34,8 @@ if (offlineElement) {
   }
 }
 const offlineMode = Boolean(offlineElement);
-const previewMode = offlineMode && window.location.hostname === "127.0.0.1"
-  && /^\/graph\/[A-Za-z0-9_-]{32}$/.test(window.location.pathname);
+const previewMode = window.location.hostname === "127.0.0.1"
+  && /^\/(?:dashboard|graph)\/[A-Za-z0-9_-]{32}$/.test(window.location.pathname);
 
 function explorationFixture() {
   return demoDigest ? foldedDigestDemo : demoCapped ? cappedExplorationDemo : explorationDemo;
@@ -1285,7 +1285,14 @@ app.onteardown = async () => {
   return {};
 };
 
-if (offlineMode) {
+if (previewMode) {
+  if (offlineGraphs) {
+    try { taskId = parseGraphResult(offlineGraphs.exploration, "exploration").taskId; }
+    catch { /* The dashboard and task picker remain available without an embedded graph. */ }
+  }
+  void showDashboard();
+  scheduleLive();
+} else if (offlineMode) {
   if (offlineGraphs) {
     try {
       const initial = parseGraphResult(offlineGraphs.exploration, "exploration");
@@ -1301,7 +1308,6 @@ if (offlineMode) {
     emptyElement.textContent = offlineError;
     emptyElement.hidden = false;
   }
-  if (previewMode) scheduleLive();
 } else if (demoMode) {
   taskId = "demo-1";
   const initialView = new URLSearchParams(window.location.search).get("view");

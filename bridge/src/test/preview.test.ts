@@ -14,7 +14,11 @@ test('localhost graph preview is current and limited to its token', async () => 
     const task = store.createTask({ name: 'Offline preview', description: 'synthetic', goal: 'Display only',
       mode: 'offline', actor: 'test', provenance: 'synthetic' });
     const defaultLink = await preview.open();
-    assert.equal(defaultLink.task_id, task.id);
+    assert.equal(defaultLink.task_id, undefined);
+    assert.match(defaultLink.url, /^http:\/\/127\.0\.0\.1:\d+\/dashboard\/[A-Za-z0-9_-]{32}$/);
+    const dashboardPage = await fetch(defaultLink.url);
+    assert.equal(dashboardPage.status, 200);
+    assert.doesNotMatch(await dashboardPage.text(), /artex-snapshot-data/);
     const link = await preview.open(String(task.id));
     assert.match(link.url, /^http:\/\/127\.0\.0\.1:\d+\/graph\/[A-Za-z0-9_-]{32}$/);
     const first = await fetch(link.url);
@@ -75,6 +79,29 @@ test('localhost graph preview is current and limited to its token', async () => 
   } finally {
     preview.close();
     store.close();
+    const target = resolve(dir);
+    if (!target.startsWith(resolve(process.cwd()) + sep)) throw new Error('unsafe preview test cleanup');
+    rmSync(target, { recursive: true, force: true });
+  }
+});
+
+test('central dashboard opens with no task or graph snapshot', async () => {
+  const dir = mkdtempSync(join(process.cwd(), '.test-tmp-dashboard-preview-'));
+  const store = new GraphStore(join(dir, 'state.sqlite'));
+  const preview = new GraphPreview(store, () => '<!doctype html><html><head></head><body><main id="graph"></main></body></html>');
+  try {
+    const link = await preview.open();
+    assert.match(link.url, /\/dashboard\/[A-Za-z0-9_-]{32}$/);
+    const page = await fetch(link.url);
+    assert.equal(page.status, 200);
+    assert.doesNotMatch(await page.text(), /artex-snapshot-data/);
+    const overview = await fetch(`${link.url}/api/dashboard`);
+    assert.deepEqual((await overview.json() as { tasks: unknown[] }).tasks, []);
+    const state = await fetch(`${link.url}/api/state`);
+    assert.equal(state.status, 200);
+    assert.equal((await state.json() as { task: unknown }).task, null);
+  } finally {
+    preview.close(); store.close();
     const target = resolve(dir);
     if (!target.startsWith(resolve(process.cwd()) + sep)) throw new Error('unsafe preview test cleanup');
     rmSync(target, { recursive: true, force: true });
