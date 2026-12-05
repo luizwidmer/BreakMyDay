@@ -260,6 +260,29 @@ CREATE TABLE IF NOT EXISTS provider_profiles (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS campaigns (
+  task_id INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+  status TEXT NOT NULL CHECK (status IN ('running','paused','review','needs_input','error','interrupted')),
+  scope_summary TEXT NOT NULL,
+  planner_prompt TEXT NOT NULL,
+  workspace_dir TEXT NOT NULL,
+  planner_effort TEXT,
+  worker_effort TEXT,
+  format_retries INTEGER NOT NULL DEFAULT 0,
+  last_message TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS campaign_jobs (
+  job_id TEXT PRIMARY KEY,
+  task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK (role IN ('planner','worker')),
+  intent_id INTEGER,
+  task_version INTEGER,
+  handled INTEGER NOT NULL DEFAULT 0 CHECK (handled IN (0,1)),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_campaign_jobs_task ON campaign_jobs(task_id,handled,created_at);
 `;
 
 type Row = Record<string, unknown>;
@@ -300,6 +323,14 @@ export class GraphStore {
     if (!nodeColumns.some(column => column.name === 'worker_access_program_override')) {
       this.db.exec("ALTER TABLE graph_nodes ADD COLUMN worker_access_program_override TEXT CHECK (worker_access_program_override IS NULL OR worker_access_program_override IN ('standard','daybreakBlue'))");
     }
+    const campaignJobColumns = this.db.prepare('PRAGMA table_info(campaign_jobs)').all();
+    if (!campaignJobColumns.some(column => column.name === 'task_version')) {
+      this.db.exec('ALTER TABLE campaign_jobs ADD COLUMN task_version INTEGER');
+    }
+    const campaignColumns = this.db.prepare('PRAGMA table_info(campaigns)').all();
+    if (!campaignColumns.some(column => column.name === 'format_retries')) {
+      this.db.exec('ALTER TABLE campaigns ADD COLUMN format_retries INTEGER NOT NULL DEFAULT 0');
+    }
   }
   close(): void { this.db.close(); }
   private tx<T>(fn: () => T): T {
@@ -322,6 +353,92 @@ export class GraphStore {
   private activity(taskId: number, kind: string, summary: string, meta: Attribution): void {
     this.db.prepare('INSERT INTO activity(task_id,kind,summary,actor,provenance,created_at) VALUES(?,?,?,?,?,?)')
       .run(taskId, kind, summary, meta.actor, meta.provenance, this.now());
+  }
+  getCampaign(taskIdInput: string | number): Row | null {
+    const taskId = positiveId(taskIdInput, 'task_id');
+    this.requireTask(taskId);
+    const row = this.db.prepare('SELECT * FROM campaigns WHERE task_id=?').get(taskId);
+    return row ? { ...asRow(row), task_id: String(taskId) } : null;
+  }
+  listRunningCampaigns(): Row[] {
+    return this.db.prepare("SELECT * FROM campaigns WHERE status='running' ORDER BY task_id")
+      .all().map(row => ({ ...row, task_id: String(row.task_id) }));
+  }
+  saveCampaign(input: { task_id: string; scope_summary: string; planner_prompt: string;
+    workspace_dir: string; planner_effort?: string; worker_effort?: string }): Row {
+    const taskId = positiveId(input.task_id, 'task_id');
+    const scope = validateText(input.scope_summary, 'campaign scope', 2000);
+    if (scope.length < 20) throw new Error('campaign scope needs at least 20 characters');
+    const prompt = validateText(input.planner_prompt, 'campaign planner instruction', 4000);
+    const workspace = validateText(input.workspace_dir, 'campaign workspace', 1024);
+    for (const effort of [input.planner_effort, input.worker_effort]) {
+      if (effort !== undefined && !['low','medium','high','xhigh','max','ultra'].includes(effort)) {
+        throw new Error('invalid campaign reasoning effort');
+      }
+    }
+    return this.tx(() => {
+      const task = this.requireTask(taskId);
+      if (task.status !== 'open') throw new Error('task must be open before campaign starts');
+      const now = this.now();
+      this.db.prepare(`INSERT INTO campaigns(task_id,status,scope_summary,planner_prompt,workspace_dir,
+        planner_effort,worker_effort,format_retries,last_message,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(task_id) DO UPDATE SET status='running',scope_summary=excluded.scope_summary,
+        planner_prompt=excluded.planner_prompt,workspace_dir=excluded.workspace_dir,
+        planner_effort=excluded.planner_effort,worker_effort=excluded.worker_effort,format_retries=0,
+        last_message=excluded.last_message,updated_at=excluded.updated_at`)
+        .run(taskId, 'running', scope, prompt, workspace, input.planner_effort ?? null,
+          input.worker_effort ?? null, 0, 'Planner is managing the worker queue.', now, now);
+      this.activity(taskId, 'campaign_started', 'Autonomous planner campaign started with Approve for me',
+        { actor: 'BreakMyDay campaign', provenance: 'explicit campaign start' });
+      return this.getCampaign(taskId)!;
+    });
+  }
+  setCampaignState(taskIdInput: string | number, status: string, message: string): Row {
+    const taskId = positiveId(taskIdInput, 'task_id');
+    if (!['running','paused','review','needs_input','error','interrupted'].includes(status)) {
+      throw new Error('invalid campaign status');
+    }
+    const safe = validateText(message, 'campaign message', 1200);
+    return this.tx(() => {
+      if (!this.getCampaign(taskId)) throw new Error('campaign not found');
+      this.db.prepare('UPDATE campaigns SET status=?,last_message=?,updated_at=? WHERE task_id=?')
+        .run(status, safe, this.now(), taskId);
+      this.activity(taskId, `campaign_${status}`, safe,
+        { actor: 'BreakMyDay campaign', provenance: 'persistent planner loop' });
+      return this.getCampaign(taskId)!;
+    });
+  }
+  setCampaignFormatRetries(taskIdInput: string | number, count: number): void {
+    const taskId = positiveId(taskIdInput, 'task_id');
+    if (!Number.isSafeInteger(count) || count < 0 || count > 3) throw new Error('invalid campaign retry count');
+    this.db.prepare('UPDATE campaigns SET format_retries=?,updated_at=? WHERE task_id=?')
+      .run(count, this.now(), taskId);
+  }
+  interruptRunningCampaigns(): void {
+    for (const campaign of this.listRunningCampaigns()) {
+      this.setCampaignState(String(campaign.task_id), 'interrupted',
+        'Daemon restarted; inspect interrupted jobs before resuming this campaign.');
+    }
+  }
+  trackCampaignJob(input: { task_id: string; job_id: string; role: 'planner' | 'worker';
+    intent_id?: string; task_version?: number }): void {
+    const taskId = positiveId(input.task_id, 'task_id');
+    const jobId = validateText(input.job_id, 'campaign job id', 128);
+    const intentId = input.intent_id ? positiveId(input.intent_id, 'intent_id') : null;
+    this.tx(() => {
+      this.requireTask(taskId);
+      this.db.prepare('INSERT OR IGNORE INTO campaign_jobs(job_id,task_id,role,intent_id,task_version,created_at) VALUES(?,?,?,?,?,?)')
+        .run(jobId, taskId, input.role, intentId, input.task_version ?? null, this.now());
+    });
+  }
+  listCampaignJobs(taskIdInput: string | number, unhandledOnly = true): Row[] {
+    const taskId = positiveId(taskIdInput, 'task_id');
+    this.requireTask(taskId);
+    return this.db.prepare(`SELECT * FROM campaign_jobs WHERE task_id=? ${unhandledOnly ? 'AND handled=0' : ''}
+      ORDER BY created_at,job_id`).all(taskId).map(asRow);
+  }
+  markCampaignJobHandled(jobId: string): void {
+    this.db.prepare('UPDATE campaign_jobs SET handled=1 WHERE job_id=?').run(jobId);
   }
   createTask(input: { name: string; description: string; goal: string; mode: TaskMode;
     planner_model?: string; worker_model?: string;

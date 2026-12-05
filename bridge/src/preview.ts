@@ -10,6 +10,7 @@ import { assertOpenAILaunchSelectionUnchanged, assertLaunchSelectionUnchanged,
   captureOpenAILaunchSelection, captureLaunchSelection } from './launch-confirmation.js';
 import type { OpenAIAccessProgram } from './models.js';
 import { dashboardState } from './dashboard.js';
+import type { CampaignController } from './campaign.js';
 
 const LIFETIME_MS = 30 * 60 * 1000;
 const MAX_LINKS = 32;
@@ -70,7 +71,8 @@ export class GraphPreview {
 
   constructor(private readonly store: GraphStore, private readonly template: () => string,
     private readonly workers?: ObservedWorkers,
-    private readonly confirm: (message: string) => Promise<boolean> = confirmLocalAction) {}
+    private readonly confirm: (message: string) => Promise<boolean> = confirmLocalAction,
+    private readonly campaign?: CampaignController) {}
 
   async open(requestedTaskId?: string): Promise<{ task_id?: string; url: string; expires_at: string; read_only: false }> {
     if (requestedTaskId) this.store.getTask(requestedTaskId);
@@ -114,6 +116,7 @@ export class GraphPreview {
         requested_worker_access_program: node.requested_worker_access_program };
     });
     return { csrf_token: link.csrf, task: taskId ? this.store.getTask(taskId) : null,
+      campaign: taskId ? this.store.getCampaign(taskId) : null,
       tasks: this.store.listTasks(200).map(task => ({ id: task.id, name: task.name, mode: task.mode,
         status: task.status, version: task.version, planner_model: task.planner_model, worker_model: task.worker_model,
         max_parallel_workers: task.max_parallel_workers,
@@ -192,6 +195,10 @@ export class GraphPreview {
       if (!this.workers) throw new Error('external workers unavailable');
       return json(res, 200, this.workers.listJobs(this.selectedTask(url, link)));
     }
+    if (req.method === 'GET' && route === 'campaign') {
+      return json(res, 200, this.campaign?.status(this.selectedTask(url, link)) ??
+        { status: 'unavailable' });
+    }
     if (req.method === 'GET' && /^external-workers\/[A-Za-z0-9_-]+$/.test(route ?? '')) {
       if (!this.workers) throw new Error('external workers unavailable');
       return json(res, 200, this.jobForSelectedTask(route!.split('/')[1]!, url, link));
@@ -203,6 +210,28 @@ export class GraphPreview {
     const body = await readBody(req);
     const actor = 'local-settings';
     const provenance = 'authenticated localhost settings';
+    if (req.method === 'POST' && route === 'campaign') {
+      if (!this.campaign) throw new Error('persistent campaign unavailable');
+      const effort = (value: unknown): 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra' | undefined => {
+        if (value === undefined || value === '') return undefined;
+        if (value === 'low' || value === 'medium' || value === 'high' || value === 'xhigh'
+          || value === 'max' || value === 'ultra') return value;
+        throw new Error('invalid campaign reasoning effort');
+      };
+      const taskId = idField(body.task_id, 'task_id');
+      if (taskId !== this.selectedTask(url, link)) throw new Error('campaign task mismatch');
+      return json(res, 200, this.campaign.start({ task_id: taskId,
+        scope_summary: stringField(body.scope_summary, 'scope_summary', 2000),
+        planner_prompt: stringField(body.planner_prompt, 'planner_prompt', 4000),
+        workspace_dir: stringField(body.workspace_dir, 'workspace_dir', 1024),
+        planner_effort: effort(body.planner_effort), worker_effort: effort(body.worker_effort) }));
+    }
+    if (req.method === 'POST' && route === 'campaign/pause') {
+      if (!this.campaign) throw new Error('persistent campaign unavailable');
+      const taskId = idField(body.task_id, 'task_id');
+      if (taskId !== this.selectedTask(url, link)) throw new Error('campaign task mismatch');
+      return json(res, 200, this.campaign.pause(taskId, stringField(body.reason, 'reason', 1200)));
+    }
     if (req.method === 'POST' && route === 'tasks') {
       if (!['offline', 'owned_lab', 'production'].includes(String(body.mode))) throw new Error('invalid mode');
       const task = this.store.createTask({ name: stringField(body.name, 'name', 160),

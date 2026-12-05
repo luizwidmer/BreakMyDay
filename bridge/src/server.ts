@@ -16,6 +16,7 @@ import { assertOpenAILaunchSelectionUnchanged, assertLaunchSelectionUnchanged,
 import { workerResult } from './worker-result.js';
 import { PlannerDispatch } from './planner-dispatch.js';
 import { dashboardState } from './dashboard.js';
+import { CampaignController } from './campaign.js';
 
 const id = z.string().regex(/^[1-9]\d*$/);
 const actor = z.string().min(1).max(120);
@@ -64,6 +65,7 @@ function graphHtml(): string {
 export interface RuntimeServices {
   workers: ObservedWorkers;
   plannerDispatch: PlannerDispatch;
+  campaign: CampaignController;
   preview: GraphPreview;
   graphTemplate: () => string;
   persistent: boolean;
@@ -72,23 +74,51 @@ export interface RuntimeServices {
 export function createRuntimeServices(store: GraphStore, persistent = false): RuntimeServices {
   const workers = new ObservedWorkers(store, new ExternalWorkerManager(store));
   const plannerDispatch = new PlannerDispatch(store, workers);
+  const campaign = new CampaignController(store, workers, plannerDispatch);
+  if (persistent) campaign.startPolling();
   let viewHtml: string | undefined;
   const graphTemplate = () => viewHtml ??= graphHtml();
-  const preview = new GraphPreview(store, graphTemplate, workers);
-  return { workers, plannerDispatch, preview, graphTemplate, persistent };
+  const preview = new GraphPreview(store, graphTemplate, workers, undefined, campaign);
+  return { workers, plannerDispatch, campaign, preview, graphTemplate, persistent };
 }
 
 export function createMcpServer(store: GraphStore, services = createRuntimeServices(store)): McpServer {
-  const server = new McpServer({ name: 'artex-codex', version: '0.7.21' }, { capabilities: { tools: {}, resources: {} } });
-  const { workers, plannerDispatch, preview, graphTemplate } = services;
+  const server = new McpServer({ name: 'artex-codex', version: '0.7.22' }, { capabilities: { tools: {}, resources: {} } });
+  const { workers, plannerDispatch, campaign, preview, graphTemplate } = services;
 
   server.registerTool('artex_health', {
     title: 'BreakMyDay local state health',
-    description: 'Check local graph storage and external Codex harness availability. Workers start only on explicit dispatch.',
+    description: 'Check local graph storage, persistent planner campaigns, and Codex harness availability.',
     inputSchema: z.object({}), annotations: localRead,
-  }, async () => result({ ok: true, plugin_version: '0.7.21', storage: 'local SQLite',
+  }, async () => result({ ok: true, plugin_version: '0.7.22', storage: 'local SQLite',
     persistent_daemon: services.persistent, ...(services.persistent ? { daemon_pid: process.pid } : {}),
-    autonomous_execution: false, external_workers_available: workers.available() }));
+    autonomous_execution: services.persistent, external_workers_available: workers.available() }));
+
+  server.registerTool('artex_start_campaign', {
+    title: 'Start autonomous BreakMyDay planner campaign',
+    description: 'Start a persistent planner-managed worker queue for an open task. The planner chooses bounded intents, the daemon dispatches with Approve for me, and candidate findings pause for human review. Requires an existing authorized scope and workspace.',
+    inputSchema: z.object({ task_id: id, scope_summary: z.string().min(20).max(2000),
+      planner_prompt: z.string().min(1).max(4000), workspace_dir: z.string().min(1).max(1024),
+      planner_effort: z.enum(['low','medium','high','xhigh','max','ultra']).optional(),
+      worker_effort: z.enum(['low','medium','high','xhigh','max','ultra']).optional() }),
+    annotations: workerAction,
+  }, async args => guarded(() => {
+    if (!services.persistent) throw new Error('autonomous campaign requires the persistent daemon');
+    return campaign.start(args);
+  }));
+
+  server.registerTool('artex_campaign_status', {
+    title: 'Read autonomous campaign status',
+    description: 'Read persistent planner queue state, current job counts, and the latest review or input gate.',
+    inputSchema: z.object({ task_id: id }), annotations: localRead,
+  }, async ({ task_id }) => guarded(() => campaign.status(task_id)));
+
+  server.registerTool('artex_pause_campaign', {
+    title: 'Pause autonomous planner dispatch',
+    description: 'Pause new planner and worker dispatch. Existing worker jobs continue until individually cancelled or finished.',
+    inputSchema: z.object({ task_id: id, reason: z.string().min(1).max(1200) }),
+    annotations: localOverwrite,
+  }, async ({ task_id, reason }) => guarded(() => campaign.pause(task_id, reason)));
 
   server.registerTool('artex_create_task', {
     title: 'Create paused BreakMyDay task',
@@ -250,8 +280,12 @@ export function createMcpServer(store: GraphStore, services = createRuntimeServi
       workspace_dir: z.string().min(1).max(1024), expected_version: z.number().int().positive(),
       reasoning_effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']).optional() }),
     annotations: workerAction,
-  }, async args => guardedAsync(async () => workerMetadata(await workers.launchOpenAI({ ...args,
-    access_mode: 'approve_for_me' }))));
+  }, async args => guardedAsync(async () => {
+    if (campaign.status(args.task_id).status === 'running') {
+      throw new Error('autonomous campaign already manages this task planner');
+    }
+    return workerMetadata(await workers.launchOpenAI({ ...args, access_mode: 'approve_for_me' }));
+  }));
 
   registerAppTool(server, 'artex_app_launch_openai_worker', {
     title: 'Launch OpenAI worker in app',
@@ -280,8 +314,12 @@ export function createMcpServer(store: GraphStore, services = createRuntimeServi
       prompt: z.string().min(1).max(4000), scope_summary: z.string().min(1).max(2000),
       workspace_dir: z.string().min(1).max(1024), expected_version: z.number().int().positive() }),
     annotations: workerAction,
-  }, async args => guardedAsync(async () => workerMetadata(await workers.launch({ ...args,
-    access_mode: 'approve_for_me' }))));
+  }, async args => guardedAsync(async () => {
+    if (campaign.status(args.task_id).status === 'running') {
+      throw new Error('autonomous campaign already manages this task planner');
+    }
+    return workerMetadata(await workers.launch({ ...args, access_mode: 'approve_for_me' }));
+  }));
 
   registerAppTool(server, 'artex_app_launch_external_worker', {
     title: 'Launch external Codex worker in app',
@@ -329,7 +367,12 @@ export function createMcpServer(store: GraphStore, services = createRuntimeServi
       packet_sha256: z.string().regex(/^[a-f0-9]{64}$/), expected_version: z.number().int().positive(),
       worker_reasoning_effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']).optional() }),
     annotations: workerAction,
-  }, async args => guardedAsync(() => plannerDispatch.apply(args)));
+  }, async args => guardedAsync(() => {
+    if (campaign.status(args.task_id).status === 'running') {
+      throw new Error('autonomous campaign already manages planner packets for this task');
+    }
+    return plannerDispatch.apply(args);
+  }));
 
   server.registerTool('artex_external_worker_jobs', {
     title: 'List external Codex worker jobs',

@@ -1,4 +1,4 @@
-import type { DaybreakAvailability, ExternalJob, IntentSettings, LaunchInput, NewTaskInput, ProviderInput, ProviderSettings, SettingsState, SettingsTransport, TaskSettings } from "./settings.ts";
+import type { CampaignInput, CampaignSettings, DaybreakAvailability, ExternalJob, IntentSettings, LaunchInput, NewTaskInput, ProviderInput, ProviderSettings, SettingsState, SettingsTransport, TaskSettings } from "./settings.ts";
 
 type Json = Record<string, unknown>;
 
@@ -114,9 +114,18 @@ function normalized(value: unknown, selectedTaskId = ""): SettingsState {
   const intents = (Array.isArray(raw.intents) ? raw.intents : []).map(intent).filter((item): item is IntentSettings => item !== null);
   const providers = (Array.isArray(raw.providers) ? raw.providers : []).map(provider).filter((item): item is ProviderSettings => item !== null);
   const jobs = (Array.isArray(raw.jobs) ? raw.jobs : []).map(job).filter((item): item is ExternalJob => item !== null);
-  return { tasks, task: selected, intents, providers, jobs, daybreak: daybreak(raw.daybreak),
+  return { tasks, task: selected, intents, providers, jobs, campaign: campaign(raw.campaign), daybreak: daybreak(raw.daybreak),
     external_workers_available: raw.external_workers_available === true,
     default_workspace_dir: string(raw.default_workspace_dir) || undefined };
+}
+
+function campaign(value: unknown): CampaignSettings | null {
+  const raw = object(value);
+  if (!raw.status || raw.status === "not_started") return null;
+  return { status: string(raw.status), scope_summary: string(raw.scope_summary),
+    planner_prompt: string(raw.planner_prompt), workspace_dir: string(raw.workspace_dir),
+    planner_effort: string(raw.planner_effort), worker_effort: string(raw.worker_effort),
+    last_message: string(raw.last_message) };
 }
 
 function unwrapTool(value: unknown): Json {
@@ -157,15 +166,17 @@ export function mcpSettingsTransport(call: (name: string, args: Json) => Promise
         daybreak: daybreakModels,
         external_workers_available: profiles.external_workers_available,
         default_workspace_dir: profiles.default_workspace_dir }, "");
-      const [record, graph, recentJobs] = await Promise.all([
+      const [record, graph, recentJobs, campaignState] = await Promise.all([
         call("artex_get_task", { task_id: id }), call("artex_exploration_graph", { task_id: id }),
         call("artex_app_external_worker_jobs", { task_id: id }).catch(() => null),
+        call("artex_campaign_status", { task_id: id }).catch(() => null),
       ]);
       const data = unwrapTool(graph);
       const jobs = recentJobs ? unwrapTool(recentJobs) : {};
       return normalized({ tasks, task: unwrapTool(record),
         intents: (Array.isArray(data.nodes) ? data.nodes : []).filter(item => object(item).type === "intent"),
         providers: profiles.providers, jobs: jobs.jobs,
+        campaign: campaignState ? unwrapTool(campaignState) : null,
         daybreak: daybreakModels,
         external_workers_available: profiles.external_workers_available,
         default_workspace_dir: profiles.default_workspace_dir }, id);
@@ -230,6 +241,10 @@ export function mcpSettingsTransport(call: (name: string, args: Json) => Promise
     launchOpenAIWorker(input: LaunchInput) {
       return call("artex_app_launch_openai_worker", { ...input }).then(unwrapTool);
     },
+    getCampaign(taskId) { return call("artex_campaign_status", { task_id: taskId })
+      .then(unwrapTool).then(campaign); },
+    startCampaign(input: CampaignInput) { return call("artex_start_campaign", { ...input }).then(unwrapTool); },
+    pauseCampaign(taskId, reason) { return call("artex_pause_campaign", { task_id: taskId, reason }).then(unwrapTool); },
   };
 }
 
@@ -308,6 +323,9 @@ export function previewSettingsTransport(basePath: string): SettingsTransport {
     },
     launchWorker(input: LaunchInput) { return writeJson("POST", "external-workers", { ...input }); },
     launchOpenAIWorker(input: LaunchInput) { return writeJson("POST", "openai-workers", { ...input }); },
+    getCampaign(taskId) { return readJson(`campaign?task_id=${encodeURIComponent(taskId)}`).then(campaign); },
+    startCampaign(input: CampaignInput) { return writeJson("POST", `campaign?task_id=${encodeURIComponent(input.task_id)}`, { ...input }); },
+    pauseCampaign(taskId, reason) { return writeJson("POST", `campaign/pause?task_id=${encodeURIComponent(taskId)}`, { task_id: taskId, reason }); },
   };
 }
 

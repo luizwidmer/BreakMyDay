@@ -104,6 +104,7 @@ export function plannerGraphContext(graph: Record<string, unknown>): string {
         add('prior_difference', payload.prior_difference, 180);
       } else if (row.type === 'fact' || row.type === 'hint') {
         add('limit', payload.limit ?? payload.limits, 260);
+        if (row.type === 'hint') add('unverified_worker_report', payload.report, 1600);
         add('next_decision', payload.next_decision, 180);
       }
     } catch { /* An unusable payload is not a planning instruction. */ }

@@ -11,6 +11,7 @@ const database = stateDatabasePath();
 const endpoint = daemonEndpoint(database);
 const token = randomBytes(32).toString('base64url');
 const store = new GraphStore(database);
+store.interruptRunningCampaigns();
 const services = createRuntimeServices(store, true);
 const testMode = process.env.ARTEX_DAEMON_TEST_MODE === '1';
 let stopping = false;
@@ -19,6 +20,7 @@ async function stop(): Promise<void> {
   if (stopping) return;
   stopping = true;
   services.preview.close();
+  services.campaign.close();
   await new Promise<void>(resolveStop => listener.close(() => resolveStop()));
   try {
     const descriptor = JSON.parse(await readFile(endpoint.descriptorPath, 'utf8')) as { token?: string };
@@ -74,6 +76,7 @@ try {
   }), { mode: 0o600 });
 } catch {
   services.preview.close();
+  services.campaign.close();
   store.close();
   process.exit(1);
 }

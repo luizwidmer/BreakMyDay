@@ -1,0 +1,232 @@
+import { existsSync } from 'node:fs';
+import { isAbsolute } from 'node:path';
+import { parseExternalModelRef } from './models.js';
+import { parsePlannerPacket } from './planner-packet.js';
+import type { PlannerDispatch } from './planner-dispatch.js';
+import type { GraphStore } from './store.js';
+import { workerResult } from './worker-result.js';
+
+type Snapshot = Record<string, unknown>;
+type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';
+type Runtime = {
+  status(jobId: string): Snapshot;
+  capacity(taskId: string): Snapshot;
+  cancel(jobId: string): Snapshot;
+  launch(input: { task_id: string; role: 'planner'; prompt: string; scope_summary: string;
+    workspace_dir: string; expected_version: number; access_mode: 'approve_for_me' }): Promise<Snapshot>;
+  launchOpenAI(input: { task_id: string; role: 'planner'; prompt: string; scope_summary: string;
+    workspace_dir: string; expected_version: number; access_mode: 'approve_for_me';
+    reasoning_effort?: Effort }): Promise<Snapshot>;
+};
+
+/** The daemon relays validated planner decisions without requiring the lead chat on each turn. */
+export class CampaignController {
+  private timer: NodeJS.Timeout | undefined;
+  private ticking = false;
+  constructor(private readonly store: GraphStore, private readonly workers: Runtime,
+    private readonly dispatch: PlannerDispatch) {}
+
+  startPolling(): void {
+    if (this.timer) return;
+    this.timer = setInterval(() => { void this.tick(); }, 2000);
+    this.timer.unref();
+  }
+  close(): void { if (this.timer) clearInterval(this.timer); this.timer = undefined; }
+
+  start(input: { task_id: string; scope_summary: string; planner_prompt: string;
+    workspace_dir: string; planner_effort?: Effort; worker_effort?: Effort }): Record<string, unknown> {
+    if (!isAbsolute(input.workspace_dir) || !existsSync(input.workspace_dir)) {
+      throw new Error('campaign workspace must be an existing absolute directory');
+    }
+    const task = this.store.getTask(input.task_id);
+    if (task.status !== 'open') throw new Error('open the task before starting its campaign');
+    if (task.planner_model === 'inherit' || task.worker_model === 'inherit') {
+      throw new Error('campaign needs explicit planner and worker models');
+    }
+    if (parseExternalModelRef(String(task.planner_model)) && input.planner_effort) {
+      throw new Error('external planner does not support a Codex reasoning effort');
+    }
+    if (parseExternalModelRef(String(task.worker_model)) && input.worker_effort) {
+      throw new Error('external worker does not support a Codex reasoning effort');
+    }
+    const previous = this.store.getCampaign(input.task_id);
+    if (previous?.status === 'running') throw new Error('campaign is already running');
+    if (previous?.status === 'interrupted') {
+      // A restarted daemon cannot recover in-memory Codex processes. An explicit
+      // resume acknowledges that those old jobs must not be applied a second time.
+      for (const row of this.store.listCampaignJobs(input.task_id)) {
+        this.store.markCampaignJobHandled(String(row.job_id));
+        if (row.role === 'worker' && row.intent_id != null) {
+          const intent = this.store.getNode(input.task_id, String(row.intent_id));
+          if (intent.state === 'running') this.store.updateNode({ task_id: input.task_id,
+            node_id: String(row.intent_id), expected_version: Number(intent.version), state: 'stopped',
+            actor: 'BreakMyDay campaign', provenance: 'explicit resume after daemon restart' });
+        }
+      }
+    }
+    const campaign = this.store.saveCampaign(input);
+    queueMicrotask(() => { void this.tick(); });
+    return campaign;
+  }
+
+  pause(taskId: string, reason: string): Record<string, unknown> {
+    const campaign = this.store.getCampaign(taskId);
+    if (!campaign) throw new Error('campaign not found');
+    return this.store.setCampaignState(taskId, 'paused', reason);
+  }
+
+  status(taskId: string): Record<string, unknown> {
+    const campaign = this.store.getCampaign(taskId);
+    if (!campaign) return { task_id: taskId, status: 'not_started' };
+    const jobs = this.store.listCampaignJobs(taskId);
+    return { ...campaign, active_planner_jobs: jobs.filter(row => row.role === 'planner').length,
+      active_worker_jobs: jobs.filter(row => row.role === 'worker').length };
+  }
+
+  async tick(): Promise<void> {
+    if (this.ticking) return;
+    this.ticking = true;
+    try {
+      for (const campaign of this.store.listRunningCampaigns()) {
+        const taskId = String(campaign.task_id);
+        try { await this.tickCampaign(taskId); }
+        catch (error) {
+          const message = error instanceof Error ? error.message : 'unknown campaign error';
+          this.store.setCampaignState(taskId, 'error', `Planner queue stopped: ${message.slice(0, 900)}`);
+        }
+      }
+    } finally { this.ticking = false; }
+  }
+
+  private ingestWorker(taskId: string, snapshot: Snapshot): void {
+    const result = workerResult(snapshot, taskId);
+    const intentId = String(result.intent_id ?? '');
+    const report = typeof result.report === 'string' ? result.report
+      : typeof result.error === 'string' ? result.error : 'Worker returned no safe summary.';
+    const status = String(result.status);
+    const node = this.store.addNode({ task_id: taskId, kind: 'hint', state: 'active',
+      payload: { summary: `Worker ${intentId} ${status}: ${report.slice(0, 180)}`,
+        report: report.slice(0, 3500), worker_job_id: String(result.job_id),
+        report_source: 'unverified Codex worker summary',
+        next_decision: 'Planner must inspect evidence and choose a finite follow-up or lead review.' },
+      origin: 'worker', actor: 'BreakMyDay campaign',
+      provenance: `Codex worker job ${String(result.job_id)}` });
+    if (intentId) this.store.addEdge({ task_id: taskId, src: intentId, dst: String(node.id), rel: 'yields',
+      actor: 'BreakMyDay campaign', provenance: `Codex worker job ${String(result.job_id)}` });
+    this.store.appendActivity({ task_id: taskId, kind: 'campaign_worker_result',
+      summary: `Worker intent ${intentId} ${status}; unverified report in hint ${node.id}`,
+      actor: 'BreakMyDay campaign', provenance: `Codex worker job ${String(result.job_id)}` });
+  }
+
+  private async processPlanner(taskId: string, snapshot: Snapshot): Promise<void> {
+    let parsed: ReturnType<typeof parsePlannerPacket>;
+    try { parsed = parsePlannerPacket(snapshot, taskId); }
+    catch (error) {
+      const message = error instanceof Error ? error.message : 'invalid planner packet';
+      const retries = Number(this.store.getCampaign(taskId)?.format_retries ?? 0) + 1;
+      if (retries > 2) throw error;
+      this.store.setCampaignFormatRetries(taskId, retries);
+      this.store.setCampaignState(taskId, 'running',
+        `Planner packet format retry ${retries}/2: ${message.slice(0, 650)}`);
+      return;
+    }
+    this.store.setCampaignFormatRetries(taskId, 0);
+    if (parsed.packet.decision === 'CANDIDATE_FOR_LEAD_REVIEW') {
+      this.store.setCampaignState(taskId, 'review',
+        `Candidate requires original-proof review: ${parsed.packet.candidate_summary.slice(0, 700)}. Evidence: ${parsed.packet.evidence_path.slice(0, 350)}`);
+      return;
+    }
+    if (parsed.packet.decision === 'NO_AUTHORIZED_ROUTE') {
+      if (Number(this.workers.capacity(taskId).active_workers) > 0) {
+        this.store.appendActivity({ task_id: taskId, kind: 'campaign_waiting_for_workers',
+          summary: `Planner has no new independent route yet; waiting for active workers. ${parsed.packet.rationale.slice(0, 900)}`,
+          actor: 'BreakMyDay campaign', provenance: `Planner job ${String(snapshot.job_id)}` });
+        return;
+      }
+      this.store.setCampaignState(taskId, 'needs_input',
+        `Planner needs a new authorized source or condition: ${parsed.packet.rationale.slice(0, 1000)}`);
+      return;
+    }
+    const task = this.store.getTask(taskId);
+    const campaign = this.store.getCampaign(taskId)!;
+    const applied = await this.dispatch.apply({ task_id: taskId, job_id: String(snapshot.job_id),
+      packet_sha256: parsed.packet_sha256, expected_version: Number(task.version),
+      worker_reasoning_effort: campaign.worker_effort ? String(campaign.worker_effort) as Effort : undefined });
+    const launched = applied.launched as Array<Record<string, unknown>>;
+    const stillRunning = this.store.getCampaign(taskId)?.status === 'running';
+    for (const row of launched) {
+      const jobId = String(row.job_id ?? '');
+      if (jobId) {
+        this.store.trackCampaignJob({ task_id: taskId, job_id: jobId,
+          role: 'worker', intent_id: String(row.intent_id) });
+        if (!stillRunning) this.workers.cancel(jobId);
+      }
+      else {
+        const node = this.store.getNode(taskId, String(row.intent_id));
+        this.store.updateNode({ task_id: taskId, node_id: String(row.intent_id),
+          expected_version: Number(node.version), state: 'blocked',
+          actor: 'BreakMyDay campaign', provenance: 'worker launch failed' });
+      }
+    }
+    if (!launched.some(row => row.job_id)) {
+      this.store.setCampaignState(taskId, 'error', 'Planner assignments were valid, but no worker launched.');
+    }
+  }
+
+  private async tickCampaign(taskId: string): Promise<void> {
+    const task = this.store.getTask(taskId);
+    if (task.status !== 'open') {
+      this.store.setCampaignState(taskId, 'paused', `Task is ${String(task.status)}; dispatch is paused.`);
+      return;
+    }
+    let workerFinished = false;
+    let plannerFinished = false;
+    for (const row of this.store.listCampaignJobs(taskId)) {
+      const jobId = String(row.job_id);
+      const snapshot = this.workers.status(jobId);
+      const status = String(snapshot.status);
+      if (!['completed', 'failed', 'cancelled'].includes(status)) continue;
+      if (row.role === 'worker') {
+        this.ingestWorker(taskId, snapshot);
+        workerFinished = true;
+      } else {
+        plannerFinished = true;
+        if (status !== 'completed') {
+          this.store.setCampaignState(taskId, 'error', `Planner job ${jobId} ${status}; inspect its job status.`);
+        } else if (row.task_version !== this.store.getTask(taskId).version) {
+          this.store.appendActivity({ task_id: taskId, kind: 'campaign_planner_stale',
+            summary: `Planner job ${jobId} was discarded because task settings changed during planning`,
+            actor: 'BreakMyDay campaign', provenance: 'persistent planner loop' });
+        } else await this.processPlanner(taskId, snapshot);
+      }
+      this.store.markCampaignJobHandled(jobId);
+      if (this.store.getCampaign(taskId)?.status !== 'running') return;
+    }
+    const pending = this.store.listCampaignJobs(taskId);
+    if (pending.some(row => row.role === 'planner')) return;
+    const capacity = this.workers.capacity(taskId);
+    if (Number(capacity.available_slots) < 1) return;
+    // A planner packet may intentionally use fewer slots than the limit. Wait
+    // for a worker result before asking for another decision, avoiding churn.
+    if (plannerFinished || (pending.length > 0 && !workerFinished)) return;
+    const campaign = this.store.getCampaign(taskId)!;
+    const formatFeedback = Number(campaign.format_retries) > 0
+      ? `\nPrevious planner output was rejected. ${String(campaign.last_message)}. Return only the exact schema with no extra keys.` : '';
+    const prompt = `${String(campaign.planner_prompt)}\n\nManage this campaign's worker queue yourself. Use the current graph and completed worker reports to choose distinct, bounded tasks. Fill available slots when independent justified work exists. Do not repeat a screened path. Return the exact strict planner JSON packet; the daemon validates and dispatches it. A candidate pauses dispatch for human review. Keep generating fresh authorized hypotheses after negative screens; use NO_AUTHORIZED_ROUTE only for a specific missing source or authorization gate.${formatFeedback}`;
+    const launch = { task_id: taskId, role: 'planner' as const, prompt,
+      scope_summary: String(campaign.scope_summary), workspace_dir: String(campaign.workspace_dir),
+      expected_version: Number(task.version), access_mode: 'approve_for_me' as const };
+    const snapshot = parseExternalModelRef(String(task.planner_model))
+      ? await this.workers.launch(launch)
+      : await this.workers.launchOpenAI({ ...launch,
+        reasoning_effort: campaign.planner_effort ? String(campaign.planner_effort) as Effort : undefined });
+    const jobId = String(snapshot.job_id ?? '');
+    if (!jobId) throw new Error('planner launch returned no job ID');
+    this.store.trackCampaignJob({ task_id: taskId, job_id: jobId, role: 'planner',
+      task_version: Number(task.version) });
+    if (this.store.getCampaign(taskId)?.status !== 'running') this.workers.cancel(jobId);
+    this.store.appendActivity({ task_id: taskId, kind: 'campaign_planner_started',
+      summary: `Planner job ${jobId} is managing available worker slots`,
+      actor: 'BreakMyDay campaign', provenance: 'persistent planner loop' });
+  }
+}

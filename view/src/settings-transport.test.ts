@@ -77,6 +77,29 @@ test("MCP provider key and Full access launch use app-only tools", async () => {
   assert.equal(cancelledTask, "1");
 });
 
+test("campaign controls route through MCP with separate planner and worker effort", async () => {
+  const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+  const transport = mcpSettingsTransport(async (name, args) => {
+    calls.push({ name, args });
+    if (name === "artex_campaign_status") return tool({ task_id: "7", status: "running",
+      scope_summary: "Only a synthetic local fixture", planner_prompt: "Find one finite handoff",
+      workspace_dir: "C:/fixture", planner_effort: "high", worker_effort: "max",
+      last_message: "Planner is managing the worker queue." });
+    return tool({ ok: true });
+  });
+  await transport.startCampaign!({ task_id: "7", scope_summary: "Only a synthetic local fixture",
+    planner_prompt: "Find one finite handoff", workspace_dir: "C:/fixture",
+    planner_effort: "high", worker_effort: "max" });
+  const status = await transport.getCampaign!("7");
+  await transport.pauseCampaign!("7", "Synthetic pause");
+  assert.equal(status?.status, "running");
+  assert.deepEqual(calls.map(call => call.name), ["artex_start_campaign", "artex_campaign_status",
+    "artex_pause_campaign"]);
+  assert.equal(calls[0]?.args.worker_effort, "max");
+  assert.equal(calls[0]?.args.planner_effort, "high");
+  assert.equal(calls[2]?.args.reason, "Synthetic pause");
+});
+
 test("localhost settings send CSRF and version with same-origin JSON writes", async () => {
   const requests: Array<{ url: string; init?: RequestInit }> = [];
   const original = globalThis.fetch;
@@ -109,6 +132,10 @@ test("localhost settings send CSRF and version with same-origin JSON writes", as
       scope_summary: "No target", workspace_dir: "C:/synthetic", expected_version: 3,
       access_mode: "approve_for_me" });
     await transport.cancelJob!("synthetic-job", "7");
+    await transport.startCampaign!({ task_id: "7", scope_summary: "Only a synthetic local fixture",
+      planner_prompt: "Find one finite handoff", workspace_dir: "C:/fixture",
+      planner_effort: "high", worker_effort: "max" });
+    await transport.pauseCampaign!("7", "Synthetic pause");
     const write = requests.find(request => request.url.endsWith("/api/task-models"));
     assert.equal(write?.init?.credentials, "same-origin");
     assert.equal((write?.init?.headers as Record<string, string>)["X-Artex-CSRF"], "synthetic-csrf");
@@ -126,5 +153,11 @@ test("localhost settings send CSRF and version with same-origin JSON writes", as
     const cancel = requests.find(request => request.url.endsWith("/api/external-workers/synthetic-job/cancel?task_id=7"));
     assert.equal(cancel?.init?.method, "POST");
     assert.equal((cancel?.init?.headers as Record<string, string>)["X-Artex-CSRF"], "synthetic-csrf");
+    const campaignStart = requests.find(request => request.url.endsWith("/api/campaign?task_id=7")
+      && request.init?.method === "POST");
+    assert.equal((campaignStart?.init?.headers as Record<string, string>)["X-Artex-CSRF"], "synthetic-csrf");
+    assert.equal(JSON.parse(String(campaignStart?.init?.body)).worker_effort, "max");
+    const campaignPause = requests.find(request => request.url.endsWith("/api/campaign/pause?task_id=7"));
+    assert.equal(campaignPause?.init?.method, "POST");
   } finally { globalThis.fetch = original; }
 });

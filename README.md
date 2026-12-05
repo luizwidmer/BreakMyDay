@@ -5,8 +5,8 @@
 
   **A visual research workbench inside Codex**
 
-  Plan bounded security research, run configurable workers, and follow every
-  decision in a live graph. The main chat remains your point of contact.
+  Plan bounded security research, let the planner manage configurable workers,
+  and follow every decision in a live graph.
 
   [![License: MIT](https://img.shields.io/badge/license-MIT-236f65)](LICENSE)
   ![Platform: Codex desktop](https://img.shields.io/badge/platform-Codex%20desktop-262e39)
@@ -32,7 +32,7 @@ horizontally, and preserve your dragged node positions and viewport.
 | **Exploration graph** | How did a goal become an intent, a fact, or a verified finding? |
 | **Asset coverage** | Which parts of the authorized target have been considered? |
 | **Findings & Activity** | What was actually proven, and who recorded each decision? |
-| **Model settings** | Which model, provider, access program, and worker limit does each task use? |
+| **Models & queue** | Which model, provider, access program, worker limit, and campaign state does each task use? |
 
 The graph stores short research notes and provenance. Raw proofs and credentials
 belong in local, gitignored evidence storage.
@@ -42,10 +42,12 @@ belong in local, gitignored evidence storage.
 ```mermaid
 flowchart LR
     U["You"] --> C["Main Codex chat"]
-    C -->|"scoped objective"| P["Planner"]
-    P -->|"structured packet"| C
-    C -->|"reviewed bounded intents"| W["Parallel workers"]
-    W -->|"results and evidence paths"| C
+    C -->|"authorized brief"| D["Persistent BreakMyDay daemon"]
+    D --> P["Planner"]
+    P -->|"validated packet"| D
+    D -->|"bounded assignments"| W["Parallel workers"]
+    W -->|"unverified results"| D
+    D -->|"candidate for proof review"| C
     C -->|"checked digest"| U
     P --> G[("Persistent graph")]
     W --> G
@@ -56,15 +58,14 @@ The planner authors the worker assignments and knows the task's active count,
 free slots, parallel limit, and bounded graph history: earlier intent questions,
 fact limits, and the edges that connect them. Each new intent cites the
 earlier fact or intent that motivated it; the bridge checks those parent IDs
-and draws the research decision chain. The main chat checks scope and prior
-attempts, then applies the exact planner packet by hash. Each worker runs its finite
+and draws the research decision chain. The main chat sets the authorized brief
+once; the daemon validates and applies each planner packet. Each worker runs its finite
 assignment to completion or an explicit stop condition; there is no default
 wall-clock cutoff. A negative result sends the planner to a distinct authorized
 hypothesis. At the first independently verified customer-relevant finding, the
-chat reports back and pauses new dispatch until you ask it to continue.
-
-This relay works while the chat is active. It is not an unattended scheduler,
-and it cannot promise a vulnerability.
+chat reports back and leaves new dispatch paused until you ask it to continue.
+The daemon continues the queue across chat and desktop reconnections. A daemon
+crash interrupts it for explicit reconciliation. Research cannot promise a vulnerability.
 
 ## Get started
 
@@ -93,6 +94,13 @@ Then give the main chat a brief with an authorized target, scope, and stop rule:
 
 Creating a task starts it **paused**. Opening the dashboard, graph, Findings,
 or Activity does not launch a planner or contact a target.
+Once scope and models are set, open the task and start **Autonomous campaign**
+from the Models & queue panel, or ask the main chat to do so. Enter the exact
+permitted sources and stop rules, workspace, and planner brief. The planner
+then fills justified worker slots, ingests their unverified summaries, and
+replans without a chat relay. A suspected finding pauses dispatch for proof
+review. The dashboard shows running, review, input-needed, error, and paused
+states; its Pause control stops new dispatch while current workers finish.
 
 ### Choose models and access
 
@@ -127,7 +135,7 @@ say **“go back and find more.”**
   `%LOCALAPPDATA%/ARTEX-Codex/state.sqlite` on Windows; set `ARTEX_STATE_DB`
   to an absolute path to use another database.
 - Its stdio entrypoint connects to a persistent local daemon. The daemon owns
-  the graph, worker registry, planner dispatch, and dashboard preview, so a
+  the graph, worker registry, autonomous planner campaign, dispatch, and dashboard preview, so a
   chat or MCP connection can reopen the same running jobs and live view.
 - Native OpenAI planner and worker assignments use Codex app-server sessions.
   External provider profiles use separate Codex workers and a bounded local

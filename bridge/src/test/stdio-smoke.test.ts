@@ -61,6 +61,9 @@ test('bundled stdio server lists tools, calls health, and serves graph App resou
     assert.ok(names.includes('artex_worker_capacity'));
     assert.ok(names.includes('artex_planner_packet'));
     assert.ok(names.includes('artex_apply_planner_packet'));
+    assert.ok(names.includes('artex_start_campaign'));
+    assert.ok(names.includes('artex_campaign_status'));
+    assert.ok(names.includes('artex_pause_campaign'));
     assert.ok(!names.includes('artex_launch_workers_parallel'));
     for (const name of ['artex_launch_openai_worker', 'artex_launch_external_worker']) {
       const tool = tools.find(t => t.name === name);
@@ -104,7 +107,7 @@ test('bundled stdio server lists tools, calls health, and serves graph App resou
       assert.equal(tools.find(t => t.name === name)?._meta?.ui?.resourceUri, 'ui://artex/graphs.html');
     }
     const health = await request('tools/call', { name: 'artex_health', arguments: {} });
-    assert.equal((health.structuredContent as Record<string, unknown>).autonomous_execution, false);
+    assert.equal((health.structuredContent as Record<string, unknown>).autonomous_execution, true);
     const emptyDashboard = await request('tools/call', { name: 'artex_dashboard', arguments: {} });
     assert.deepEqual((emptyDashboard.structuredContent as { tasks: unknown[] }).tasks, []);
     const meta = { actor: 'smoke-test', provenance: 'synthetic offline MCP test' };

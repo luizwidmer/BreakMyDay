@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.22 — 2026-12-05
+
+- Let a persistent planner campaign manage the worker queue, ingest terminal
+  worker summaries as unverified graph hints, and replan as slots open without
+  a per-turn main-chat relay.
+- Add start, pause, and status controls to the MCP App and central dashboard.
+  Candidate proof pauses dispatch for human review; daemon restarts require
+  explicit reconciliation before resuming lost in-memory jobs.
+
 ## 0.7.21 — 2026-12-05
 
 - Show the unexpected field names when a planner intent violates the strict

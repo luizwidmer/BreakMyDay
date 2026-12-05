@@ -84,6 +84,26 @@ export interface SettingsState {
   daybreak: DaybreakAvailability;
   external_workers_available: boolean;
   default_workspace_dir?: string;
+  campaign: CampaignSettings | null;
+}
+
+export interface CampaignSettings {
+  status: string;
+  scope_summary: string;
+  planner_prompt: string;
+  workspace_dir: string;
+  planner_effort: string;
+  worker_effort: string;
+  last_message: string;
+}
+
+export interface CampaignInput {
+  task_id: string;
+  scope_summary: string;
+  planner_prompt: string;
+  workspace_dir: string;
+  planner_effort?: "low" | "medium" | "high" | "xhigh" | "max" | "ultra";
+  worker_effort?: "low" | "medium" | "high" | "xhigh" | "max" | "ultra";
 }
 
 export interface LaunchInput {
@@ -138,6 +158,9 @@ export interface SettingsTransport {
   launchOpenAIWorker?(input: LaunchInput): Promise<unknown>;
   listJobs?(taskId: string): Promise<ExternalJob[]>;
   openLocalSettings?(taskId: string): Promise<string>;
+  getCampaign?(taskId: string): Promise<CampaignSettings | null>;
+  startCampaign?(input: CampaignInput): Promise<unknown>;
+  pauseCampaign?(taskId: string, reason: string): Promise<unknown>;
 }
 
 function element<T extends HTMLElement>(id: string): T {
@@ -223,6 +246,11 @@ export class SettingsPanel {
     element<HTMLButtonElement>("reload-models").addEventListener("click", () => { void this.load(true); });
     element<HTMLButtonElement>("save-task-models").addEventListener("click", () => { void this.saveTaskModels(); });
     element<HTMLButtonElement>("save-parallel-workers").addEventListener("click", () => { void this.saveTaskParallelism(); });
+    element<HTMLButtonElement>("start-campaign").addEventListener("click", () => { void this.startCampaign(); });
+    element<HTMLButtonElement>("pause-campaign").addEventListener("click", () => { void this.pauseCampaign(); });
+    for (const id of ["campaign-workspace", "campaign-scope", "campaign-prompt"]) {
+      element<HTMLInputElement | HTMLTextAreaElement>(id).addEventListener("input", () => this.updateEnabled());
+    }
     element<HTMLButtonElement>("new-task-toggle").addEventListener("click", () => {
       const panel = element<HTMLElement>("new-task-panel");
       panel.hidden = !panel.hidden;
@@ -302,6 +330,10 @@ export class SettingsPanel {
       const jobs = await this.transport.listJobs(taskId);
       if (this.state?.task?.id !== taskId) return;
       this.state.jobs = jobs;
+      if (this.transport.getCampaign) {
+        this.state.campaign = await this.transport.getCampaign(taskId);
+        this.renderCampaignStatus();
+      }
       this.renderJobs();
       this.renderLaunch();
       if (reportError) this.setFeedback("Codex run status refreshed.", "success");
@@ -325,6 +357,13 @@ export class SettingsPanel {
     element<HTMLButtonElement>("save-task-models").disabled = !writable || !hasTask
       || !this.modelSelectionStatus("planner").eligible || !this.modelSelectionStatus("worker").eligible;
     element<HTMLButtonElement>("save-parallel-workers").disabled = !writable || !hasTask;
+    const campaignReady = Boolean(element<HTMLInputElement>("campaign-workspace").value.trim()
+      && element<HTMLTextAreaElement>("campaign-scope").value.trim().length >= 20
+      && element<HTMLTextAreaElement>("campaign-prompt").value.trim());
+    element<HTMLButtonElement>("start-campaign").disabled = !writable || this.state?.task?.status !== "open"
+      || this.state?.campaign?.status === "running" || !campaignReady || !this.transport.startCampaign;
+    element<HTMLButtonElement>("pause-campaign").disabled = !writable || this.state?.campaign?.status !== "running"
+      || !this.transport.pauseCampaign;
     element<HTMLInputElement>("max-parallel-workers").disabled = !writable || !hasTask;
     element<HTMLButtonElement>("create-task").disabled = !writable;
     element<HTMLButtonElement>("new-task-toggle").disabled = !writable;
@@ -1003,6 +1042,7 @@ export class SettingsPanel {
       this.onStateLoaded(this.state);
       this.renderIntents();
       this.renderJobs();
+      this.renderCampaign();
       this.renderLaunch();
       this.renderProviderPanel();
       this.scheduleJobs();
@@ -1012,6 +1052,63 @@ export class SettingsPanel {
       this.state = null;
       this.updateEnabled();
     } finally { this.setBusy(false); }
+  }
+
+  private renderCampaign(): void {
+    const campaign = this.state?.campaign;
+    element<HTMLInputElement>("campaign-workspace").value = campaign?.workspace_dir
+      || this.state?.default_workspace_dir || "";
+    element<HTMLTextAreaElement>("campaign-scope").value = campaign?.scope_summary || "";
+    element<HTMLTextAreaElement>("campaign-prompt").value = campaign?.planner_prompt || "";
+    element<HTMLSelectElement>("campaign-planner-effort").value = campaign?.planner_effort || "";
+    element<HTMLSelectElement>("campaign-worker-effort").value = campaign?.worker_effort || "";
+    this.renderCampaignStatus();
+  }
+
+  private renderCampaignStatus(): void {
+    const campaign = this.state?.campaign;
+    const label = campaign?.status === "running" ? "Planner is managing the queue"
+      : campaign?.status === "review" ? "Candidate needs human proof review"
+      : campaign?.status === "needs_input" ? "Planner needs a new authorized source or condition"
+      : campaign?.status === "interrupted" ? "Daemon restarted; inspect old jobs before resuming"
+      : campaign?.status === "error" ? "Planner queue stopped with an error"
+      : campaign?.status === "paused" ? "New dispatch is paused" : "No campaign started";
+    element<HTMLElement>("campaign-status").textContent = `${label}${campaign?.last_message ? ` · ${campaign.last_message}` : ""}`;
+    this.updateEnabled();
+  }
+
+  private async startCampaign(): Promise<void> {
+    const task = this.state?.task;
+    if (!task || !this.transport.startCampaign || this.busy) return;
+    const effort = (id: string): CampaignInput["planner_effort"] => {
+      const value = element<HTMLSelectElement>(id).value;
+      return value ? value as CampaignInput["planner_effort"] : undefined;
+    };
+    this.setBusy(true);
+    try {
+      await this.transport.startCampaign({ task_id: task.id,
+        workspace_dir: element<HTMLInputElement>("campaign-workspace").value.trim(),
+        scope_summary: element<HTMLTextAreaElement>("campaign-scope").value.trim(),
+        planner_prompt: element<HTMLTextAreaElement>("campaign-prompt").value.trim(),
+        planner_effort: effort("campaign-planner-effort"), worker_effort: effort("campaign-worker-effort") });
+      if (this.state?.task?.id === task.id) this.state.campaign = await this.transport.getCampaign?.(task.id) ?? null;
+      this.renderCampaignStatus();
+      this.setFeedback("Planner campaign started. Watch this dashboard for worker progress and review gates.", "success");
+    } catch (error) { this.setFeedback(errorMessage(error), "error"); }
+    finally { this.setBusy(false); }
+  }
+
+  private async pauseCampaign(): Promise<void> {
+    const task = this.state?.task;
+    if (!task || !this.transport.pauseCampaign || this.busy) return;
+    this.setBusy(true);
+    try {
+      await this.transport.pauseCampaign(task.id, "Paused from BreakMyDay dashboard");
+      if (this.state?.task?.id === task.id) this.state.campaign = await this.transport.getCampaign?.(task.id) ?? null;
+      this.renderCampaignStatus();
+      this.setFeedback("New planner dispatch paused. Existing workers continue to their bounded end.", "success");
+    } catch (error) { this.setFeedback(errorMessage(error), "error"); }
+    finally { this.setBusy(false); }
   }
 
   private async saveTaskModels(): Promise<void> {
