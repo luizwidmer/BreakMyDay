@@ -21,6 +21,7 @@
           <button id="coverage-tab" type="button" role="tab" aria-selected="false">Asset coverage</button>
           <button id="findings-tab" type="button" role="tab" aria-selected="false">Findings</button>
           <button id="activity-tab" type="button" role="tab" aria-selected="false">Activity</button>
+          <button id="knowledge-tab" type="button" role="tab" aria-selected="false">Knowledge</button>
           <button id="settings-tab" type="button" role="tab" aria-selected="false">Model settings</button>
         </div>
         <label class="search-label">
@@ -93,6 +94,38 @@
           <label for="activity-search">Filter activity<input id="activity-search" type="search" placeholder="Find summary, kind, or actor" /></label>
         </div>
         <div id="activity-list" class="activity-list" aria-live="polite"></div>
+      </section>
+      <section id="knowledge-area" class="knowledge-area" aria-label="Shared research knowledge" hidden>
+        <div class="knowledge-heading">
+          <div><div class="eyebrow">ACROSS ALL TASKS</div><h2>Research knowledge</h2>
+            <p>Short, source-linked lessons that planners and workers can retrieve when relevant. A lesson never grants testing permission or proves another target is vulnerable.</p></div>
+        </div>
+        <div class="knowledge-search-row">
+          <label for="knowledge-search">Search lessons<input id="knowledge-search" type="search" placeholder="Mechanism, boundary, product, or falsifier" /></label>
+          <button id="knowledge-search-button" type="button" class="secondary">Search</button>
+        </div>
+        <p id="knowledge-status" role="status" aria-live="polite">Loading shared knowledge…</p>
+        <div id="knowledge-list" class="knowledge-list" aria-live="polite"></div>
+        <details class="knowledge-add">
+          <summary>Add a shareable lesson</summary>
+          <form id="knowledge-form">
+            <div class="knowledge-form-grid">
+              <label>Kind<select name="kind"><option value="mechanism">Mechanism</option><option value="negative">Negative screen</option><option value="workflow">Workflow</option><option value="tooling">Tooling</option></select></label>
+              <label>Evidence level<select name="evidence_level"><option value="hypothesis">Hypothesis</option><option value="source_supported">Source supported</option><option value="lab_observed">Owned lab observed</option><option value="production_observed">Production observed</option></select></label>
+            </div>
+            <label>Title<input name="title" maxlength="160" required placeholder="Name the mechanism or decision" /></label>
+            <label>Lesson<textarea name="summary" maxlength="900" rows="3" required placeholder="What was actually learned?" ></textarea></label>
+            <label>When it applies<textarea name="applicability" maxlength="500" rows="2" required placeholder="Actor, source version, and boundary conditions" ></textarea></label>
+            <label>What would falsify or reopen it<textarea name="falsifier" maxlength="500" rows="2" required placeholder="Specific new evidence or condition" ></textarea></label>
+            <div class="knowledge-form-grid">
+              <label>Tags<input name="tags" required placeholder="tenant, alias, authorization" /></label>
+              <label>Source reference<input name="source_ref" maxlength="800" required placeholder="Public source or shareable local note" /></label>
+            </div>
+            <label>Source SHA-256 (optional)<input name="source_sha256" maxlength="64" pattern="[A-Fa-f0-9]{64}" placeholder="64 hex characters" /></label>
+            <label class="knowledge-confirm"><input name="shareable" type="checkbox" required /> This lesson is safe to share across tasks and configured model providers. It contains no raw proof, credentials, or private customer data.</label>
+            <button type="submit" class="primary-action">Save lesson</button>
+          </form>
+        </details>
       </section>
       <section id="settings-area" class="settings-area" aria-label="BreakMyDay model settings" hidden>
         <div class="settings-content">

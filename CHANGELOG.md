@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.23 — 2026-12-05
+
+- Add a shared, searchable research knowledge base with a dedicated MCP App tab,
+  source references, evidence labels, deduplication, and superseding. Explicitly
+  shareable lessons are retrieved in small relevant slices for any planner or
+  worker; task graph hints are not silently shared across programs or providers.
+- Cache worker-written outcome, limit, and reopen-condition capsules in the
+  task graph. Render older graph nodes compactly, preserving IDs and lineage;
+  the current AWS graph prompt shrank from 54,329 to 31,489 characters.
+- Coalesce nearby worker completions into one planner turn while a long-running
+  sibling cannot stall replanning. Record Codex token usage by planner and
+  worker job and show measured campaign totals on the dashboard.
+
 ## 0.7.22 — 2026-12-05
 
 - Let a persistent planner campaign manage the worker queue, ingest terminal

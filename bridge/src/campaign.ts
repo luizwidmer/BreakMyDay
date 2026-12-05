@@ -1,10 +1,12 @@
 import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { parseExternalModelRef } from './models.js';
 import { parsePlannerPacket } from './planner-packet.js';
 import type { PlannerDispatch } from './planner-dispatch.js';
 import type { GraphStore } from './store.js';
 import { workerResult } from './worker-result.js';
+import { workerMemory } from './worker-memory.js';
 
 type Snapshot = Record<string, unknown>;
 type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';
@@ -23,8 +25,9 @@ type Runtime = {
 export class CampaignController {
   private timer: NodeJS.Timeout | undefined;
   private ticking = false;
+  private completionBatches = new Map<string, { first: number; last: number }>();
   constructor(private readonly store: GraphStore, private readonly workers: Runtime,
-    private readonly dispatch: PlannerDispatch) {}
+    private readonly dispatch: PlannerDispatch, private readonly now: () => number = Date.now) {}
 
   startPolling(): void {
     if (this.timer) return;
@@ -65,6 +68,7 @@ export class CampaignController {
       }
     }
     const campaign = this.store.saveCampaign(input);
+    this.completionBatches.delete(input.task_id);
     queueMicrotask(() => { void this.tick(); });
     return campaign;
   }
@@ -72,6 +76,7 @@ export class CampaignController {
   pause(taskId: string, reason: string): Record<string, unknown> {
     const campaign = this.store.getCampaign(taskId);
     if (!campaign) throw new Error('campaign not found');
+    this.completionBatches.delete(taskId);
     return this.store.setCampaignState(taskId, 'paused', reason);
   }
 
@@ -80,7 +85,8 @@ export class CampaignController {
     if (!campaign) return { task_id: taskId, status: 'not_started' };
     const jobs = this.store.listCampaignJobs(taskId);
     return { ...campaign, active_planner_jobs: jobs.filter(row => row.role === 'planner').length,
-      active_worker_jobs: jobs.filter(row => row.role === 'worker').length };
+      active_worker_jobs: jobs.filter(row => row.role === 'worker').length,
+      usage: this.store.campaignUsage(taskId) };
   }
 
   async tick(): Promise<void> {
@@ -103,10 +109,14 @@ export class CampaignController {
     const intentId = String(result.intent_id ?? '');
     const report = typeof result.report === 'string' ? result.report
       : typeof result.error === 'string' ? result.error : 'Worker returned no safe summary.';
+    const memory = workerMemory(report);
     const status = String(result.status);
     const node = this.store.addNode({ task_id: taskId, kind: 'hint', state: 'active',
       payload: { summary: `Worker ${intentId} ${status}: ${report.slice(0, 180)}`,
         report: report.slice(0, 3500), worker_job_id: String(result.job_id),
+        memory_outcome: memory.outcome, memory_limit: memory.limit,
+        memory_reopen: memory.reopen,
+        report_sha256: createHash('sha256').update(report).digest('hex'),
         report_source: 'unverified Codex worker summary',
         next_decision: 'Planner must inspect evidence and choose a finite follow-up or lead review.' },
       origin: 'worker', actor: 'BreakMyDay campaign',
@@ -186,6 +196,7 @@ export class CampaignController {
       const snapshot = this.workers.status(jobId);
       const status = String(snapshot.status);
       if (!['completed', 'failed', 'cancelled'].includes(status)) continue;
+      this.store.recordCampaignUsage(jobId, snapshot.usage);
       if (row.role === 'worker') {
         this.ingestWorker(taskId, snapshot);
         workerFinished = true;
@@ -206,9 +217,23 @@ export class CampaignController {
     if (pending.some(row => row.role === 'planner')) return;
     const capacity = this.workers.capacity(taskId);
     if (Number(capacity.available_slots) < 1) return;
-    // A planner packet may intentionally use fewer slots than the limit. Wait
-    // for a worker result before asking for another decision, avoiding churn.
-    if (plannerFinished || (pending.length > 0 && !workerFinished)) return;
+    // Coalesce near-simultaneous worker completions into one high-effort planner
+    // turn. A long-running sibling cannot hold the queue indefinitely.
+    if (plannerFinished) { this.completionBatches.delete(taskId); return; }
+    const activeWorkers = pending.some(row => row.role === 'worker');
+    if (workerFinished && activeWorkers) {
+      const now = this.now();
+      const batch = this.completionBatches.get(taskId);
+      this.completionBatches.set(taskId, { first: batch?.first ?? now, last: now });
+      return;
+    }
+    if (activeWorkers) {
+      const batch = this.completionBatches.get(taskId);
+      if (!batch) return; // Fewer justified intents than slots is not a retry trigger.
+      const now = this.now();
+      if (now - batch.last < 10_000 && now - batch.first < 30_000) return;
+    }
+    this.completionBatches.delete(taskId);
     const campaign = this.store.getCampaign(taskId)!;
     const formatFeedback = Number(campaign.format_retries) > 0
       ? `\nPrevious planner output was rejected. ${String(campaign.last_message)}. Return only the exact schema with no extra keys.` : '';

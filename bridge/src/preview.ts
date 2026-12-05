@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { buildDashboardHtml, buildSnapshotHtml } from '../../view/scripts/export-snapshot.mjs';
 import { upsertProvider } from './providers.js';
-import type { GraphStore, TaskMode } from './store.js';
+import type { GraphStore, TaskMode, KnowledgeKind, KnowledgeEvidence } from './store.js';
 import type { ObservedWorkers } from './observed-workers.js';
 import { confirmLocalAction, reviewValue } from './user-presence.js';
 import { assertOpenAILaunchSelectionUnchanged, assertLaunchSelectionUnchanged,
@@ -187,6 +187,12 @@ export class GraphPreview {
       this.store.coverageGraph(this.selectedTask(url, link)));
     if (req.method === 'GET' && route === 'activity') return json(res, 200,
       { activity: this.store.listActivity(this.selectedTask(url, link), 100) });
+    if (req.method === 'GET' && route === 'knowledge') {
+      const query = url.searchParams.get('query')?.trim() ?? '';
+      if (query.length > 2000) throw new Error('knowledge query is too long');
+      return json(res, 200, { entries: query
+        ? this.store.searchKnowledge(query, 20) : this.store.listKnowledge(100) });
+    }
     if (req.method === 'GET' && route === 'openai-models') {
       if (!this.workers) throw new Error('Codex workers unavailable');
       return json(res, 200, await this.workers.listOpenAIModels());
@@ -210,6 +216,29 @@ export class GraphPreview {
     const body = await readBody(req);
     const actor = 'local-settings';
     const provenance = 'authenticated localhost settings';
+    if (req.method === 'POST' && route === 'knowledge') {
+      if (body.shareable !== true) throw new Error('shared knowledge requires explicit shareable confirmation');
+      if (!Array.isArray(body.tags) || body.tags.some(tag => typeof tag !== 'string')) {
+        throw new Error('knowledge tags must be strings');
+      }
+      return json(res, 200, this.store.addKnowledge({
+        kind: body.kind as KnowledgeKind,
+        title: stringField(body.title, 'title', 160),
+        summary: stringField(body.summary, 'summary', 900),
+        applicability: stringField(body.applicability, 'applicability', 500),
+        falsifier: stringField(body.falsifier, 'falsifier', 500),
+        tags: body.tags as string[], evidence_level: body.evidence_level as KnowledgeEvidence,
+        source_ref: stringField(body.source_ref, 'source_ref', 800),
+        source_sha256: optionalString(body.source_sha256, 'source_sha256', 64),
+        source_task_id: body.source_task_id === undefined ? undefined
+          : idField(body.source_task_id, 'source_task_id'), actor, provenance,
+      }));
+    }
+    if (req.method === 'POST' && route === 'knowledge/update') {
+      return json(res, 200, this.store.updateKnowledge({ id: idField(body.id, 'id'),
+        expected_version: versionField(body.expected_version),
+        status: body.status as 'active' | 'superseded', actor, provenance }));
+    }
     if (req.method === 'POST' && route === 'campaign') {
       if (!this.campaign) throw new Error('persistent campaign unavailable');
       const effort = (value: unknown): 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra' | undefined => {

@@ -67,6 +67,24 @@ chat reports back and leaves new dispatch paused until you ask it to continue.
 The daemon continues the queue across chat and desktop reconnections. A daemon
 crash interrupts it for explicit reconciliation. Research cannot promise a vulnerability.
 
+### Shared research memory and usage
+
+Open **Knowledge** in the MCP App to search or save a reusable lesson. Each
+entry has a source reference, applicability, falsifier, tags, and an evidence
+level. Saving requires an explicit shareable confirmation because relevant
+entries are included in future planner and worker prompts, including prompts
+sent to a configured external provider. The archive is searchable across
+tasks; it never imports a task's raw proof or testing permission. A stale lesson
+can be superseded from the same tab.
+
+Workers begin their final handoff with a small outcome, limit, and reopen
+condition. The task graph keeps those capsules and earlier lineage IDs, while
+planner prompts render older nodes compactly. The daemon also waits briefly
+for nearby worker completions so one planner turn can consider them together.
+The dashboard displays measured input, cached input, and output tokens by
+campaign; jobs without Codex usage telemetry are counted as unmeasured. These
+changes keep your chosen models and reasoning efforts intact.
+
 ## Get started
 
 **Requirements:** Codex desktop, Node.js 26, and PowerShell on Windows.

@@ -22,6 +22,7 @@ export function dashboardState(store: GraphStore, workers?: ObservedWorkers): Re
     return { ...task, planner_running: plannerRunning, planner_attention: plannerAttention,
       campaign_status: campaign?.status ?? 'not_started',
       campaign_message: campaign?.last_message ?? null,
-      campaign_updated_at: campaign?.updated_at ?? null };
+      campaign_updated_at: campaign?.updated_at ?? null,
+      campaign_usage: campaign ? store.campaignUsage(String(task.id)) : null };
   }) };
 }

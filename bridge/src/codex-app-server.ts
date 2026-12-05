@@ -10,6 +10,8 @@ import { getProviderForExecution } from './providers.js';
 import { startProviderProxy } from './provider-proxy.js';
 import { WorkerSlots } from './worker-slots.js';
 import { PLANNER_PACKET_INSTRUCTIONS, plannerGraphContext } from './planner-packet.js';
+import { sharedKnowledgeContext } from './knowledge-context.js';
+import { addTokenUsage, parseTokenUsage, type TokenUsage } from './usage.js';
 
 type JobStatus = 'starting' | 'running' | 'waiting_approval' | 'completed' | 'failed' | 'cancelled';
 type AccessMode = 'approve_for_me' | 'full_access';
@@ -56,6 +58,9 @@ interface Job {
   error?: string;
   tool_roundtrip: boolean;
   tool_failure: boolean;
+  prompt_chars: number;
+  usage?: TokenUsage;
+  usage_from_thread?: boolean;
   pending_approval?: PendingApproval;
   file_changes: Map<string, Array<{ path: string; kind: string; diff: string }>>;
   secret_key?: string;
@@ -155,19 +160,39 @@ function finalHandoffInstructions(role: 'planner' | 'worker'): string {
   if (role === 'planner') {
     return `Do not invent filler work or parallelize dependent steps. Do not dispatch workers or make target requests unless the bounded assignment explicitly authorizes them. ${PLANNER_PACKET_INSTRUCTIONS} Keep evidence references inside the JSON fields. Never include credentials, tokens, signed URLs, raw request or response bodies, or unrelated personal data.`;
   }
-  return 'Continue until the assignment\'s completion criterion is met, unless the user or an explicit scope, safety, provider, or cost stop condition applies; elapsed time alone is not a cutoff. Return actions taken, observed effect, positive and negative controls, request/action count, falsifier, limits, and the next suggested handoff. Distinguish an inspected effect from a lead. Keep the final report concise for the lead chat. Include local evidence paths, capture times, and hashes when available. Do not include raw request or response bodies, credentials, tokens, signed URLs, or unrelated personal data in the final report; preserve original proof locally under the applicable review rule.';
+  return 'Continue until the assignment\'s completion criterion is met, unless the user or an explicit scope, safety, provider, or cost stop condition applies; elapsed time alone is not a cutoff. Begin the final report with three short lines: Memory outcome: observed result; Memory limit: what remains unproved; Memory reopen: exact new condition that would justify revisiting this path. Then return actions taken, observed effect, positive and negative controls, request/action count, falsifier, limits, and the next suggested handoff. Distinguish an inspected effect from a lead. Keep the final report concise for the lead chat. Include local evidence paths, capture times, and hashes when available. Do not include raw request or response bodies, credentials, tokens, signed URLs, or unrelated personal data in the final report; preserve original proof locally under the applicable review rule.';
 }
 
 export function buildResearchAssignmentPrompt(role: 'planner' | 'worker', scope: string, prompt: string,
   openaiProgram?: OpenAIAccessProgram,
   capacity?: { max_parallel_workers: number; active_workers: number; available_slots: number },
-  graphContext = ''): string {
+  graphContext = '', knowledgeContext = ''): string {
   const program = openaiProgram ? ` with OpenAI access program ${openaiProgram}` : '';
   const slots = role === 'planner' && capacity
     ? `Task worker capacity now: limit ${capacity.max_parallel_workers}; ${capacity.active_workers} active; ${capacity.available_slots} available. Plan up to ${capacity.available_slots} independent justified assignments for current free slots, with a ranked backlog for later slots. Recheck capacity before dispatch.\n\n`
     : '';
   const context = role === 'planner' && graphContext ? `${graphContext}\n\n` : '';
-  return `BreakMyDay ${role} assignment${program}. Scope and permission summary: ${scope}\n\n${slots}${context}${prompt}\n\nStay within the assigned scope and stop when the bounded work is complete. Do not promote a lead to a finding without inspected proof. ${finalHandoffInstructions(role)}`;
+  const memory = knowledgeContext ? `${knowledgeContext}\n\n` : '';
+  return `BreakMyDay ${role} assignment${program}. Scope and permission summary: ${scope}\n\n${slots}${memory}${context}${prompt}\n\nStay within the assigned scope and stop when the bounded work is complete. Do not promote a lead to a finding without inspected proof. ${finalHandoffInstructions(role)}`;
+}
+
+export function knowledgeForAssignment(store: GraphStore, task: JsonObject, role: 'planner' | 'worker',
+  intentId: string | undefined, graph: JsonObject | undefined): string {
+  const terms: string[] = [];
+  if (role === 'worker' && intentId) {
+    try {
+      const payload = JSON.parse(String(store.getNode(String(task.id), intentId).payload)) as JsonObject;
+      terms.push(String(payload.summary ?? ''), String(payload.controlled_artifact ?? ''),
+        String(payload.consumer ?? ''), String(payload.protected_effect ?? ''));
+    } catch { /* The bounded worker prompt remains authoritative. */ }
+  } else if (graph && Array.isArray(graph.nodes)) {
+    for (const node of (graph.nodes as JsonObject[]).slice(-8).reverse()) {
+      try { terms.push(String(object(JSON.parse(String(node.payload))).summary ?? '')); }
+      catch { /* An unusable graph payload is not retrieval input. */ }
+    }
+  }
+  terms.push(String(task.name ?? ''), String(task.goal ?? ''));
+  return sharedKnowledgeContext(store.searchKnowledge(terms.join(' '), 4));
 }
 
 export function requireOpenAIModelProgram(models: OpenAIModel[], model: string,
@@ -353,6 +378,7 @@ export class ExternalWorkerManager {
       thread_id: job.thread_id, turn_id: job.turn_id, last_event: job.last_event,
       final_summary: job.final_summary, error: job.error, tool_roundtrip: job.tool_roundtrip,
       tool_failure: job.tool_failure,
+      prompt_chars: job.prompt_chars, usage: job.usage ?? null,
       pending_approval: approval ? { approval_id: approval.approval_id, kind: approval.kind,
         command: approval.command, cwd: approval.cwd, reason: approval.reason, files: approval.files } : null,
       ...(job.role === 'test' ? { ok: job.status === 'completed' && job.tool_roundtrip,
@@ -445,7 +471,8 @@ export class ExternalWorkerManager {
       requested_reasoning_effort: reasoningEffort,
       scope_summary: scopeSummary, workspace_dir: role === 'test' ? undefined : cwd,
       last_event: 'Starting Codex harness',
-      tool_roundtrip: false, tool_failure: false, file_changes: new Map(), secret_key: profile?.api_key, proxy,
+      tool_roundtrip: false, tool_failure: false, prompt_chars: prompt.length,
+      file_changes: new Map(), secret_key: profile?.api_key, proxy,
       codex_home: codexHome,
       created_at: now, updated_at: now };
     this.jobs.set(id, job);
@@ -527,7 +554,13 @@ export class ExternalWorkerManager {
   private onEvent(job: Job, message: JsonObject): void {
     const method = String(message.method ?? '');
     const params = object(message.params);
-    if (method === 'item/started') {
+    if (method === 'thread/tokenUsage/updated') {
+      const usage = parseTokenUsage(object(object(params.tokenUsage).total));
+      if (usage) { job.usage = usage; job.usage_from_thread = true; }
+    } else if (method === 'rawResponse/completed') {
+      const usage = parseTokenUsage(params.usage);
+      if (usage && !job.usage_from_thread) job.usage = addTokenUsage(job.usage ?? null, usage);
+    } else if (method === 'item/started') {
       const item = object(params.item);
       if (item.type === 'fileChange') {
         const changes = Array.isArray(item.changes) ? item.changes.slice(0, 30) : [];
@@ -662,9 +695,11 @@ export class ExternalWorkerManager {
       Number(task.max_parallel_workers), this.jobs.values());
     try {
       const capacity = input.role === 'planner' ? this.capacity(input.task_id) : undefined;
-      const graphContext = input.role === 'planner'
-        ? plannerGraphContext(this.store.plannerAnchors(input.task_id)) : '';
-      const prefixedPrompt = buildResearchAssignmentPrompt(input.role, scope, prompt, undefined, capacity, graphContext);
+      const graph = input.role === 'planner' ? this.store.plannerAnchors(input.task_id) : undefined;
+      const graphContext = graph ? plannerGraphContext(graph) : '';
+      const knowledgeContext = knowledgeForAssignment(this.store, task, input.role, input.intent_id, graph);
+      const prefixedPrompt = buildResearchAssignmentPrompt(input.role, scope, prompt, undefined,
+        capacity, graphContext, knowledgeContext);
       return this.snapshot(await this.start(parsed.profile_id, parsed.model, prefixedPrompt,
         input.workspace_dir, input.role, accessMode, input.task_id, input.intent_id,
         undefined, undefined, scope));
@@ -707,9 +742,11 @@ export class ExternalWorkerManager {
       Number(task.max_parallel_workers), this.jobs.values());
     try {
       const capacity = input.role === 'planner' ? this.capacity(input.task_id) : undefined;
-      const graphContext = input.role === 'planner'
-        ? plannerGraphContext(this.store.plannerAnchors(input.task_id)) : '';
-      const prefixedPrompt = buildResearchAssignmentPrompt(input.role, scope, prompt, program, capacity, graphContext);
+      const graph = input.role === 'planner' ? this.store.plannerAnchors(input.task_id) : undefined;
+      const graphContext = graph ? plannerGraphContext(graph) : '';
+      const knowledgeContext = knowledgeForAssignment(this.store, task, input.role, input.intent_id, graph);
+      const prefixedPrompt = buildResearchAssignmentPrompt(input.role, scope, prompt, program,
+        capacity, graphContext, knowledgeContext);
       return this.snapshot(await this.start(null, model, prefixedPrompt,
         input.workspace_dir, input.role, accessMode, input.task_id, input.intent_id, program,
         input.reasoning_effort, scope));

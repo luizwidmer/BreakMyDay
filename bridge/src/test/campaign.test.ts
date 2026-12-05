@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { test } from 'node:test';
 import { CampaignController } from '../campaign.js';
 import { PlannerDispatch } from '../planner-dispatch.js';
 import { plannerGraphContext } from '../planner-packet.js';
 import { GraphStore } from '../store.js';
+
+function removeFixture(dir: string): void {
+  const target = resolve(dir);
+  if (!target.startsWith(resolve(process.cwd()) + sep)) throw new Error('unsafe test cleanup');
+  rmSync(target, { recursive: true, force: true });
+}
 
 const intent = {
   summary: 'Trace one synthetic authority handoff', parent_node_ids: ['2'],
@@ -62,6 +68,8 @@ test('daemon campaign dispatches planner packet, ingests worker hint, replans, a
     assert.equal(launches[0].reasoning_effort, 'high');
     const planner1 = jobs.get('planner-1')!;
     planner1.status = 'completed';
+    planner1.usage = { totalTokens: 120, inputTokens: 80, cachedInputTokens: 20,
+      cacheWriteInputTokens: 0, outputTokens: 40, reasoningOutputTokens: 10 };
     planner1.final_summary = JSON.stringify({ decision: 'NEXT_INTENTS',
       rationale: 'The local synthetic fixture supplies one bounded authority handoff.',
       intents: [intent] });
@@ -72,6 +80,8 @@ test('daemon campaign dispatches planner packet, ingests worker hint, replans, a
     assert.equal(launches[1].access_mode, 'approve_for_me');
     const worker = jobs.get('worker-2')!;
     worker.status = 'completed';
+    worker.usage = { totalTokens: 70, inputTokens: 50, cachedInputTokens: 5,
+      cacheWriteInputTokens: 0, outputTokens: 20, reasoningOutputTokens: 4 };
     worker.final_summary = 'Synthetic fixture reader rejects the forbidden update; no protected state changed.';
     await controller.tick();
     assert.equal(launches.length, 3);
@@ -83,6 +93,10 @@ test('daemon campaign dispatches planner packet, ingests worker hint, replans, a
     const hint = nodes.find(node => node.type === 'hint');
     assert.ok(hint);
     assert.equal(controller.status(taskId).status, 'running');
+    const usage = controller.status(taskId).usage as Record<string, Record<string, number>>;
+    assert.equal(usage.total.totalTokens, 190);
+    assert.equal(usage.planner.cachedInputTokens, 20);
+    assert.equal(usage.worker.inputTokens, 50);
     const planner2 = jobs.get('planner-3')!;
     planner2.status = 'completed';
     planner2.final_summary = JSON.stringify({ decision: 'CANDIDATE_FOR_LEAD_REVIEW',
@@ -96,7 +110,69 @@ test('daemon campaign dispatches planner packet, ingests worker hint, replans, a
     controller.close();
   } finally {
     store.close();
-    rmSync(dir, { recursive: true, force: true });
+    removeFixture(dir);
+  }
+});
+
+test('nearby worker completions share one planner turn', async () => {
+  const dir = mkdtempSync(join(process.cwd(), '.test-tmp-campaign-batch-'));
+  const store = new GraphStore(join(dir, 'state.sqlite'));
+  try {
+    const meta = { actor: 'test', provenance: 'synthetic batching fixture' };
+    const task = store.createTask({ name: 'Batch fixture', description: 'Owned synthetic files',
+      goal: 'Review two independent synthetic handoffs', mode: 'offline',
+      planner_model: 'gpt-6-sol', worker_model: 'gpt-6-luna', ...meta });
+    const taskId = String(task.id);
+    store.setTaskStatus({ task_id: taskId, status: 'open', reason: 'synthetic review',
+      expected_version: Number(task.version), ...meta });
+    const jobs = new Map<string, Record<string, unknown>>();
+    const launches: Array<Record<string, unknown>> = [];
+    const runtime = {
+      status: (jobId: string) => jobs.get(jobId)!,
+      cancel: (jobId: string) => jobs.get(jobId)!,
+      capacity: () => { const active = [...jobs.values()].filter(job => job.role === 'worker'
+        && !['completed','failed','cancelled'].includes(String(job.status))).length;
+        return { max_parallel_workers: 3, active_workers: active, available_slots: 3 - active }; },
+      launch: async () => { throw new Error('external route not expected'); },
+      launchOpenAI: async (input: Record<string, unknown>) => {
+        launches.push(input);
+        const job = { ...input, job_id: `${String(input.role)}-${launches.length}`,
+          status: 'running', task_id: taskId };
+        jobs.set(String(job.job_id), job);
+        return job;
+      },
+    };
+    let now = 100_000;
+    const dispatch = new PlannerDispatch(store, runtime as unknown as ConstructorParameters<typeof PlannerDispatch>[1]);
+    const controller = new CampaignController(store, runtime, dispatch, () => now);
+    controller.start({ task_id: taskId, workspace_dir: dir,
+      scope_summary: 'Only owned synthetic files; no network or production requests.',
+      planner_prompt: 'Choose two independent synthetic fixture checks.' });
+    await new Promise(resolve => setImmediate(resolve));
+    const planner = jobs.get('planner-1')!;
+    planner.status = 'completed';
+    planner.final_summary = JSON.stringify({ decision: 'NEXT_INTENTS',
+      rationale: 'Two independent local fixture boundaries can be screened together.',
+      intents: [intent, { ...intent, summary: 'Trace another synthetic authority handoff',
+        worker_prompt: 'Inspect only the second local synthetic fixture and return a finite verdict.' }] });
+    await controller.tick();
+    assert.equal(launches.length, 3);
+    const first = jobs.get('worker-2')!;
+    first.status = 'completed';
+    first.final_summary = 'First synthetic route was denied.';
+    await controller.tick();
+    assert.equal(launches.length, 3, 'first completion waits briefly for its sibling');
+    now += 5000;
+    const second = jobs.get('worker-3')!;
+    second.status = 'completed';
+    second.final_summary = 'Second synthetic route was denied.';
+    await controller.tick();
+    assert.equal(launches.length, 4, 'both results reach one follow-up planner');
+    assert.equal(launches[3].role, 'planner');
+    controller.close();
+  } finally {
+    store.close();
+    removeFixture(dir);
   }
 });
 
@@ -120,5 +196,5 @@ test('campaign survives storage reopen as interrupted, never auto-resuming lost 
     assert.equal(reopened.getCampaign(String(task.id))?.status, 'interrupted');
     assert.equal(reopened.listRunningCampaigns().length, 0);
     reopened.close();
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { removeFixture(dir); }
 });

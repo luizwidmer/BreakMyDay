@@ -1,9 +1,11 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { dirname, isAbsolute } from 'node:path';
 import { normalizeModelPreference, normalizeOpenAIAccessProgram, parseExternalModelRef,
   type OpenAIAccessProgram } from './models.js';
 import { validateProviderBaseUrl } from './providers.js';
+import { addTokenUsage, parseTokenUsage, type TokenUsage } from './usage.js';
 
 export const NODE_STATES = {
   begin: ['open'],
@@ -17,6 +19,13 @@ export const NODE_STATES = {
 export type NodeKind = keyof typeof NODE_STATES;
 export type EdgeRel = 'spawns' | 'derived_from' | 'yields' | 'proves' | 'covers';
 export type AssetKind = 'company' | 'root_domain' | 'subdomain' | 'ip' | 'service' | 'app' | 'endpoint';
+export type KnowledgeKind = 'mechanism' | 'negative' | 'workflow' | 'tooling';
+export type KnowledgeEvidence = 'hypothesis' | 'source_supported' | 'lab_observed' | 'production_observed';
+export type KnowledgeInput = {
+  kind: KnowledgeKind; title: string; summary: string; applicability: string; falsifier: string;
+  tags: string[]; evidence_level: KnowledgeEvidence; source_ref: string;
+  source_sha256?: string; source_task_id?: string;
+};
 export type TaskStatus = 'paused' | 'open' | 'done' | 'failed';
 export type TaskMode = 'offline' | 'owned_lab' | 'production';
 export type Attribution = { actor: string; provenance: string };
@@ -260,6 +269,39 @@ CREATE TABLE IF NOT EXISTS provider_profiles (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS knowledge_entries (
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('mechanism','negative','workflow','tooling')),
+  title TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  applicability TEXT NOT NULL,
+  falsifier TEXT NOT NULL,
+  tags TEXT NOT NULL,
+  evidence_level TEXT NOT NULL CHECK (evidence_level IN ('hypothesis','source_supported','lab_observed','production_observed')),
+  source_ref TEXT NOT NULL,
+  source_sha256 TEXT,
+  source_task_id INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','superseded')),
+  fingerprint TEXT NOT NULL UNIQUE,
+  version INTEGER NOT NULL DEFAULT 1,
+  actor TEXT NOT NULL,
+  provenance TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_fts USING fts5(title,summary,applicability,tags);
+CREATE TRIGGER IF NOT EXISTS knowledge_entries_ai AFTER INSERT ON knowledge_entries BEGIN
+  INSERT INTO knowledge_fts(rowid,title,summary,applicability,tags)
+    VALUES(new.id,new.title,new.summary,new.applicability,new.tags);
+END;
+CREATE TRIGGER IF NOT EXISTS knowledge_entries_au AFTER UPDATE ON knowledge_entries BEGIN
+  DELETE FROM knowledge_fts WHERE rowid=old.id;
+  INSERT INTO knowledge_fts(rowid,title,summary,applicability,tags)
+    VALUES(new.id,new.title,new.summary,new.applicability,new.tags);
+END;
+CREATE TRIGGER IF NOT EXISTS knowledge_entries_ad AFTER DELETE ON knowledge_entries BEGIN
+  DELETE FROM knowledge_fts WHERE rowid=old.id;
+END;
 CREATE TABLE IF NOT EXISTS campaigns (
   task_id INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
   status TEXT NOT NULL CHECK (status IN ('running','paused','review','needs_input','error','interrupted')),
@@ -279,6 +321,7 @@ CREATE TABLE IF NOT EXISTS campaign_jobs (
   role TEXT NOT NULL CHECK (role IN ('planner','worker')),
   intent_id INTEGER,
   task_version INTEGER,
+  usage_json TEXT,
   handled INTEGER NOT NULL DEFAULT 0 CHECK (handled IN (0,1)),
   created_at TEXT NOT NULL
 );
@@ -287,6 +330,21 @@ CREATE INDEX IF NOT EXISTS idx_campaign_jobs_task ON campaign_jobs(task_id,handl
 
 type Row = Record<string, unknown>;
 function asRow(value: unknown): Row { return value as Row; }
+function knowledgeRow(value: unknown): Row {
+  const row = asRow(value);
+  return { ...row, tags: String(row.tags).split(' ').filter(Boolean),
+    source_task_id: row.source_task_id == null ? null : String(row.source_task_id) };
+}
+const knowledgeStopWords = new Set(['about','after','also','and','are','can','check','code',
+  'does','each','first','for','from','into','its','local','not','only','our','out','path',
+  'planner','protected','research','review','scope','source','task','test','that','the',
+  'their','then','this','through','under','use','using','what','when','where','which','with',
+  'worker','workers']);
+function knowledgeQuery(value: string): string {
+  const words = [...new Set((value.toLowerCase().match(/[a-z0-9]{3,}/g) ?? [])
+    .filter(word => !knowledgeStopWords.has(word)))].slice(0, 32);
+  return words.map(word => `"${word}"`).join(' OR ');
+}
 
 export class GraphStore {
   private db: DatabaseSync;
@@ -326,6 +384,9 @@ export class GraphStore {
     const campaignJobColumns = this.db.prepare('PRAGMA table_info(campaign_jobs)').all();
     if (!campaignJobColumns.some(column => column.name === 'task_version')) {
       this.db.exec('ALTER TABLE campaign_jobs ADD COLUMN task_version INTEGER');
+    }
+    if (!campaignJobColumns.some(column => column.name === 'usage_json')) {
+      this.db.exec('ALTER TABLE campaign_jobs ADD COLUMN usage_json TEXT');
     }
     const campaignColumns = this.db.prepare('PRAGMA table_info(campaigns)').all();
     if (!campaignColumns.some(column => column.name === 'format_retries')) {
@@ -439,6 +500,34 @@ export class GraphStore {
   }
   markCampaignJobHandled(jobId: string): void {
     this.db.prepare('UPDATE campaign_jobs SET handled=1 WHERE job_id=?').run(jobId);
+  }
+  recordCampaignUsage(jobId: string, value: unknown): void {
+    const usage = parseTokenUsage(value);
+    if (!usage) return;
+    this.db.prepare('UPDATE campaign_jobs SET usage_json=? WHERE job_id=?')
+      .run(JSON.stringify(usage), validateText(jobId, 'campaign job id', 128));
+  }
+  campaignUsage(taskIdInput: string | number): Record<string, unknown> {
+    const taskId = positiveId(taskIdInput, 'task_id');
+    this.requireTask(taskId);
+    const rows = this.db.prepare('SELECT role,usage_json FROM campaign_jobs WHERE task_id=?').all(taskId).map(asRow);
+    let planner: TokenUsage | null = null;
+    let worker: TokenUsage | null = null;
+    let measured = 0;
+    for (const row of rows) {
+      if (typeof row.usage_json !== 'string') continue;
+      let usage: TokenUsage | null = null;
+      try { usage = parseTokenUsage(JSON.parse(row.usage_json)); } catch { /* legacy row */ }
+      if (!usage) continue;
+      measured++;
+      if (row.role === 'planner') planner = addTokenUsage(planner, usage);
+      else worker = addTokenUsage(worker, usage);
+    }
+    return { planner, worker, total: planner || worker
+      ? addTokenUsage(planner, worker ?? { totalTokens: 0, inputTokens: 0,
+        cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 0,
+        reasoningOutputTokens: 0 }) : null,
+      measured_jobs: measured, unmeasured_jobs: rows.length - measured };
   }
   createTask(input: { name: string; description: string; goal: string; mode: TaskMode;
     planner_model?: string; worker_model?: string;
@@ -856,6 +945,96 @@ export class GraphStore {
     const taskId = positiveId(taskIdInput, 'task_id'); this.requireTask(taskId);
     return this.db.prepare('SELECT * FROM activity WHERE task_id=? ORDER BY id DESC LIMIT ?').all(taskId, Math.min(Math.max(limit, 1), 200))
       .map(row => ({ ...row, summary: safeStoredText(row.summary) }));
+  }
+  addKnowledge(input: KnowledgeInput & Attribution): Row {
+    if (!['mechanism','negative','workflow','tooling'].includes(input.kind)) throw new Error('invalid knowledge kind');
+    if (!['hypothesis','source_supported','lab_observed','production_observed'].includes(input.evidence_level)) {
+      throw new Error('invalid knowledge evidence level');
+    }
+    const title = validateText(input.title, 'knowledge title', 160);
+    const summary = validateText(input.summary, 'knowledge summary', 900);
+    const applicability = validateText(input.applicability, 'knowledge applicability', 500);
+    const falsifier = validateText(input.falsifier, 'knowledge falsifier', 500);
+    const sourceRef = validateText(input.source_ref, 'knowledge source reference', 800);
+    if (/(^|[\\/])(?:evidence|credentials|secrets)(?:[\\/]|$)/i.test(sourceRef)) {
+      throw new Error('shared knowledge cannot point to raw evidence or credential directories');
+    }
+    if (!Array.isArray(input.tags) || input.tags.length < 1 || input.tags.length > 8) {
+      throw new Error('knowledge needs 1-8 tags');
+    }
+    const tags = [...new Set(input.tags.map(tag => tag.toLowerCase().trim()))];
+    if (tags.some(tag => !/^[a-z0-9][a-z0-9_-]{1,31}$/.test(tag))) throw new Error('invalid knowledge tag');
+    const sha = input.source_sha256?.toLowerCase();
+    if (sha && !/^[a-f0-9]{64}$/.test(sha)) throw new Error('invalid source SHA-256');
+    const sourceTask = input.source_task_id ? positiveId(input.source_task_id, 'source_task_id') : null;
+    if (sourceTask != null) this.requireTask(sourceTask);
+    const meta = this.attribution(input);
+    const fingerprint = createHash('sha256').update(JSON.stringify([
+      input.kind, title.toLowerCase(), summary, applicability, falsifier, tags,
+      input.evidence_level, sourceRef.toLowerCase(), sha ?? null,
+    ])).digest('hex');
+    return this.tx(() => {
+      const existing = this.db.prepare('SELECT * FROM knowledge_entries WHERE fingerprint=?').get(fingerprint);
+      if (existing) return knowledgeRow(existing);
+      const now = this.now();
+      const result = this.db.prepare(`INSERT INTO knowledge_entries(kind,title,summary,applicability,
+        falsifier,tags,evidence_level,source_ref,source_sha256,source_task_id,status,fingerprint,
+        actor,provenance,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+        .run(input.kind, title, summary, applicability, falsifier, tags.join(' '),
+          input.evidence_level, sourceRef, sha ?? null, sourceTask, 'active', fingerprint,
+          meta.actor, meta.provenance, now, now);
+      return knowledgeRow(this.db.prepare('SELECT * FROM knowledge_entries WHERE id=?')
+        .get(Number(result.lastInsertRowid)));
+    });
+  }
+  listKnowledge(limit = 50): Row[] {
+    const count = Math.min(Math.max(limit, 1), 200);
+    return this.db.prepare('SELECT * FROM knowledge_entries ORDER BY id DESC LIMIT ?').all(count)
+      .map(knowledgeRow);
+  }
+  searchKnowledge(query: string, limit = 5): Row[] {
+    const match = knowledgeQuery(query);
+    if (!match) return [];
+    const count = Math.min(Math.max(limit, 1), 20);
+    return this.db.prepare(`SELECT k.* FROM knowledge_fts
+      JOIN knowledge_entries k ON k.id=knowledge_fts.rowid
+      WHERE knowledge_fts MATCH ? AND k.status='active'
+      ORDER BY bm25(knowledge_fts, 8.0, 4.0, 2.0, 6.0), k.id DESC LIMIT ?`)
+      .all(match, count).map(knowledgeRow);
+  }
+  updateKnowledge(input: { id: string; expected_version: number;
+    status?: 'active' | 'superseded'; summary?: string; applicability?: string;
+    falsifier?: string; evidence_level?: KnowledgeEvidence } & Attribution): Row {
+    const id = positiveId(input.id, 'knowledge ID');
+    const meta = this.attribution(input);
+    return this.tx(() => {
+      const row = this.db.prepare('SELECT * FROM knowledge_entries WHERE id=?').get(id);
+      if (!row) throw new Error('knowledge entry not found');
+      const prior = asRow(row);
+      if (Number(prior.version) !== input.expected_version) throw new Error('knowledge entry changed; refresh before editing');
+      const status = input.status ?? String(prior.status);
+      const evidence = input.evidence_level ?? String(prior.evidence_level);
+      if (!['active','superseded'].includes(status) ||
+          !['hypothesis','source_supported','lab_observed','production_observed'].includes(evidence)) {
+        throw new Error('invalid knowledge status or evidence level');
+      }
+      const summary = input.summary === undefined ? String(prior.summary)
+        : validateText(input.summary, 'knowledge summary', 900);
+      const applicability = input.applicability === undefined ? String(prior.applicability)
+        : validateText(input.applicability, 'knowledge applicability', 500);
+      const falsifier = input.falsifier === undefined ? String(prior.falsifier)
+        : validateText(input.falsifier, 'knowledge falsifier', 500);
+      const fingerprint = createHash('sha256').update(JSON.stringify([
+        String(prior.kind), String(prior.title).toLowerCase(), summary, applicability, falsifier,
+        String(prior.tags).split(' ').filter(Boolean), evidence,
+        String(prior.source_ref).toLowerCase(), prior.source_sha256 ?? null,
+      ])).digest('hex');
+      this.db.prepare(`UPDATE knowledge_entries SET summary=?,applicability=?,falsifier=?,
+        evidence_level=?,status=?,fingerprint=?,version=version+1,actor=?,provenance=?,updated_at=? WHERE id=?`)
+        .run(summary, applicability, falsifier, evidence, status, fingerprint,
+          meta.actor, meta.provenance, this.now(), id);
+      return knowledgeRow(this.db.prepare('SELECT * FROM knowledge_entries WHERE id=?').get(id));
+    });
   }
   upsertAsset(input: { kind: AssetKind; value: string; label: string; metadata?: AssetMetadata } & Attribution): Row {
     const value = validateText(input.value, 'asset value', 512);

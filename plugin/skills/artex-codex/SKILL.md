@@ -33,6 +33,16 @@ The task's worker model and access program are defaults. An intent may override 
 
 ## Evidence and digest
 
+The **Knowledge** tab and `artex_knowledge_search` tool hold short, explicitly
+shareable lessons for all tasks. A lesson carries source, applicability,
+falsifier, and evidence level; it is a research hint, never current-task proof
+or testing authorization. The harness retrieves only a few relevant lessons
+for each planner and worker. Do not copy raw proof, credentials, customer data,
+or a program's private brief into shared knowledge. Supersede stale entries.
+Workers' outcome/limit/reopen capsules stay in their task graph by default and
+are not promoted to the shared archive automatically. The dashboard's usage
+figures count only jobs for which the Codex harness emitted token telemetry.
+
 Worker summaries in the graph are **unverified hints**. Inspect original evidence before recording a confirmed fact or finding; a status badge, crash, CVE analogy, or model claim is insufficient. For a material production proof, save the smallest original in a gitignored evidence directory with capture time, actor, target, and SHA-256; let the user inspect it before redaction, overwrite, or deletion unless the live brief expressly orders earlier deletion. Synthetic owned-lab proof follows the local-lab exception in workspace instructions. Never put raw proof, credentials, tokens, signed URLs, or unrelated personal data in graph payloads or shareable files.
 
 Maintain the target attempt ledger with observed effects, controls, negatives, limits, and prior differences when reconciling a candidate or giving a material digest. The graph does not replace it. On request, summarize verified effects, active intents, failed or exhausted paths, approvals awaiting action, model/provider choices, and the planner's next decision. A digest does not start or resume work.

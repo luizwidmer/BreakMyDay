@@ -233,6 +233,37 @@ h1 { margin: 3px 0 0; font-size: 20px; letter-spacing: -.025em; }
 .access-choice small { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; line-height: 1.4; font-weight: 400; }
 .settings-view .footer span:last-child { display: none; }
 .footer { display: flex; justify-content: space-between; gap: 10px; padding: 8px 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 10px; }
+.knowledge-area { flex: 1; min-height: 0; overflow: auto; padding: 24px; background: var(--panel); color: var(--ink); }
+.knowledge-area[hidden] { display: none; }
+.knowledge-heading { display: flex; justify-content: space-between; gap: 20px; margin-bottom: 18px; }
+.knowledge-heading h2 { margin: 3px 0 5px; font-size: 20px; }
+.knowledge-heading p { max-width: 760px; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.knowledge-search-row { display: flex; align-items: end; gap: 10px; margin-bottom: 12px; }
+.knowledge-search-row label { display: grid; flex: 1; gap: 5px; min-width: 0; margin: 0; font-size: 11px; font-weight: 600; }
+.knowledge-search-row input { width: 100%; min-height: 36px; padding: 7px 9px; border: 1px solid var(--border); border-radius: 7px; outline: none; background: var(--surface); color: var(--ink); font-size: 12px; }
+.knowledge-search-row input:focus { border-color: var(--accent); }
+.knowledge-search-row button { min-height: 36px; }
+#knowledge-status { margin: 0 0 12px; color: var(--muted); font-size: 11px; }
+.knowledge-list { display: grid; gap: 10px; }
+.knowledge-card { padding: 13px 15px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.knowledge-card h3 { margin: 0 0 6px; font-size: 13px; }
+.knowledge-card p { margin: 5px 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.knowledge-card p strong { color: var(--ink); }
+.knowledge-card-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.knowledge-card-meta span { padding: 3px 7px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: 10px; }
+.knowledge-card button { margin-top: 9px; font-size: 10px; }
+.knowledge-add { margin-top: 18px; padding: 13px 15px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.knowledge-add > summary { cursor: pointer; font-size: 12px; font-weight: 700; }
+.knowledge-add form { display: grid; gap: 10px; margin-top: 14px; }
+.knowledge-add form label { display: block; color: var(--ink); font-size: 11px; font-weight: 600; }
+.knowledge-add form input:not([type=checkbox]), .knowledge-add form select, .knowledge-add form textarea { width: 100%; min-height: 35px; margin-top: 5px; padding: 7px 9px; border: 1px solid var(--border); border-radius: 7px; outline: none; background: var(--panel); color: var(--ink); font-size: 12px; }
+.knowledge-add form textarea { min-height: 72px; resize: vertical; }
+.knowledge-add form input:focus, .knowledge-add form select:focus, .knowledge-add form textarea:focus { border-color: var(--accent); }
+.knowledge-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.knowledge-confirm { display: flex !important; gap: 8px; align-items: flex-start; line-height: 1.45; }
+.knowledge-confirm input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.knowledge-add .primary-action { justify-self: start; }
+.knowledge-view .footer span:last-child { display: none; }
 @media (max-width: 700px) {
   .app-shell { min-height: 480px; height: 70vh; }
   .topbar { align-items: flex-start; }
@@ -247,6 +278,8 @@ h1 { margin: 3px 0 0; font-size: 20px; letter-spacing: -.025em; }
   .finding-lineage { min-height: 440px; }
   .activity-area { padding: 16px 12px; }
   .activity-heading { align-items: stretch; flex-direction: column; }
+  .knowledge-area { padding: 16px 12px; }
+  .knowledge-form-grid { grid-template-columns: 1fr; }
   .settings-heading { flex-direction: column; gap: 10px; }
   .model-cards { grid-template-columns: 1fr; }
   .new-task-grid, .provider-form-grid, .launch-grid, .access-choice { grid-template-columns: 1fr; }

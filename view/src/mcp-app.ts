@@ -4,6 +4,7 @@ import * as React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { activityDemo, cappedExplorationDemo, coverageDemo, coverageFoldDemo, explorationDemo, foldedDigestDemo } from "./demo-fixtures.ts";
 import { parseActivityResult, type ActivityEntry } from "./activity-data.ts";
+import { parseKnowledgeResult, type KnowledgeEntry } from "./knowledge-data.ts";
 import { FOLD_STEP, assetKindLabel, foldCoverageGraph } from "./coverage-fold.ts";
 import { findingLineage } from "./finding-lineage.ts";
 import { parseGraphResult, type DisplayNode, type GraphKind, type GraphSnapshot } from "./graph-data.ts";
@@ -57,6 +58,7 @@ const explorationTab = document.querySelector<HTMLButtonElement>("#exploration-t
 const coverageTab = document.querySelector<HTMLButtonElement>("#coverage-tab")!;
 const findingsTab = document.querySelector<HTMLButtonElement>("#findings-tab")!;
 const activityTab = document.querySelector<HTMLButtonElement>("#activity-tab")!;
+const knowledgeTab = document.querySelector<HTMLButtonElement>("#knowledge-tab")!;
 const settingsTab = document.querySelector<HTMLButtonElement>("#settings-tab")!;
 const findingsArea = document.querySelector<HTMLElement>("#findings-area")!;
 const findingsCount = document.querySelector<HTMLElement>("#findings-count")!;
@@ -69,6 +71,16 @@ const activityArea = document.querySelector<HTMLElement>("#activity-area")!;
 const activityCount = document.querySelector<HTMLElement>("#activity-count")!;
 const activitySearch = document.querySelector<HTMLInputElement>("#activity-search")!;
 const activityList = document.querySelector<HTMLElement>("#activity-list")!;
+const knowledgeArea = document.querySelector<HTMLElement>("#knowledge-area")!;
+const knowledgeSearch = document.querySelector<HTMLInputElement>("#knowledge-search")!;
+const knowledgeStatus = document.querySelector<HTMLElement>("#knowledge-status")!;
+const knowledgeList = document.querySelector<HTMLElement>("#knowledge-list")!;
+const knowledgeForm = document.querySelector<HTMLFormElement>("#knowledge-form")!;
+if (demoMode || (offlineMode && !previewMode)) {
+  knowledgeForm.closest("details")!.hidden = true;
+  knowledgeSearch.disabled = true;
+  document.querySelector<HTMLButtonElement>("#knowledge-search-button")!.disabled = true;
+}
 const settingsArea = document.querySelector<HTMLElement>("#settings-area")!;
 const searchLabel = document.querySelector<HTMLElement>(".search-label")!;
 const fitButton = document.querySelector<HTMLButtonElement>("#fit")!;
@@ -84,7 +96,7 @@ const coverageStats = document.querySelector<HTMLElement>("#coverage-stats")!;
 let taskId = "";
 let mode: GraphKind = "exploration";
 type ViewMode = GraphKind | "findings" | "activity";
-let activeTab: ViewMode | "settings" | "dashboard" = "dashboard";
+let activeTab: ViewMode | "settings" | "dashboard" | "knowledge" = "dashboard";
 let graph: Core | null = null;
 let flowRoot: Root | null = null;
 let lineageRoot: Root | null = null;
@@ -108,6 +120,7 @@ type DashboardTask = { id: string; name: string; goal: string; mode: string; sta
   queued: number; findings: number; lastActivityAt: string; plannerRunning: boolean;
   plannerAttention: "review" | "failed" | null; checkpointSummary: string; checkpointAt: string;
   campaignStatus: string; campaignMessage: string;
+  usage: { measuredJobs: number; input: number; cached: number; output: number };
   activeIntents: Array<{ id: string; state: string; summary: string }> };
 let dashboardItems: DashboardTask[] = [];
 let dashboardSignature = "";
@@ -153,6 +166,7 @@ function updateTabs(): void {
   for (const [button, selected] of [[dashboardTab, activeTab === "dashboard"],
     [explorationTab, activeTab === "exploration"], [coverageTab, activeTab === "coverage"],
     [findingsTab, activeTab === "findings"], [activityTab, activeTab === "activity"],
+    [knowledgeTab, activeTab === "knowledge"],
     [settingsTab, activeTab === "settings"]] as const) {
     button.classList.toggle("active", selected);
     button.setAttribute("aria-selected", String(selected));
@@ -169,6 +183,7 @@ function showDashboardArea(): void {
   graphArea.hidden = true;
   findingsArea.hidden = true;
   activityArea.hidden = true;
+  knowledgeArea.hidden = true;
   settingsArea.hidden = true;
   searchLabel.hidden = true;
   fitButton.hidden = true;
@@ -189,6 +204,7 @@ function showGraphArea(selectedMode: GraphKind): void {
   graphArea.hidden = false;
   findingsArea.hidden = true;
   activityArea.hidden = true;
+  knowledgeArea.hidden = true;
   settingsArea.hidden = true;
   searchLabel.hidden = false;
   fitButton.hidden = false;
@@ -207,6 +223,7 @@ function showFindingsArea(): void {
   graphArea.hidden = true;
   findingsArea.hidden = false;
   activityArea.hidden = true;
+  knowledgeArea.hidden = true;
   settingsArea.hidden = true;
   searchLabel.hidden = true;
   fitButton.hidden = true;
@@ -225,12 +242,32 @@ function showActivityArea(): void {
   graphArea.hidden = true;
   findingsArea.hidden = true;
   activityArea.hidden = false;
+  knowledgeArea.hidden = true;
   settingsArea.hidden = true;
   searchLabel.hidden = true;
   fitButton.hidden = true;
   refreshButton.hidden = offlineMode && !previewMode;
   truncationElement.hidden = true;
   updateTabs();
+}
+
+function showKnowledgeArea(): void {
+  activeTab = "knowledge";
+  settingsPanel.hide();
+  clearFindingLineage();
+  appShell.classList.remove("settings-view", "findings-view", "activity-view", "dashboard-view");
+  dashboardArea.hidden = true;
+  graphArea.hidden = true;
+  findingsArea.hidden = true;
+  activityArea.hidden = true;
+  knowledgeArea.hidden = false;
+  settingsArea.hidden = true;
+  searchLabel.hidden = true;
+  fitButton.hidden = true;
+  refreshButton.hidden = offlineMode && !previewMode;
+  truncationElement.hidden = true;
+  updateTabs();
+  void refreshKnowledge();
 }
 
 function showDetails(node: DisplayNode): void {
@@ -264,6 +301,114 @@ function toolObject(result: unknown): Record<string, unknown> | null {
   }
 }
 
+async function readKnowledge(query: string): Promise<KnowledgeEntry[]> {
+  if (demoMode || (offlineMode && !previewMode)) return [];
+  if (previewMode) {
+    const suffix = query ? `?query=${encodeURIComponent(query)}` : "";
+    const response = await fetch(`${window.location.pathname}/api/knowledge${suffix}`,
+      { credentials: "same-origin", cache: "no-store" });
+    if (!response.ok) throw new Error(`Local knowledge request failed (${response.status}).`);
+    return parseKnowledgeResult(await response.json());
+  }
+  const result = await app.callServerTool({ name: query ? "artex_knowledge_search" : "artex_knowledge_list",
+    arguments: query ? { query, limit: 20 } : { limit: 100 } });
+  if (result.isError) {
+    const detail = result.content?.find(block => block.type === "text");
+    throw new Error(detail?.type === "text" ? detail.text : "Knowledge request failed.");
+  }
+  return parseKnowledgeResult(result);
+}
+
+async function writeKnowledge(route: "knowledge" | "knowledge/update", name: string,
+  args: Record<string, unknown>): Promise<void> {
+  if (previewMode) {
+    const stateResponse = await fetch(`${window.location.pathname}/api/state`,
+      { credentials: "same-origin", cache: "no-store" });
+    if (!stateResponse.ok) throw new Error("Local settings session expired.");
+    const state = await stateResponse.json() as { csrf_token?: string; csrf?: string };
+    const response = await fetch(`${window.location.pathname}/api/${route}`, {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-Artex-CSRF": state.csrf_token ?? state.csrf ?? "" },
+      body: JSON.stringify(args),
+    });
+    if (!response.ok) {
+      const result = await response.json() as { error?: string };
+      throw new Error(result.error || `Knowledge write failed (${response.status}).`);
+    }
+    return;
+  }
+  const result = await app.callServerTool({ name, arguments: {
+    ...args, actor: "BreakMyDay UI", provenance: "MCP App shared knowledge editor" } });
+  if (result.isError) {
+    const detail = result.content?.find(block => block.type === "text");
+    throw new Error(detail?.type === "text" ? detail.text : "Knowledge write failed.");
+  }
+}
+
+function renderKnowledge(entries: KnowledgeEntry[]): void {
+  knowledgeList.replaceChildren();
+  knowledgeStatus.textContent = `${entries.length} lesson${entries.length === 1 ? "" : "s"} ${knowledgeSearch.value.trim() ? "matched" : "in the recent archive"}.`;
+  if (!entries.length) {
+    const empty = document.createElement("p");
+    empty.textContent = demoMode || (offlineMode && !previewMode)
+      ? "Shared knowledge requires a live BreakMyDay connection."
+      : "No matching lessons yet. Add a shareable, source-linked decision below.";
+    knowledgeList.append(empty);
+  }
+  for (const entry of entries) {
+    const card = document.createElement("article");
+    card.className = "knowledge-card";
+    const title = document.createElement("h3");
+    title.textContent = entry.title;
+    card.append(title);
+    for (const [label, value] of [["Lesson", entry.summary], ["Applies", entry.applicability],
+      ["Falsifier", entry.falsifier], ["Source", entry.sourceRef]] as const) {
+      const p = document.createElement("p");
+      const strong = document.createElement("strong");
+      strong.textContent = `${label}: `;
+      p.append(strong, value);
+      card.append(p);
+    }
+    const meta = document.createElement("div");
+    meta.className = "knowledge-card-meta";
+    for (const value of [`#${entry.id}`, entry.kind.replaceAll("_", " "),
+      entry.evidenceLevel.replaceAll("_", " "), entry.status,
+      ...entry.tags]) {
+      const chip = document.createElement("span");
+      chip.textContent = value;
+      meta.append(chip);
+    }
+    card.append(meta);
+    if (entry.status === "active" && !demoMode && !(offlineMode && !previewMode)) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "secondary";
+      button.textContent = "Supersede lesson";
+      button.addEventListener("click", () => { void (async () => {
+        button.disabled = true;
+        try {
+          await writeKnowledge("knowledge/update", "artex_knowledge_update",
+            { id: entry.id, expected_version: entry.version, status: "superseded" });
+          await refreshKnowledge();
+        } catch (error) {
+          knowledgeStatus.textContent = error instanceof Error ? error.message : "Could not supersede lesson.";
+          button.disabled = false;
+        }
+      })(); });
+      card.append(button);
+    }
+    knowledgeList.append(card);
+  }
+}
+
+async function refreshKnowledge(): Promise<void> {
+  knowledgeStatus.textContent = "Loading shared knowledge…";
+  try { renderKnowledge(await readKnowledge(knowledgeSearch.value.trim())); }
+  catch (error) {
+    knowledgeStatus.textContent = error instanceof Error ? error.message : "Knowledge is unavailable.";
+  }
+}
+
 const settingsTransport = previewMode
   ? previewSettingsTransport(window.location.pathname)
   : offlineMode
@@ -293,6 +438,10 @@ const settingsPanel = new SettingsPanel(settingsTransport, (selectedTaskId, prev
 function dashboardTask(value: unknown): DashboardTask | null {
   if (!value || typeof value !== "object") return null;
   const row = value as Record<string, unknown>;
+  const usage = row.campaign_usage && typeof row.campaign_usage === "object"
+    ? row.campaign_usage as Record<string, unknown> : {};
+  const usageTotal = usage.total && typeof usage.total === "object"
+    ? usage.total as Record<string, unknown> : {};
   const id = String(row.id ?? "");
   if (!id) return null;
   const number = (input: unknown): number => {
@@ -314,6 +463,8 @@ function dashboardTask(value: unknown): DashboardTask | null {
       ? row.planner_attention : null,
     campaignStatus: String(row.campaign_status ?? "not_started"),
     campaignMessage: String(row.campaign_message ?? "").slice(0, 1200),
+    usage: { measuredJobs: number(usage.measured_jobs), input: number(usageTotal.inputTokens),
+      cached: number(usageTotal.cachedInputTokens), output: number(usageTotal.outputTokens) },
     checkpointSummary: typeof row.checkpoint_summary === "string" ? row.checkpoint_summary.slice(0, 600) : "",
     checkpointAt: typeof row.checkpoint_at === "string" ? row.checkpoint_at : "",
     activeIntents };
@@ -415,6 +566,13 @@ function renderDashboard(): void {
       const campaign = document.createElement("p");
       campaign.textContent = `Planner queue: ${task.campaignStatus.replaceAll("_", " ")}${task.campaignMessage ? ` · ${task.campaignMessage}` : ""}`;
       current.append(campaign);
+      if (task.usage.measuredJobs > 0) {
+        const usage = document.createElement("p");
+        usage.textContent = `Recorded usage: ${task.usage.input.toLocaleString()} input tokens ` +
+          `(${task.usage.cached.toLocaleString()} cached), ${task.usage.output.toLocaleString()} output ` +
+          `across ${task.usage.measuredJobs} jobs.`;
+        current.append(usage);
+      }
     }
     if (task.plannerRunning) {
       const planner = document.createElement("p");
@@ -518,6 +676,7 @@ async function showSettings(): Promise<void> {
   graphArea.hidden = true;
   findingsArea.hidden = true;
   activityArea.hidden = true;
+  knowledgeArea.hidden = true;
   settingsArea.hidden = false;
   searchLabel.hidden = true;
   fitButton.hidden = true;
@@ -1142,6 +1301,7 @@ async function load(selectedView: ViewMode): Promise<void> {
 
 async function refreshLive(): Promise<void> {
   if (liveRunning || pending || document.hidden || (!taskId && activeTab !== "dashboard") || activeTab === "settings" ||
+      activeTab === "knowledge" ||
       demoMode || (offlineMode && !previewMode)) return;
   liveRunning = true;
   const requestedTaskId = taskId;
@@ -1228,11 +1388,48 @@ explorationTab.addEventListener("click", () => { void load("exploration"); });
 coverageTab.addEventListener("click", () => { void load("coverage"); });
 findingsTab.addEventListener("click", () => { void load("findings"); });
 activityTab.addEventListener("click", () => { void load("activity"); });
+knowledgeTab.addEventListener("click", showKnowledgeArea);
 settingsTab.addEventListener("click", () => { void showSettings(); });
 document.querySelector<HTMLButtonElement>("#refresh")!.addEventListener("click", () => {
   if (activeTab === "dashboard") void refreshDashboard(true);
+  else if (activeTab === "knowledge") void refreshKnowledge();
   else void load(activeTab === "findings" || activeTab === "activity" ? activeTab : mode);
 });
+document.querySelector<HTMLButtonElement>("#knowledge-search-button")!.addEventListener("click", () => { void refreshKnowledge(); });
+knowledgeSearch.addEventListener("keydown", event => {
+  if (event.key === "Enter") { event.preventDefault(); void refreshKnowledge(); }
+});
+knowledgeForm.addEventListener("submit", event => { void (async () => {
+  event.preventDefault();
+  if (!knowledgeForm.reportValidity()) return;
+  const data = new FormData(knowledgeForm);
+  const tags = String(data.get("tags") ?? "").split(/[\s,]+/).map(tag => tag.trim().toLowerCase()).filter(Boolean);
+  if (tags.length < 1 || tags.length > 8) {
+    knowledgeStatus.textContent = "Enter 1–8 tags.";
+    return;
+  }
+  const args: Record<string, unknown> = {
+    kind: String(data.get("kind") ?? ""), title: String(data.get("title") ?? ""),
+    summary: String(data.get("summary") ?? ""), applicability: String(data.get("applicability") ?? ""),
+    falsifier: String(data.get("falsifier") ?? ""), tags,
+    evidence_level: String(data.get("evidence_level") ?? ""),
+    source_ref: String(data.get("source_ref") ?? ""), shareable: data.get("shareable") === "on",
+  };
+  const sha = String(data.get("source_sha256") ?? "").trim();
+  if (sha) args.source_sha256 = sha;
+  if (/^[1-9]\d*$/.test(taskId)) args.source_task_id = taskId;
+  const submit = knowledgeForm.querySelector<HTMLButtonElement>("button[type=submit]")!;
+  submit.disabled = true;
+  knowledgeStatus.textContent = "Saving shareable lesson…";
+  try {
+    await writeKnowledge("knowledge", "artex_knowledge_add", args);
+    knowledgeForm.reset();
+    knowledgeSearch.value = "";
+    await refreshKnowledge();
+  } catch (error) {
+    knowledgeStatus.textContent = error instanceof Error ? error.message : "Could not save lesson.";
+  } finally { submit.disabled = false; }
+})(); });
 if (offlineMode && !previewMode) document.querySelector<HTMLButtonElement>("#refresh")!.textContent = "Redraw";
 document.querySelector<HTMLButtonElement>("#fit")!.addEventListener("click", () => {
   if (mode === "exploration") fitExploration?.();
@@ -1267,7 +1464,8 @@ app.ontoolinput = (input) => {
   if (typeof args?.task_id === "string" || typeof args?.task_id === "number") taskId = String(args.task_id);
 };
 app.ontoolresult = (result) => {
-  if (pending || liveRunning || activeTab === "settings" || activeTab === "activity" || activeTab === "dashboard") return;
+  if (pending || liveRunning || activeTab === "settings" || activeTab === "activity" ||
+      activeTab === "knowledge" || activeTab === "dashboard") return;
   const envelope = toolObject(result);
   const graphResult = envelope?.data && typeof envelope.data === "object"
     ? envelope.data as Record<string, unknown> : envelope;
@@ -1323,7 +1521,8 @@ if (previewMode) {
 } else if (demoMode) {
   taskId = "demo-1";
   const initialView = new URLSearchParams(window.location.search).get("view");
-  if (initialView === "findings" || initialView === "activity") void load(initialView);
+  if (initialView === "knowledge") showKnowledgeArea();
+  else if (initialView === "findings" || initialView === "activity") void load(initialView);
   else if (initialView === "exploration" || initialView === "coverage") void load(initialView);
   else void showDashboard();
 } else {

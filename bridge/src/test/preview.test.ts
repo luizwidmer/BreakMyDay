@@ -6,6 +6,49 @@ import { test } from 'node:test';
 import { GraphPreview } from '../preview.js';
 import { GraphStore } from '../store.js';
 
+test('shared knowledge is searchable from the dashboard and writes require CSRF and shareable consent', async () => {
+  const dir = mkdtempSync(join(process.cwd(), '.test-tmp-knowledge-preview-'));
+  const store = new GraphStore(join(dir, 'state.sqlite'));
+  const preview = new GraphPreview(store, () => '<!doctype html><html><body>Knowledge test</body></html>');
+  try {
+    const task = store.createTask({ name: 'Synthetic KB task', description: 'Owned fixture',
+      goal: 'Review a tenant boundary', mode: 'offline', actor: 'test', provenance: 'synthetic' });
+    const link = await preview.open(String(task.id));
+    const api = `${link.url}/api`;
+    const state = await (await fetch(`${api}/state`)).json() as { csrf_token: string };
+    const headers = { 'Content-Type': 'application/json', 'X-Artex-CSRF': state.csrf_token,
+      Origin: new URL(link.url).origin };
+    const entry = { kind: 'mechanism', title: 'Tenant alias collision',
+      summary: 'Two identities may reach one backing alias.',
+      applicability: 'An authenticated tenant chooser selects a derived alias.',
+      falsifier: 'A later tenant-bound authorization check denies the read.',
+      tags: ['tenant','alias'], evidence_level: 'source_supported',
+      source_ref: 'https://example.test/source', source_task_id: task.id, shareable: true };
+    assert.equal((await fetch(`${api}/knowledge`, { method: 'POST',
+      headers: { ...headers, 'X-Artex-CSRF': 'wrong' }, body: JSON.stringify(entry) })).status, 403);
+    assert.notEqual((await fetch(`${api}/knowledge`, { method: 'POST', headers,
+      body: JSON.stringify({ ...entry, shareable: false }) })).status, 200);
+    const save = await fetch(`${api}/knowledge`, { method: 'POST', headers, body: JSON.stringify(entry) });
+    const saveText = await save.text();
+    assert.equal(save.status, 200, saveText);
+    const saved = JSON.parse(saveText) as { id: number; version: number };
+    const search = await (await fetch(`${api}/knowledge?query=tenant%20alias`)).json() as
+      { entries: Array<{ id: string }> };
+    assert.equal(search.entries[0]?.id, saved.id);
+    const supersede = await fetch(`${api}/knowledge/update`, { method: 'POST', headers,
+      body: JSON.stringify({ id: String(saved.id), expected_version: saved.version, status: 'superseded' }) });
+    assert.equal(supersede.status, 200);
+    const after = await (await fetch(`${api}/knowledge?query=tenant%20alias`)).json() as
+      { entries: unknown[] };
+    assert.deepEqual(after.entries, []);
+  } finally {
+    preview.close(); store.close();
+    const target = resolve(dir);
+    if (!target.startsWith(resolve(process.cwd()) + sep)) throw new Error('unsafe preview test cleanup');
+    rmSync(target, { recursive: true, force: true });
+  }
+});
+
 test('localhost graph preview is current and limited to its token', async () => {
   const dir = mkdtempSync(join(process.cwd(), '.test-tmp-preview-'));
   const store = new GraphStore(join(dir, 'state.sqlite'));

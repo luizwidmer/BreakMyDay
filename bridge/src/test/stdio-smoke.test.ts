@@ -77,6 +77,10 @@ test('bundled stdio server lists tools, calls health, and serves graph App resou
     assert.deepEqual(tools.find(t => t.name === 'artex_dashboard')?._meta?.['openai/ui']?.entrypoints,
       [{ type: 'global' }, { type: 'thread' }]);
     assert.ok(names.includes('artex_provider_profiles'));
+    assert.ok(names.includes('artex_knowledge_search'));
+    assert.ok(names.includes('artex_knowledge_list'));
+    assert.ok(names.includes('artex_knowledge_add'));
+    assert.ok(names.includes('artex_knowledge_update'));
     assert.ok(names.includes('artex_worker_result'));
     for (const tool of tools) {
       assert.equal(typeof tool.annotations?.readOnlyHint, 'boolean', `${tool.name} readOnlyHint`);

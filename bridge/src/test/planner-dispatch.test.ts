@@ -183,10 +183,12 @@ test('planner context retains older intent question, result limit, and graph edg
         payload: { summary: `Unrelated newer source observation ${i}` }, ...meta });
     }
     const context = plannerGraphContext(store.plannerAnchors(taskId));
-    assert.match(context, /ordinary host process can reach the RPC listener/);
+    assert.match(context, /Check enclave provisioning caller access/);
     assert.match(context, /Ordinary host reachability is unresolved/);
     assert.match(context, new RegExp(`#${prior.id} -yields-> #${fact.id}`));
     assert.match(context, /Unrelated newer source observation 27/);
+    assert.match(context, /Earlier rows are compact decision memory/);
+    assert.ok(context.length < 30000);
   } finally {
     store.close();
     const target = resolve(dir);
