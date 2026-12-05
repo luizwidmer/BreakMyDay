@@ -558,24 +558,44 @@ export class GraphStore {
     });
   }
   addPlannerIntents(input: { task_id: string; goal_id: string;
-    payloads: Record<string, unknown>[] } & Attribution): Row[] {
+    intents: Array<{ payload: Record<string, unknown>; parent_node_ids: string[] }> } & Attribution): Row[] {
     const taskId = positiveId(input.task_id, 'task_id');
     const goalId = positiveId(input.goal_id, 'goal_id');
-    if (!input.payloads.length) throw new Error('planner packet has no intents');
-    const payloads = input.payloads.map(checkedPayload);
+    if (!input.intents.length) throw new Error('planner packet has no intents');
+    const intents = input.intents.map(intent => ({
+      payload: checkedPayload(intent.payload),
+      parents: intent.parent_node_ids.map(id => positiveId(id, 'parent_node_id')),
+    }));
     const meta = this.attribution(input);
     return this.tx(() => {
       this.requireTask(taskId);
       const goal = this.getNode(taskId, goalId);
       if (goal.kind !== 'goal' || goal.state !== 'open') throw new Error('task has no open goal node');
-      return payloads.map(payload => {
+      const hasPriorFact = Number(asRow(this.db.prepare("SELECT COUNT(*) AS n FROM graph_nodes WHERE task_id=? AND kind='fact' AND state!='origin'").get(taskId)).n) > 0;
+      const validated = intents.map(intent => {
+        if (!intent.parents.length || intent.parents.length > 4 ||
+            new Set(intent.parents).size !== intent.parents.length) {
+          throw new Error('planner intent needs one to four distinct existing parents');
+        }
+        const parents = intent.parents.map(id => this.getNode(taskId, id));
+        if (parents.some(parent => !['goal', 'intent', 'fact', 'hint'].includes(String(parent.kind)))) {
+          throw new Error('planner intent parent must be a goal, intent, fact, or hint');
+        }
+        if (hasPriorFact && parents.every(parent => parent.kind === 'goal')) {
+          throw new Error('follow-up intent must cite a prior fact, intent, or hint');
+        }
+        return { ...intent, parents };
+      });
+      return validated.map(intent => {
         const now = this.now();
         const nodeId = Number(this.db.prepare('INSERT INTO graph_nodes(task_id,kind,payload,priority,state,origin,actor,provenance,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
-          .run(taskId, 'intent', payload, 0, 'open', 'planner', meta.actor, meta.provenance, now, now).lastInsertRowid);
+          .run(taskId, 'intent', intent.payload, 0, 'open', 'planner', meta.actor, meta.provenance, now, now).lastInsertRowid);
         this.activity(taskId, 'node_added', `intent node ${nodeId} (open)`, meta);
-        this.db.prepare('INSERT INTO graph_edges(task_id,src_id,dst_id,rel,actor,provenance,created_at) VALUES(?,?,?,?,?,?,?)')
-          .run(taskId, goalId, nodeId, 'spawns', meta.actor, meta.provenance, now);
-        this.activity(taskId, 'edge_added', `${goalId} -spawns-> ${nodeId}`, meta);
+        for (const parent of intent.parents) {
+          this.db.prepare('INSERT INTO graph_edges(task_id,src_id,dst_id,rel,actor,provenance,created_at) VALUES(?,?,?,?,?,?,?)')
+            .run(taskId, Number(parent.id), nodeId, 'spawns', meta.actor, meta.provenance, now);
+          this.activity(taskId, 'edge_added', `${parent.id} -spawns-> ${nodeId}`, meta);
+        }
         return this.getNode(taskId, nodeId);
       });
     });
@@ -649,6 +669,19 @@ export class GraphStore {
       if (created) this.activity(taskId, 'edge_added', `${src} -${input.rel}-> ${dst}`, meta);
       return { task_id: String(taskId), src: String(src), dst: String(dst), rel: input.rel, created };
     });
+  }
+  plannerAnchors(taskIdInput: string | number, limit = 24): Row {
+    const taskId = positiveId(taskIdInput, 'task_id');
+    this.requireTask(taskId);
+    const count = Math.min(Math.max(limit, 1), 100);
+    const goal = this.db.prepare("SELECT id,kind AS type,payload,state FROM graph_nodes WHERE task_id=? AND kind='goal' ORDER BY id LIMIT 1")
+      .get(taskId) as Row | undefined;
+    const recent = this.db.prepare("SELECT id,kind AS type,payload,state FROM graph_nodes WHERE task_id=? AND kind IN ('intent','fact','hint') ORDER BY id DESC LIMIT ?")
+      .all(taskId, count).reverse().map(asRow);
+    return { nodes: [...(goal ? [asRow(goal)] : []), ...recent].map(row => ({
+      id: String(row.id), type: String(row.type), state: String(row.state),
+      payload: safeStoredPayload(row.payload),
+    })) };
   }
   explorationGraph(taskIdInput: string | number): Row {
     const task = this.getTask(taskIdInput);

@@ -9,7 +9,7 @@ import { normalizeModelPreference, normalizeOpenAIAccessProgram, parseExternalMo
 import { getProviderForExecution } from './providers.js';
 import { startProviderProxy } from './provider-proxy.js';
 import { WorkerSlots } from './worker-slots.js';
-import { PLANNER_PACKET_INSTRUCTIONS } from './planner-packet.js';
+import { PLANNER_PACKET_INSTRUCTIONS, plannerGraphContext } from './planner-packet.js';
 
 type JobStatus = 'starting' | 'running' | 'waiting_approval' | 'completed' | 'failed' | 'cancelled';
 type AccessMode = 'approve_for_me' | 'full_access';
@@ -160,12 +160,14 @@ function finalHandoffInstructions(role: 'planner' | 'worker'): string {
 
 export function buildResearchAssignmentPrompt(role: 'planner' | 'worker', scope: string, prompt: string,
   openaiProgram?: OpenAIAccessProgram,
-  capacity?: { max_parallel_workers: number; active_workers: number; available_slots: number }): string {
+  capacity?: { max_parallel_workers: number; active_workers: number; available_slots: number },
+  graphContext = ''): string {
   const program = openaiProgram ? ` with OpenAI access program ${openaiProgram}` : '';
   const slots = role === 'planner' && capacity
     ? `Task worker capacity now: limit ${capacity.max_parallel_workers}; ${capacity.active_workers} active; ${capacity.available_slots} available. Plan up to ${capacity.available_slots} independent justified assignments for current free slots, with a ranked backlog for later slots. Recheck capacity before dispatch.\n\n`
     : '';
-  return `BreakMyDay ${role} assignment${program}. Scope and permission summary: ${scope}\n\n${slots}${prompt}\n\nStay within the assigned scope and stop when the bounded work is complete. Do not promote a lead to a finding without inspected proof. ${finalHandoffInstructions(role)}`;
+  const context = role === 'planner' && graphContext ? `${graphContext}\n\n` : '';
+  return `BreakMyDay ${role} assignment${program}. Scope and permission summary: ${scope}\n\n${slots}${context}${prompt}\n\nStay within the assigned scope and stop when the bounded work is complete. Do not promote a lead to a finding without inspected proof. ${finalHandoffInstructions(role)}`;
 }
 
 export function requireOpenAIModelProgram(models: OpenAIModel[], model: string,
@@ -660,7 +662,9 @@ export class ExternalWorkerManager {
       Number(task.max_parallel_workers), this.jobs.values());
     try {
       const capacity = input.role === 'planner' ? this.capacity(input.task_id) : undefined;
-      const prefixedPrompt = buildResearchAssignmentPrompt(input.role, scope, prompt, undefined, capacity);
+      const graphContext = input.role === 'planner'
+        ? plannerGraphContext(this.store.plannerAnchors(input.task_id)) : '';
+      const prefixedPrompt = buildResearchAssignmentPrompt(input.role, scope, prompt, undefined, capacity, graphContext);
       return this.snapshot(await this.start(parsed.profile_id, parsed.model, prefixedPrompt,
         input.workspace_dir, input.role, accessMode, input.task_id, input.intent_id,
         undefined, undefined, scope));
@@ -703,7 +707,9 @@ export class ExternalWorkerManager {
       Number(task.max_parallel_workers), this.jobs.values());
     try {
       const capacity = input.role === 'planner' ? this.capacity(input.task_id) : undefined;
-      const prefixedPrompt = buildResearchAssignmentPrompt(input.role, scope, prompt, program, capacity);
+      const graphContext = input.role === 'planner'
+        ? plannerGraphContext(this.store.plannerAnchors(input.task_id)) : '';
+      const prefixedPrompt = buildResearchAssignmentPrompt(input.role, scope, prompt, program, capacity, graphContext);
       return this.snapshot(await this.start(null, model, prefixedPrompt,
         input.workspace_dir, input.role, accessMode, input.task_id, input.intent_id, program,
         input.reasoning_effort, scope));

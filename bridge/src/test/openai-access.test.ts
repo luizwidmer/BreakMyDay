@@ -45,7 +45,8 @@ test('cybersecurity content blocks name the selected access program', () => {
 test('native and external assignments give role-specific safe handoffs to the lead chat', () => {
   const planner = buildResearchAssignmentPrompt('planner', 'Synthetic offline workspace only',
     'Plan a bounded check', 'daybreakBlue',
-    { max_parallel_workers: 12, active_workers: 8, available_slots: 4 });
+    { max_parallel_workers: 12, active_workers: 8, available_slots: 4 },
+    'Existing task graph anchors:\n#7 fact (confirmed): "First route denied"');
   const worker = buildResearchAssignmentPrompt('worker', 'Synthetic offline workspace only',
     'Run a bounded check');
   assert.match(planner, /OpenAI access program daybreakBlue/);
@@ -53,6 +54,8 @@ test('native and external assignments give role-specific safe handoffs to the le
   assert.match(planner, /NEXT_INTENTS/);
   assert.match(planner, /limit 12; 8 active; 4 available/);
   assert.match(planner, /Plan up to 4 independent justified assignments/);
+  assert.match(planner, /#7 fact \(confirmed\)/);
+  assert.match(planner, /parent_node_ids/);
   assert.doesNotMatch(planner, /at most five/);
   assert.match(planner, /Do not dispatch workers/);
   assert.match(worker, /actions taken, observed effect/);

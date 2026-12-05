@@ -4,11 +4,13 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { test } from 'node:test';
 import { PlannerDispatch } from '../planner-dispatch.js';
-import { parsePlannerPacket } from '../planner-packet.js';
+import { parsePlannerPacket, plannerGraphContext } from '../planner-packet.js';
 import { GraphStore } from '../store.js';
 
 const first = {
   summary: 'Check synthetic artifact handoff',
+  parent_node_ids: ['2'],
+  parent_reason: 'The root goal requires a first bounded synthetic authority handoff.',
   attacker_objective: 'Change a protected synthetic record',
   foothold: 'A restricted local fixture author',
   controlled_artifact: 'A synthetic metadata file',
@@ -78,9 +80,89 @@ test('planner packet owns graph intents and exact worker prompts after lead gate
   }
 });
 
+test('follow-up planner intents link to prior facts and reject invented or root-only ancestry', async () => {
+  const dir = mkdtempSync(join(process.cwd(), '.test-tmp-planner-chain-'));
+  const store = new GraphStore(join(dir, 'state.sqlite'));
+  try {
+    const meta = { actor: 'test', provenance: 'synthetic thought-chain test' };
+    const task = store.createTask({ name: 'Thought chain', description: 'Owned synthetic fixture',
+      goal: 'Check a synthetic authority handoff', mode: 'offline',
+      planner_model: 'gpt-6-sol', worker_model: 'gpt-6-luna', ...meta });
+    const taskId = String(task.id);
+    const opened = store.setTaskStatus({ task_id: taskId, status: 'open',
+      reason: 'authorized synthetic review', expected_version: Number(task.version), ...meta });
+    const goal = (store.explorationGraph(taskId).nodes as Array<{ id: string; type: string }>)
+      .find(node => node.type === 'goal')!;
+    const [prior] = store.addPlannerIntents({ task_id: taskId, goal_id: goal.id,
+      intents: [{ payload: { summary: 'First bounded source screen' }, parent_node_ids: [goal.id] }], ...meta });
+    const fact = store.addNode({ task_id: taskId, kind: 'fact', state: 'confirmed',
+      payload: { summary: 'Prior source gate denied the first route' }, ...meta });
+    store.addEdge({ task_id: taskId, src: String(prior.id), dst: String(fact.id), rel: 'yields', ...meta });
+    const graphContext = plannerGraphContext(store.plannerAnchors(taskId, 2));
+    assert.match(graphContext, new RegExp(`#${fact.id} fact`));
+    assert.match(graphContext, new RegExp(`#${goal.id} goal`));
+    const packet = { decision: 'NEXT_INTENTS', rationale: 'The negative source gate motivates a distinct next handoff',
+      intents: [{ ...first, summary: 'Check a new synthetic authority handoff',
+        parent_node_ids: [String(fact.id)],
+        parent_reason: 'The prior gate denied direct access, so test a separate delegated route.' }] };
+    const raw = JSON.stringify(packet);
+    const snapshot = { task_id: taskId, role: 'planner', status: 'completed', job_id: 'planner-follow-up',
+      final_summary: raw, scope_summary: 'Synthetic offline source review only.',
+      workspace_dir: process.cwd() };
+    const runtime = {
+      status: () => snapshot,
+      capacity: () => ({ max_parallel_workers: 1, active_workers: 0, available_slots: 1 }),
+      launch: async () => { throw new Error('external route not expected'); },
+      launchOpenAI: async () => ({ job_id: 'worker-follow-up', status: 'running' }),
+    } as unknown as ConstructorParameters<typeof PlannerDispatch>[1];
+    const dispatch = new PlannerDispatch(store, runtime);
+    const reviewed = dispatch.inspect(taskId, 'planner-follow-up');
+    const applied = await dispatch.apply({ task_id: taskId, job_id: 'planner-follow-up',
+      expected_version: Number(opened.version), packet_sha256: String(reviewed.packet_sha256) });
+    const created = (applied.created_intents as Array<{ intent_id: string; parent_node_ids: string[] }>)[0];
+    assert.deepEqual(created.parent_node_ids, [String(fact.id)]);
+    const graph = store.explorationGraph(taskId);
+    assert.ok((graph.edges as Array<{ src: string; dst: string; rel: string }>).some(edge =>
+      edge.src === String(fact.id) && edge.dst === created.intent_id && edge.rel === 'spawns'));
+    assert.ok(!(graph.edges as Array<{ src: string; dst: string }>).some(edge =>
+      edge.src === goal.id && edge.dst === created.intent_id));
+
+    const before = (graph.nodes as unknown[]).length;
+    assert.throws(() => store.addPlannerIntents({ task_id: taskId, goal_id: goal.id,
+      intents: [{ payload: { summary: 'Invalid root-only follow-up' }, parent_node_ids: [goal.id] }], ...meta }),
+    /follow-up intent/);
+    assert.throws(() => store.addPlannerIntents({ task_id: taskId, goal_id: goal.id,
+      intents: [{ payload: { summary: 'Invented parent follow-up' }, parent_node_ids: ['99999'] }], ...meta }),
+    /node not found/);
+    const other = store.createTask({ name: 'Other task', description: 'Separate graph',
+      goal: 'Keep graph boundaries separate', mode: 'offline', ...meta });
+    const otherGoal = (store.explorationGraph(String(other.id)).nodes as Array<{ id: string; type: string }>)
+      .find(node => node.type === 'goal')!;
+    assert.throws(() => store.addPlannerIntents({ task_id: taskId, goal_id: goal.id,
+      intents: [{ payload: { summary: 'Foreign parent follow-up' }, parent_node_ids: [otherGoal.id] }], ...meta }),
+    /node not found in task/);
+    assert.throws(() => store.addPlannerIntents({ task_id: taskId, goal_id: goal.id,
+      intents: [
+        { payload: { summary: 'Valid parent, rolled back' }, parent_node_ids: [String(fact.id)] },
+        { payload: { summary: 'Invalid parent, blocks batch' }, parent_node_ids: ['99999'] },
+      ], ...meta }), /node not found/);
+    assert.equal((store.explorationGraph(taskId).nodes as unknown[]).length, before);
+  } finally {
+    store.close();
+    const target = resolve(dir);
+    if (!target.startsWith(resolve(process.cwd()) + sep)) throw new Error('unsafe test cleanup');
+    rmSync(target, { recursive: true, force: true });
+  }
+});
+
 test('planner packet rejects prose, review candidates, and stale free-slot counts', async () => {
   assert.throws(() => parsePlannerPacket({ task_id: '1', role: 'planner', status: 'completed',
     job_id: 'p', final_summary: 'Here is my plan' }, '1'), /JSON packet/);
+  const { parent_node_ids: _omitted, ...orphan } = first;
+  assert.throws(() => parsePlannerPacket({ task_id: '1', role: 'planner', status: 'completed',
+    job_id: 'p', final_summary: JSON.stringify({ decision: 'NEXT_INTENTS',
+      rationale: 'An orphan intent must not be accepted', intents: [orphan] }) }, '1'),
+  /planner packet is invalid/);
   const dir = mkdtempSync(join(process.cwd(), '.test-tmp-planner-gates-'));
   const store = new GraphStore(join(dir, 'state.sqlite'));
   try {

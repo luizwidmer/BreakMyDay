@@ -60,18 +60,23 @@ export class PlannerDispatch {
       if (!goal) throw new Error('task has no open goal node');
 
       const provenance = `Planner job ${input.job_id}; packet SHA-256 ${parsed.packet_sha256}`;
-      const payloads = intents.map(row => ({
-        summary: row.summary, attacker_objective: row.attacker_objective,
-        foothold: row.foothold, controlled_artifact: row.controlled_artifact,
-        consumer: row.consumer, protected_effect: row.protected_effect,
-        completion_criterion: row.completion_criterion, falsifier: row.falsifier,
-        prior_difference: row.prior_difference,
-        worker_assignment_sha256: createHash('sha256').update(row.worker_prompt).digest('hex'),
+      const graphIntents = intents.map(row => ({
+        parent_node_ids: row.parent_node_ids,
+        payload: {
+          summary: row.summary, parent_node_ids: row.parent_node_ids,
+          parent_reason: row.parent_reason, attacker_objective: row.attacker_objective,
+          foothold: row.foothold, controlled_artifact: row.controlled_artifact,
+          consumer: row.consumer, protected_effect: row.protected_effect,
+          completion_criterion: row.completion_criterion, falsifier: row.falsifier,
+          prior_difference: row.prior_difference,
+          worker_assignment_sha256: createHash('sha256').update(row.worker_prompt).digest('hex'),
+        },
       }));
       const nodes = this.store.addPlannerIntents({ task_id: input.task_id, goal_id: String(goal.id),
-        payloads, actor: 'BreakMyDay planner', provenance });
+        intents: graphIntents, actor: 'BreakMyDay planner', provenance });
       const created = nodes.map((node, i) => ({ intent_id: String(node.id),
         summary: intents[i].summary,
+        parent_node_ids: intents[i].parent_node_ids,
         worker_prompt: intents[i].worker_prompt }));
 
       const launched = await Promise.all(created.map(async row => {

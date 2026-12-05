@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.18 — 2026-12-05
+
+- Give every planner recent graph anchors with IDs and require each new intent
+  to name its prior parent nodes and explain the reasoning link.
+- Validate those parents before dispatch and connect follow-up intents to the
+  cited facts or intents, so new research forms a visible thought chain.
+
 ## 0.7.17 — 2026-12-05
 
 - Paginated crowded research branches horizontally while keeping facts near

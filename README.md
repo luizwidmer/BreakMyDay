@@ -53,8 +53,10 @@ flowchart LR
 ```
 
 The planner authors the worker assignments and knows the task's active count,
-free slots, and parallel limit. The main chat checks scope and prior attempts,
-then applies the exact planner packet by hash. Each worker runs its finite
+free slots, parallel limit, and recent graph facts. Each new intent cites the
+earlier fact or intent that motivated it; the bridge checks those parent IDs
+and draws the research decision chain. The main chat checks scope and prior
+attempts, then applies the exact planner packet by hash. Each worker runs its finite
 assignment to completion or an explicit stop condition; there is no default
 wall-clock cutoff. A negative result sends the planner to a distinct authorized
 hypothesis. At the first independently verified customer-relevant finding, the

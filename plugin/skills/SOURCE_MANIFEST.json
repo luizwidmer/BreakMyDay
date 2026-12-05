@@ -1,6 +1,6 @@
 {
   "schema_version": 3,
-  "snapshot_date": "2026-12-04",
+  "snapshot_date": "2026-12-05",
   "source": "public bundled skill files",
   "skills": {
     "api-pentesting-toolkit": [
@@ -12,11 +12,11 @@
     "artex-codex": [
       {
         "path": "references/chat-relay.md",
-        "sha256": "452607f34a9d13390526aa7680d4a921fd30a381151f536c6921dcdfa1b5d26c"
+        "sha256": "4fdf174708a22bc08bab3327d3a4b4888f6519d2f18a6184ccb1820ea38b3e44"
       },
       {
         "path": "references/graph-lifecycle.md",
-        "sha256": "f5137f6bd1d87475ef16ce6d27edb37b19bbc19b75cf1579574578f5fd1daba9"
+        "sha256": "699a9dfa5a86afbcbe5d2065033437b4fc9eb386fb7ce2d0fc3d8b87398ebe09"
       },
       {
         "path": "references/handoff-packet.md",
@@ -40,7 +40,7 @@
       },
       {
         "path": "SKILL.md",
-        "sha256": "01b830aae7b6067b40d0e4d38daa621e2482f91a6ac4f0b784c27e3374c11ecb"
+        "sha256": "edac466a03ef25438caad20f4658b67323b41f64701530943e1c9b141dad9ea9"
       }
     ],
     "bounty-agent-tool-boundaries": [

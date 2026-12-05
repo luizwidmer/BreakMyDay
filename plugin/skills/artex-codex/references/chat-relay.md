@@ -17,6 +17,9 @@ requires one JSON packet with decision `NEXT_INTENTS`,
 `CANDIDATE_FOR_LEAD_REVIEW`, or `NO_AUTHORIZED_ROUTE`. For `NEXT_INTENTS`, ask
 for:
 
+- Existing graph node IDs that motivate each intent, plus a plain explanation
+  of the decision link. The bridge supplies recent goal, intent, fact, and hint
+  anchors automatically; request the full graph when an older parent matters.
 - The next attacker outcome and weakest plausible authority handoff.
 - Enough distinct, justified candidate intents to use the available worker
   slots, plus a ranked backlog if useful. Each intent has its actor, controlled
@@ -41,7 +44,10 @@ dispatch and report it in the main chat. Resume only on the user's new direction
 Read the completed packet with `artex_planner_packet`, check its scope and
 evidence, then pass its exact hash to `artex_apply_planner_packet`. That tool
 creates planner-origin graph intents and sends the planner's `worker_prompt`
-to each worker without lead-chat rewriting or selecting a subset. If any task
+to each worker without lead-chat rewriting or selecting a subset. It links each
+new intent from the cited prior nodes in one transaction. If a parent ID is
+missing, belongs to another task, or the rationale invents a causal claim, ask
+the planner for a corrected packet. If any task
 is out of scope, a dependency is unresolved, or capacity changed, ask the
 planner for a corrected packet. If the brief or permitted path is missing,
 keep the task paused and ask for the missing authority.
