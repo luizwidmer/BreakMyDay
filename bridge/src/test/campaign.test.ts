@@ -97,15 +97,41 @@ test('daemon campaign dispatches planner packet, ingests worker hint, replans, a
     assert.equal(usage.total.totalTokens, 190);
     assert.equal(usage.planner.cachedInputTokens, 20);
     assert.equal(usage.worker.inputTokens, 50);
+    const fact = store.addNode({ task_id: taskId, kind: 'fact', state: 'confirmed',
+      payload: { summary: 'A prior source observation exists for follow-up lineage' }, ...meta });
     const planner2 = jobs.get('planner-3')!;
     planner2.status = 'completed';
-    planner2.final_summary = JSON.stringify({ decision: 'CANDIDATE_FOR_LEAD_REVIEW',
+    planner2.final_summary = JSON.stringify({ decision: 'NEXT_INTENTS',
+      rationale: 'Try a new synthetic check after the prior observation.',
+      intents: [{ ...intent, summary: 'Trace a second synthetic handoff',
+        parent_node_ids: ['2'] }] });
+    await controller.tick();
+    assert.equal(controller.status(taskId).status, 'running');
+    assert.equal(controller.status(taskId).format_retries, 1);
+    assert.equal(store.listCampaignJobs(taskId).length, 0,
+      'rejected planner job is handled and cannot poison resume');
+    assert.equal(launches.length, 3, 'invalid lineage launched no worker');
+    await controller.tick();
+    assert.equal(launches.length, 4);
+    assert.match(String(launches[3].prompt), /Correct the packet schema or graph lineage/);
+    const planner3 = jobs.get('planner-4')!;
+    planner3.status = 'completed';
+    planner3.final_summary = planner2.final_summary;
+    await controller.tick();
+    assert.equal(controller.status(taskId).format_retries, 2,
+      'semantic retries count across otherwise valid JSON packets');
+    await controller.tick();
+    assert.equal(launches.length, 5);
+    const planner4 = jobs.get('planner-5')!;
+    planner4.status = 'completed';
+    planner4.final_summary = JSON.stringify({ decision: 'CANDIDATE_FOR_LEAD_REVIEW',
       rationale: 'A separate synthetic proof requires review before any finding is recorded.',
       candidate_summary: 'A synthetic customer record changed under a low privilege actor.',
       evidence_path: join(dir, 'synthetic-proof.txt') });
     await controller.tick();
     assert.equal(controller.status(taskId).status, 'review');
-    assert.equal(launches.length, 3);
+    assert.equal(launches.length, 5);
+    assert.equal(fact.kind, 'fact');
     assert.equal(nodes.filter(node => node.type === 'finding').length, 0);
     controller.close();
   } finally {

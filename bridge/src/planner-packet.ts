@@ -92,6 +92,15 @@ export function plannerGraphContext(graph: Record<string, unknown>): string {
   }
   type Detail = 'full' | 'compact' | 'index';
   const line = (row: Record<string, unknown>, detail: Detail): string => {
+    if (detail === 'index') {
+      try {
+        const payload = JSON.parse(String(row.payload ?? '{}')) as Record<string, unknown>;
+        const signature = row.type === 'hint'
+          ? payload.memory_outcome ?? payload.summary ?? payload.report
+          : payload.summary ?? payload.text ?? payload.name;
+        return `#${String(row.id)} ${String(row.type)} (${String(row.state)}): ${JSON.stringify(String(signature ?? '').replace(/\s+/g, ' ').slice(0, 44))}`;
+      } catch { return `#${String(row.id)} ${String(row.type)} (${String(row.state)})`; }
+    }
     const recent = detail === 'full';
     const fields: string[] = [];
     try {
@@ -113,9 +122,9 @@ export function plannerGraphContext(graph: Record<string, unknown>): string {
           add('completion_criterion', payload.completion_criterion, 180);
           add('prior_difference', payload.prior_difference, 130);
         } else {
-          add('effect', payload.protected_effect, detail === 'index' ? 55 : 95);
-          if (detail === 'compact') add('end', payload.completion_criterion, 110);
-          if (detail === 'compact') add('difference', payload.prior_difference, 90);
+          add('effect', payload.protected_effect, 95);
+          add('end', payload.completion_criterion, 110);
+          add('difference', payload.prior_difference, 90);
         }
       } else if (row.type === 'fact' || row.type === 'hint') {
         const limit = payload.memory_limit ?? payload.limit ?? payload.limits;
@@ -123,8 +132,8 @@ export function plannerGraphContext(graph: Record<string, unknown>): string {
         if (row.type === 'hint') {
           add('unverified_outcome', payload.memory_outcome ?? payload.report,
             recent ? 180 : detail === 'compact' ? 140 : 80);
-          if (recent) add('unverified_worker_report', payload.report, 500);
-          if (detail !== 'index') add('reopen_when', payload.memory_reopen, recent ? 120 : 80);
+          if (recent) add('unverified_worker_report', payload.report, 220);
+          add('reopen_when', payload.memory_reopen, recent ? 120 : 80);
         }
         if (recent) add('next_decision', payload.next_decision, 90);
       }
@@ -143,14 +152,14 @@ export function plannerGraphContext(graph: Record<string, unknown>): string {
   // Keep an index of older decisions before omitting them. Recent reports and
   // running intents retain their fuller context.
   for (const item of selected) {
-    if (size <= 21_000) break;
+    if (size <= 14_000) break;
     if (item.detail !== 'compact') continue;
     const shorter = line(item.row, 'index');
     size -= item.text.length - shorter.length;
     item.detail = 'index';
     item.text = shorter;
   }
-  while (size > 21_000 && selected.length > 0) {
+  while (size > 14_000 && selected.length > 0) {
     const index = selected.findIndex(item => item.detail !== 'full');
     const [removed] = selected.splice(index < 0 ? 0 : index, 1);
     size -= removed.text.length + 1;
@@ -163,7 +172,7 @@ export function plannerGraphContext(graph: Record<string, unknown>): string {
   let edgeSize = 0;
   for (const edge of visibleEdges.sort((a, b) => Number(b.dst) - Number(a.dst))) {
     const item = `#${String(edge.src)} -${String(edge.rel)}-> #${String(edge.dst)}`;
-    if (edgeSize + item.length + 1 > 3000) continue;
+    if (edgeSize + item.length + 1 > 1600) continue;
     edgeLines.push(item);
     edgeSize += item.length + 1;
   }

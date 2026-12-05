@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { connect } from 'node:net';
+import { setTimeout as wait } from 'node:timers/promises';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 
@@ -13,10 +16,11 @@ const projectRoot = resolve(import.meta.dirname);
 const temp = mkdtempSync(join(projectRoot, '.test-tmp-'));
 const resolvedTemp = resolve(temp);
 if (!resolvedTemp.startsWith(projectRoot + sep)) throw new Error('Unsafe test directory');
+const testDatabase = join(temp, 'state.sqlite');
 const pluginRoot = dirname(dirname(serverPath));
 const child = spawn(process.execPath, [serverPath], {
   cwd: pluginRoot,
-  env: { ...process.env, ARTEX_STATE_DB: join(temp, 'state.sqlite') },
+  env: { ...process.env, ARTEX_STATE_DB: testDatabase, ARTEX_DAEMON_TEST_MODE: '1' },
   stdio: ['pipe', 'pipe', 'pipe'],
 });
 let stderr = '';
@@ -68,7 +72,7 @@ try {
     assert.ok(existsSync(join(pluginRoot, 'skills', skill, 'SKILL.md')), `${skill} missing`);
   }
   const health = await request('tools/call', { name: 'artex_health', arguments: {} });
-  assert.equal(health.structuredContent.autonomous_execution, false);
+  assert.equal(health.structuredContent.autonomous_execution, true);
   const created = await request('tools/call', { name: 'artex_create_task', arguments: {
     name: 'Synthetic install check', description: 'Local fixture only',
     goal: 'Check graph persistence without target requests', mode: 'offline',
@@ -105,9 +109,25 @@ try {
   console.log('Installed BreakMyDay plugin: bundled skills, model preferences, paused graph, MCP App, and Codex preview passed');
 } finally {
   child.stdin.end();
-  const exit = once(child, 'exit');
-  child.kill();
-  await exit;
+  if (child.exitCode === null && child.signalCode === null) {
+    const exit = once(child, 'exit');
+    child.kill();
+    await exit;
+  }
   lines.close();
-  rmSync(resolvedTemp, { recursive: true, force: true });
+  const digest = createHash('sha256').update(resolve(testDatabase).toLowerCase()).digest('hex').slice(0, 24);
+  const descriptorPath = join(temp, `daemon-${digest}.json`);
+  if (existsSync(descriptorPath)) {
+    const descriptor = JSON.parse(readFileSync(descriptorPath, 'utf8'));
+    await new Promise((resolveStop, rejectStop) => {
+      const socket = connect(descriptor.pipe);
+      socket.once('error', rejectStop);
+      socket.once('connect', () => socket.write(`STOP ${descriptor.token}\n`));
+      socket.resume();
+      socket.once('close', resolveStop);
+    });
+    for (let attempt = 0; attempt < 40 && existsSync(descriptorPath); attempt++) await wait(50);
+    if (existsSync(descriptorPath)) throw new Error('installed test daemon did not stop');
+  }
+  rmSync(resolvedTemp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 }

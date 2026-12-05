@@ -221,10 +221,11 @@ test('planner context keeps a bounded index of old decisions alongside recent re
   const context = plannerGraphContext({ nodes, edges });
   assert.equal(context.split('\n').filter(line => /^#\d+ (goal|intent|hint)/.test(line)).length, 81);
   assert.match(context, /#2 intent \(done\)/);
-  assert.match(context, /#3 hint \(active\).*No protected state changed/);
+    assert.match(context, /#3 hint \(active\)/);
+    assert.match(context, /No protected state changed/);
   assert.match(context, /#80 intent \(done\)/);
   assert.match(context, /unverified_worker_report/);
-  assert.ok(context.length < 25_000);
+  assert.ok(context.length < 16_500);
 });
 
 test('planner packet rejects prose, review candidates, and stale free-slot counts', async () => {

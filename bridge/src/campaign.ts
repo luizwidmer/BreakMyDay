@@ -128,25 +128,30 @@ export class CampaignController {
       actor: 'BreakMyDay campaign', provenance: `Codex worker job ${String(result.job_id)}` });
   }
 
+  private retryInvalidPlannerPacket(taskId: string, message: string): void {
+    const retries = Number(this.store.getCampaign(taskId)?.format_retries ?? 0) + 1;
+    if (retries > 2) throw new Error(message);
+    this.store.setCampaignFormatRetries(taskId, retries);
+    this.store.setCampaignState(taskId, 'running',
+      `Planner packet retry ${retries}/2: ${message.slice(0, 650)}`);
+  }
+
   private async processPlanner(taskId: string, snapshot: Snapshot): Promise<void> {
     let parsed: ReturnType<typeof parsePlannerPacket>;
     try { parsed = parsePlannerPacket(snapshot, taskId); }
     catch (error) {
       const message = error instanceof Error ? error.message : 'invalid planner packet';
-      const retries = Number(this.store.getCampaign(taskId)?.format_retries ?? 0) + 1;
-      if (retries > 2) throw error;
-      this.store.setCampaignFormatRetries(taskId, retries);
-      this.store.setCampaignState(taskId, 'running',
-        `Planner packet format retry ${retries}/2: ${message.slice(0, 650)}`);
+      this.retryInvalidPlannerPacket(taskId, message);
       return;
     }
-    this.store.setCampaignFormatRetries(taskId, 0);
     if (parsed.packet.decision === 'CANDIDATE_FOR_LEAD_REVIEW') {
+      this.store.setCampaignFormatRetries(taskId, 0);
       this.store.setCampaignState(taskId, 'review',
         `Candidate requires original-proof review: ${parsed.packet.candidate_summary.slice(0, 700)}. Evidence: ${parsed.packet.evidence_path.slice(0, 350)}`);
       return;
     }
     if (parsed.packet.decision === 'NO_AUTHORIZED_ROUTE') {
+      this.store.setCampaignFormatRetries(taskId, 0);
       if (Number(this.workers.capacity(taskId).active_workers) > 0) {
         this.store.appendActivity({ task_id: taskId, kind: 'campaign_waiting_for_workers',
           summary: `Planner has no new independent route yet; waiting for active workers. ${parsed.packet.rationale.slice(0, 900)}`,
@@ -159,9 +164,20 @@ export class CampaignController {
     }
     const task = this.store.getTask(taskId);
     const campaign = this.store.getCampaign(taskId)!;
-    const applied = await this.dispatch.apply({ task_id: taskId, job_id: String(snapshot.job_id),
-      packet_sha256: parsed.packet_sha256, expected_version: Number(task.version),
-      worker_reasoning_effort: campaign.worker_effort ? String(campaign.worker_effort) as Effort : undefined });
+    let applied: Record<string, unknown>;
+    try {
+      applied = await this.dispatch.apply({ task_id: taskId, job_id: String(snapshot.job_id),
+        packet_sha256: parsed.packet_sha256, expected_version: Number(task.version),
+        worker_reasoning_effort: campaign.worker_effort ? String(campaign.worker_effort) as Effort : undefined });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'planner dispatch failed';
+      if (/^(?:planner intent needs one to four distinct existing parents|planner intent parent must be a goal, intent, fact, or hint|follow-up intent must cite a prior fact, intent, or hint|node not found in task)$/.test(message)) {
+        this.retryInvalidPlannerPacket(taskId, message);
+        return;
+      }
+      throw error;
+    }
+    this.store.setCampaignFormatRetries(taskId, 0);
     const launched = applied.launched as Array<Record<string, unknown>>;
     const stillRunning = this.store.getCampaign(taskId)?.status === 'running';
     for (const row of launched) {
@@ -200,17 +216,23 @@ export class CampaignController {
       if (row.role === 'worker') {
         this.ingestWorker(taskId, snapshot);
         workerFinished = true;
+        this.store.markCampaignJobHandled(jobId);
       } else {
         plannerFinished = true;
-        if (status !== 'completed') {
-          this.store.setCampaignState(taskId, 'error', `Planner job ${jobId} ${status}; inspect its job status.`);
-        } else if (row.task_version !== this.store.getTask(taskId).version) {
-          this.store.appendActivity({ task_id: taskId, kind: 'campaign_planner_stale',
-            summary: `Planner job ${jobId} was discarded because task settings changed during planning`,
-            actor: 'BreakMyDay campaign', provenance: 'persistent planner loop' });
-        } else await this.processPlanner(taskId, snapshot);
+        try {
+          if (status !== 'completed') {
+            this.store.setCampaignState(taskId, 'error', `Planner job ${jobId} ${status}; inspect its job status.`);
+          } else if (row.task_version !== this.store.getTask(taskId).version) {
+            this.store.appendActivity({ task_id: taskId, kind: 'campaign_planner_stale',
+              summary: `Planner job ${jobId} was discarded because task settings changed during planning`,
+              actor: 'BreakMyDay campaign', provenance: 'persistent planner loop' });
+          } else await this.processPlanner(taskId, snapshot);
+        } finally {
+          // A rejected planner packet has no worker result to preserve. Do not
+          // replay it on resume and strand completed workers behind the error.
+          this.store.markCampaignJobHandled(jobId);
+        }
       }
-      this.store.markCampaignJobHandled(jobId);
       if (this.store.getCampaign(taskId)?.status !== 'running') return;
     }
     const pending = this.store.listCampaignJobs(taskId);
@@ -236,8 +258,8 @@ export class CampaignController {
     this.completionBatches.delete(taskId);
     const campaign = this.store.getCampaign(taskId)!;
     const formatFeedback = Number(campaign.format_retries) > 0
-      ? `\nPrevious planner output was rejected. ${String(campaign.last_message)}. Return only the exact schema with no extra keys.` : '';
-    const prompt = `${String(campaign.planner_prompt)}\n\nManage this campaign's worker queue yourself. Use the current graph and completed worker reports to choose distinct, bounded tasks. Fill available slots when independent justified work exists. Do not repeat a screened path. Return the exact strict planner JSON packet; the daemon validates and dispatches it. A candidate pauses dispatch for human review. Keep generating fresh authorized hypotheses after negative screens; use NO_AUTHORIZED_ROUTE only for a specific missing source or authorization gate.${formatFeedback}`;
+      ? `\n${String(campaign.last_message)}. Correct the packet schema or graph lineage and return strict JSON.` : '';
+    const prompt = `${String(campaign.planner_prompt)}\n\nOwn the worker queue. Start with a customer-relevant attacker objective and the weakest low-privilege input-to-authority handoff. Rank distinct, feasible hypotheses; assign finite independent checks up to free slots. After a falsifier or crowded path, pivot to another boundary using graph and ledger memory. Continue until a verified candidate needs human review; use NO_AUTHORIZED_ROUTE only for a concrete authorization or source gate. Return the strict planner JSON packet.${formatFeedback}`;
     const launch = { task_id: taskId, role: 'planner' as const, prompt,
       scope_summary: String(campaign.scope_summary), workspace_dir: String(campaign.workspace_dir),
       expected_version: Number(task.version), access_mode: 'approve_for_me' as const };

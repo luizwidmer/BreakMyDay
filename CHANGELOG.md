@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.7.31 — 2026-12-05
+
+- Tighten old graph decision signatures so the planner retains all 132 nodes
+  in the current AWS campaign within a 15,950-character context, lowering
+  duplicate-research risk while keeping the reduced budget.
+
+## 0.7.30 — 2026-12-05
+
+- Push planner and worker prompts toward several distinct attacker-to-effect
+  paths, decisive authority checks, and quick pivots after a falsifier, while
+  keeping each assignment finite and within its authorized scope.
+- Reduce the graph recap budget from 21,000 to 14,000 characters and the edge
+  recap from 3,000 to 1,600; older decisions retain concise ID signatures.
+  The live 127-node AWS campaign context is 15,998 characters after this change.
+- Retry invalid planner graph lineage twice and mark terminal planner jobs
+  handled, so a rejected packet cannot strand completed workers on resume.
+
 ## 0.7.28 — 2026-12-05
 
 - Send the planner packet contract and worker handoff rules once as Codex
