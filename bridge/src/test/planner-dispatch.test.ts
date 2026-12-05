@@ -197,6 +197,36 @@ test('planner context retains older intent question, result limit, and graph edg
   }
 });
 
+test('planner context keeps a bounded index of old decisions alongside recent reports', () => {
+  const nodes: Array<Record<string, unknown>> = [{ id: '1', type: 'goal', state: 'open',
+    payload: JSON.stringify({ summary: 'Find an authorized synthetic authority handoff' }) }];
+  const edges: Array<Record<string, unknown>> = [];
+  for (let id = 2; id <= 81; id++) {
+    const intent = id % 2 === 0;
+    nodes.push({ id: String(id), type: intent ? 'intent' : 'hint',
+      state: intent ? 'done' : 'active',
+      payload: JSON.stringify(intent ? {
+        summary: `Synthetic boundary ${id}: trace a distinct delegated write path`,
+        protected_effect: 'A restricted fixture changes a protected local record.',
+        completion_criterion: 'Stop after tracing the exact authority handoff and one falsifier.',
+        prior_difference: 'A different actor and consumer than the earlier source route.',
+      } : {
+        memory_outcome: `Source gate ${id} denies the restricted fixture actor.`,
+        memory_limit: 'No protected state changed; the downstream consumer was not reached.',
+        memory_reopen: 'A new first-party caller path reaches that consumer.',
+        report: 'The synthetic source review found no reachable protected write. '.repeat(14),
+      }) });
+    edges.push({ src: String(id - 1), dst: String(id), rel: intent ? 'spawns' : 'yields' });
+  }
+  const context = plannerGraphContext({ nodes, edges });
+  assert.equal(context.split('\n').filter(line => /^#\d+ (goal|intent|hint)/.test(line)).length, 81);
+  assert.match(context, /#2 intent \(done\)/);
+  assert.match(context, /#3 hint \(active\).*No protected state changed/);
+  assert.match(context, /#80 intent \(done\)/);
+  assert.match(context, /unverified_worker_report/);
+  assert.ok(context.length < 25_000);
+});
+
 test('planner packet rejects prose, review candidates, and stale free-slot counts', async () => {
   assert.throws(() => parsePlannerPacket({ task_id: '1', role: 'planner', status: 'completed',
     job_id: 'p', final_summary: 'Here is my plan' }, '1'), /JSON packet/);

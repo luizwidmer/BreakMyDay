@@ -56,6 +56,14 @@ test('native and external assignments give role-specific safe handoffs to the le
   assert.match(planner, /Plan up to 4 independent justified assignments/);
   assert.match(planner, /#7 fact \(confirmed\)/);
   assert.match(planner, /parent_node_ids/);
+  assert.ok(planner.indexOf('Return ONLY one JSON object') < planner.indexOf('Task worker capacity now'));
+  assert.ok(planner.indexOf('Task worker capacity now') < planner.indexOf('Existing task graph anchors'));
+  const nextPlanner = buildResearchAssignmentPrompt('planner', 'Synthetic offline workspace only',
+    'Plan a bounded check', 'daybreakBlue',
+    { max_parallel_workers: 12, active_workers: 9, available_slots: 3 },
+    'Existing task graph anchors:\n#8 fact (confirmed): "Second route denied"');
+  assert.equal(planner.split('Task worker capacity now')[0],
+    nextPlanner.split('Task worker capacity now')[0]);
   assert.doesNotMatch(planner, /at most five/);
   assert.match(planner, /Do not dispatch workers/);
   assert.match(worker, /actions taken, observed effect/);

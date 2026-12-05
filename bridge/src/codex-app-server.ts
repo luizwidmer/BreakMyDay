@@ -173,6 +173,11 @@ export function buildResearchAssignmentPrompt(role: 'planner' | 'worker', scope:
     : '';
   const context = role === 'planner' && graphContext ? `${graphContext}\n\n` : '';
   const memory = knowledgeContext ? `${knowledgeContext}\n\n` : '';
+  if (role === 'planner') {
+    // Put the stable brief and packet contract first. Planner turns can then
+    // reuse that prefix while capacity and graph lineage change between turns.
+    return `BreakMyDay planner assignment${program}. Scope and permission summary: ${scope}\n\n${prompt}\n\n${finalHandoffInstructions(role)}\n\n${slots}${memory}${context}Stay within the assigned scope and stop when the bounded work is complete. Do not promote a lead to a finding without inspected proof. Return only the strict planner JSON packet.`;
+  }
   return `BreakMyDay ${role} assignment${program}. Scope and permission summary: ${scope}\n\n${slots}${memory}${context}${prompt}\n\nStay within the assigned scope and stop when the bounded work is complete. Do not promote a lead to a finding without inspected proof. ${finalHandoffInstructions(role)}`;
 }
 

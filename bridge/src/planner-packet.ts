@@ -86,9 +86,13 @@ export function plannerGraphContext(graph: Record<string, unknown>): string {
   const rows = Array.isArray(graph.nodes) ? graph.nodes as Array<Record<string, unknown>> : [];
   const relevant = rows.filter(row => ['goal', 'intent', 'fact', 'hint'].includes(String(row.type)));
   const edges = Array.isArray(graph.edges) ? graph.edges as Array<Record<string, unknown>> : [];
-  const recentIds = new Set(relevant.slice(-12).map(row => String(row.id)));
-  const line = (row: Record<string, unknown>): string => {
-    const recent = row.type === 'goal' || recentIds.has(String(row.id));
+  const recentIds = new Set(relevant.slice(-6).map(row => String(row.id)));
+  for (const row of relevant) {
+    if (row.type === 'intent' && row.state === 'running') recentIds.add(String(row.id));
+  }
+  type Detail = 'full' | 'compact' | 'index';
+  const line = (row: Record<string, unknown>, detail: Detail): string => {
+    const recent = detail === 'full';
     const fields: string[] = [];
     try {
       const payload = JSON.parse(String(row.payload ?? '{}')) as Record<string, unknown>;
@@ -96,53 +100,74 @@ export function plannerGraphContext(graph: Record<string, unknown>): string {
         if (value == null || value === '') return;
         fields.push(`${key}=${JSON.stringify(String(value).replace(/\s+/g, ' ').slice(0, length))}`);
       };
-      add('summary', payload.summary ?? payload.text ?? payload.name, recent ? 200 : 140);
+      if (row.type !== 'hint' || (!payload.memory_outcome && !payload.report)) {
+        add('summary', payload.summary ?? payload.text ?? payload.name,
+          recent ? 160 : detail === 'compact' ? 110 : 75);
+      }
       if (row.type === 'intent') {
         if (recent) {
-          add('foothold', payload.foothold, 180);
-          add('controlled_artifact', payload.controlled_artifact, 140);
-          add('consumer', payload.consumer, 160);
-          add('protected_effect', payload.protected_effect, 180);
-          add('completion_criterion', payload.completion_criterion, 260);
-          add('prior_difference', payload.prior_difference, 180);
+          add('foothold', payload.foothold, 120);
+          add('controlled_artifact', payload.controlled_artifact, 100);
+          add('consumer', payload.consumer, 100);
+          add('protected_effect', payload.protected_effect, 130);
+          add('completion_criterion', payload.completion_criterion, 180);
+          add('prior_difference', payload.prior_difference, 130);
         } else {
-          add('protected_effect', payload.protected_effect, 100);
-          add('prior_difference', payload.prior_difference, 100);
+          add('effect', payload.protected_effect, detail === 'index' ? 55 : 95);
+          if (detail === 'compact') add('end', payload.completion_criterion, 110);
+          if (detail === 'compact') add('difference', payload.prior_difference, 90);
         }
       } else if (row.type === 'fact' || row.type === 'hint') {
-        add('limit', payload.memory_limit ?? payload.limit ?? payload.limits, recent ? 220 : 140);
+        const limit = payload.memory_limit ?? payload.limit ?? payload.limits;
+        add('limit', limit, recent ? 160 : detail === 'compact' ? 110 : 55);
         if (row.type === 'hint') {
-          add('unverified_outcome', payload.memory_outcome ?? payload.report, recent ? 300 : 180);
-          if (recent) add('unverified_worker_report', payload.report, 800);
-          add('reopen_when', payload.memory_reopen, recent ? 160 : 100);
+          add('unverified_outcome', payload.memory_outcome ?? payload.report,
+            recent ? 180 : detail === 'compact' ? 140 : 80);
+          if (recent) add('unverified_worker_report', payload.report, 500);
+          if (detail !== 'index') add('reopen_when', payload.memory_reopen, recent ? 120 : 80);
         }
-        if (recent) add('next_decision', payload.next_decision, 140);
+        if (recent) add('next_decision', payload.next_decision, 90);
       }
     } catch { /* An unusable payload is not a planning instruction. */ }
     return `#${String(row.id)} ${String(row.type)} (${String(row.state)}): ${fields.join(' ')}`;
   };
   const goal = relevant.find(row => row.type === 'goal');
   const others = relevant.filter(row => row !== goal);
-  const selected: Record<string, unknown>[] = [];
-  let size = goal ? line(goal).length : 0;
-  for (let i = others.length - 1; i >= 0; i--) {
-    const length = line(others[i]).length + 1;
-    if (size + length > 30000) break;
-    selected.unshift(others[i]);
-    size += length;
+  const selected = others.map(row => ({ row, detail: recentIds.has(String(row.id))
+    ? 'full' as Detail : 'compact' as Detail, text: '' }));
+  let size = goal ? line(goal, 'full').length : 0;
+  for (const item of selected) {
+    item.text = line(item.row, item.detail);
+    size += item.text.length + 1;
   }
-  const included = [...(goal ? [goal] : []), ...selected];
+  // Keep an index of older decisions before omitting them. Recent reports and
+  // running intents retain their fuller context.
+  for (const item of selected) {
+    if (size <= 21_000) break;
+    if (item.detail !== 'compact') continue;
+    const shorter = line(item.row, 'index');
+    size -= item.text.length - shorter.length;
+    item.detail = 'index';
+    item.text = shorter;
+  }
+  while (size > 21_000 && selected.length > 0) {
+    const index = selected.findIndex(item => item.detail !== 'full');
+    const [removed] = selected.splice(index < 0 ? 0 : index, 1);
+    size -= removed.text.length + 1;
+  }
+  const included = [...(goal ? [goal] : []), ...selected.map(item => item.row)];
   const ids = new Set(included.map(row => String(row.id)));
-  const nodeLines = included.map(line);
+  const nodeLines = [...(goal ? [line(goal, 'full')] : []), ...selected.map(item => item.text)];
   const visibleEdges = edges.filter(edge => ids.has(String(edge.src)) && ids.has(String(edge.dst)));
   const edgeLines: string[] = [];
   let edgeSize = 0;
-  for (const edge of visibleEdges) {
+  for (const edge of visibleEdges.sort((a, b) => Number(b.dst) - Number(a.dst))) {
     const item = `#${String(edge.src)} -${String(edge.rel)}-> #${String(edge.dst)}`;
-    if (edgeSize + item.length + 1 > 5000) break;
+    if (edgeSize + item.length + 1 > 3000) continue;
     edgeLines.push(item);
     edgeSize += item.length + 1;
   }
+  edgeLines.reverse();
   const omitted = Number(graph.omitted_nodes ?? 0) + others.length - selected.length;
   const omittedEdges = Number(graph.omitted_edges ?? 0) + visibleEdges.length - edgeLines.length;
   const truncation = omitted > 0 || omittedEdges > 0

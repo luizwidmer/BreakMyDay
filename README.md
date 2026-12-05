@@ -82,7 +82,10 @@ jobs from an earlier plugin version.
 
 Workers begin their final handoff with a small outcome, limit, and reopen
 condition. The task graph keeps those capsules and earlier lineage IDs, while
-planner prompts render older nodes compactly. The daemon also waits briefly
+planner prompts keep a compact index of older decisions and fuller detail for
+the newest results and active intents. Stable planner instructions precede the
+changing capacity and graph context so repeated turns can reuse a longer prompt
+prefix when the model provider supports caching. The daemon also waits briefly
 for nearby worker completions so one planner turn can consider them together.
 The dashboard displays measured input, cached input, and output tokens by
 campaign; jobs without Codex usage telemetry are counted as unmeasured. These

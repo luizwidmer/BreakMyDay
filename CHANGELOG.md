@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.27 — 2026-12-05
+
+- Compact older graph decisions before omitting nodes, preserving all 106 node
+  IDs in the current source campaign while reducing graph context from 31,428
+  characters in the earlier 103-node measurement to 23,432 characters.
+- Put stable planner brief and packet instructions ahead of changing slot and
+  graph context to improve the opportunity for input-prefix caching. Models and
+  reasoning efforts remain user-selected.
+
 ## 0.7.26 — 2026-12-05
 
 - Build each MCP App page independently so the Knowledge and graph HTML bundles
