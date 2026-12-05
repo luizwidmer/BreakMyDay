@@ -670,18 +670,31 @@ export class GraphStore {
       return { task_id: String(taskId), src: String(src), dst: String(dst), rel: input.rel, created };
     });
   }
-  plannerAnchors(taskIdInput: string | number, limit = 24): Row {
+  plannerAnchors(taskIdInput: string | number, limit = 160): Row {
     const taskId = positiveId(taskIdInput, 'task_id');
     this.requireTask(taskId);
-    const count = Math.min(Math.max(limit, 1), 100);
+    const count = Math.min(Math.max(limit, 1), 200);
+    const totalNodes = Number(asRow(this.db.prepare("SELECT COUNT(*) AS n FROM graph_nodes WHERE task_id=? AND kind IN ('goal','intent','fact','hint')")
+      .get(taskId)).n);
     const goal = this.db.prepare("SELECT id,kind AS type,payload,state FROM graph_nodes WHERE task_id=? AND kind='goal' ORDER BY id LIMIT 1")
       .get(taskId) as Row | undefined;
     const recent = this.db.prepare("SELECT id,kind AS type,payload,state FROM graph_nodes WHERE task_id=? AND kind IN ('intent','fact','hint') ORDER BY id DESC LIMIT ?")
       .all(taskId, count).reverse().map(asRow);
-    return { nodes: [...(goal ? [asRow(goal)] : []), ...recent].map(row => ({
+    const selected = [...(goal ? [asRow(goal)] : []), ...recent];
+    const ids = selected.map(row => Number(row.id));
+    const placeholders = ids.map(() => '?').join(',');
+    const edgeRows = ids.length
+      ? this.db.prepare(`SELECT src_id,dst_id,rel FROM graph_edges WHERE task_id=?
+          AND src_id IN (${placeholders}) AND dst_id IN (${placeholders})
+          ORDER BY src_id,dst_id LIMIT 2001`).all(taskId, ...ids, ...ids).map(asRow)
+      : [];
+    return { nodes: selected.map(row => ({
       id: String(row.id), type: String(row.type), state: String(row.state),
       payload: safeStoredPayload(row.payload),
-    })) };
+    })), edges: edgeRows.slice(0, 2000).map(row => ({
+      src: String(row.src_id), dst: String(row.dst_id), rel: String(row.rel),
+    })), total_nodes: totalNodes, omitted_nodes: Math.max(0, totalNodes - selected.length),
+      omitted_edges: Math.max(0, edgeRows.length - 2000) };
   }
   explorationGraph(taskIdInput: string | number): Row {
     const task = this.getTask(taskIdInput);

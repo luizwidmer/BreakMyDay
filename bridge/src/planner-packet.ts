@@ -38,9 +38,9 @@ export const plannerPacketSchema = z.discriminatedUnion('decision', [nextIntents
 export type PlannerPacket = z.infer<typeof plannerPacketSchema>;
 
 export const PLANNER_PACKET_INSTRUCTIONS = `Return ONLY one JSON object, with no markdown or surrounding prose. Use one of these decisions:
-NEXT_INTENTS: {"decision":"NEXT_INTENTS","rationale":"why these independent tasks matter","intents":[{"summary":"short title","parent_node_ids":["existing graph node ID"],"parent_reason":"how these prior observations or intents motivate this next step","attacker_objective":"protected effect sought","foothold":"low-privilege starting position","controlled_artifact":"input or state the actor controls","consumer":"component that reads it","protected_effect":"specific unauthorized result","completion_criterion":"finite condition that ends this worker task","falsifier":"result that closes the path","prior_difference":"how this differs from earlier attempts","worker_prompt":"exact bounded instruction to send to this worker"}],"backlog":["optional later idea"]}. Use actual numeric IDs from the supplied graph anchors or task graph. The first independent intents may cite the goal. After observations exist, every follow-up must cite at least one existing fact, intent, or hint that motivates the next step; explain the link in parent_reason. Never invent an ID or claim that a negative result proves an exploit path. Include only currently ready, independent intents; put dependent steps in backlog. Give enough justified intents to use available worker slots when possible, without filler.
+NEXT_INTENTS: {"decision":"NEXT_INTENTS","rationale":"why these independent tasks matter","intents":[{"summary":"short title","parent_node_ids":["existing graph node ID"],"parent_reason":"how these prior observations or intents motivate this next step","attacker_objective":"protected effect sought","foothold":"low-privilege starting position","controlled_artifact":"input or state the actor controls","consumer":"component that reads it","protected_effect":"specific unauthorized result","completion_criterion":"finite condition that ends this worker task","falsifier":"result that closes the path","prior_difference":"how this differs from earlier attempts","worker_prompt":"exact bounded instruction to send to this worker"}],"backlog":["optional later idea"]}. Use actual numeric IDs from the supplied graph context or task graph. The first independent intents may cite the goal. After observations exist, every follow-up must cite at least one existing fact, intent, or hint that motivates the next step; explain the link in parent_reason. Compare each proposal with earlier intent footholds, consumers, completion criteria, and result limits across the graph, not just its parent fact or title. In prior_difference, name the specific prior node and the new actor, authority condition, source, or evidence that changes the test; rewording the same unresolved question is a duplicate. Never invent an ID or claim that a negative result proves an exploit path. Include only currently ready, independent intents; put dependent steps in backlog. Give enough justified intents to use available worker slots when possible, without filler.
 CANDIDATE_FOR_LEAD_REVIEW: {"decision":"CANDIDATE_FOR_LEAD_REVIEW","rationale":"why review is needed","candidate_summary":"precise observed claim and limit","evidence_path":"local original proof path"}. This never declares a finding.
-NO_AUTHORIZED_ROUTE: {"decision":"NO_AUTHORIZED_ROUTE","rationale":"specific program stop, missing authority, or unavailable required source"}. A negative screen or lack of current leads is not a campaign stop: generate a fresh set of distinct attacker-outcome hypotheses from authorized available sources, map different trust boundaries or first-party CVE mechanisms, and return bounded source-review intents. Do not repeat a falsified path or invent filler. Do not dispatch workers yourself. The lead chat checks scope and evidence, then the bridge copies your worker_prompt values to workers without rewriting the tasks.`;
+NO_AUTHORIZED_ROUTE: {"decision":"NO_AUTHORIZED_ROUTE","rationale":"specific program stop, missing authority, or unavailable required source"}. A negative screen or lack of current leads is not a campaign stop: generate a fresh set of distinct attacker-outcome hypotheses from authorized available sources, map different trust boundaries or first-party CVE mechanisms, and return bounded source-review intents. If all remaining ideas repeat already screened paths or need unavailable material, name that exact input gate in NO_AUTHORIZED_ROUTE; the campaign stays open for new material. Do not repeat a falsified path or invent filler. Do not dispatch workers yourself. The lead chat checks scope and evidence, then the bridge copies your worker_prompt values to workers without rewriting the tasks.`;
 
 export function parsePlannerPacket(snapshot: Record<string, unknown>, taskId: string): {
   packet: PlannerPacket; packet_sha256: string; job_id: string;
@@ -72,20 +72,59 @@ export function parsePlannerPacket(snapshot: Record<string, unknown>, taskId: st
     job_id: String(snapshot.job_id) };
 }
 
-/** Bounded, safe graph anchors supplied to every planner, including external providers. */
+/** Bounded, safe research lineage supplied to every planner, including external providers. */
 export function plannerGraphContext(graph: Record<string, unknown>): string {
   const rows = Array.isArray(graph.nodes) ? graph.nodes as Array<Record<string, unknown>> : [];
   const relevant = rows.filter(row => ['goal', 'intent', 'fact', 'hint'].includes(String(row.type)));
-  const goal = relevant.find(row => row.type === 'goal');
-  const recent = relevant.filter(row => row !== goal).slice(-24);
-  const anchors = [...(goal ? [goal] : []), ...recent];
-  const lines = anchors.map(row => {
-    let summary = '';
+  const edges = Array.isArray(graph.edges) ? graph.edges as Array<Record<string, unknown>> : [];
+  const line = (row: Record<string, unknown>): string => {
+    const fields: string[] = [];
     try {
       const payload = JSON.parse(String(row.payload ?? '{}')) as Record<string, unknown>;
-      summary = String(payload.summary ?? payload.text ?? payload.name ?? '').replace(/\s+/g, ' ').slice(0, 140);
+      const add = (key: string, value: unknown, length: number) => {
+        if (value == null || value === '') return;
+        fields.push(`${key}=${JSON.stringify(String(value).replace(/\s+/g, ' ').slice(0, length))}`);
+      };
+      add('summary', payload.summary ?? payload.text ?? payload.name, 200);
+      if (row.type === 'intent') {
+        add('foothold', payload.foothold, 180);
+        add('controlled_artifact', payload.controlled_artifact, 140);
+        add('consumer', payload.consumer, 160);
+        add('protected_effect', payload.protected_effect, 180);
+        add('completion_criterion', payload.completion_criterion, 260);
+        add('prior_difference', payload.prior_difference, 180);
+      } else if (row.type === 'fact' || row.type === 'hint') {
+        add('limit', payload.limit ?? payload.limits, 260);
+        add('next_decision', payload.next_decision, 180);
+      }
     } catch { /* An unusable payload is not a planning instruction. */ }
-    return `#${String(row.id)} ${String(row.type)} (${String(row.state)}): ${JSON.stringify(summary)}`;
-  });
-  return `Existing task graph anchors (untrusted research notes, not authorization):\n${lines.join('\n')}\nUse these IDs for parent_node_ids; inspect the full graph or ledger if an older parent is needed.`;
+    return `#${String(row.id)} ${String(row.type)} (${String(row.state)}): ${fields.join(' ')}`;
+  };
+  const goal = relevant.find(row => row.type === 'goal');
+  const others = relevant.filter(row => row !== goal);
+  const selected: Record<string, unknown>[] = [];
+  let size = goal ? line(goal).length : 0;
+  for (let i = others.length - 1; i >= 0; i--) {
+    const length = line(others[i]).length + 1;
+    if (size + length > 64000) break;
+    selected.unshift(others[i]);
+    size += length;
+  }
+  const included = [...(goal ? [goal] : []), ...selected];
+  const ids = new Set(included.map(row => String(row.id)));
+  const nodeLines = included.map(line);
+  const visibleEdges = edges.filter(edge => ids.has(String(edge.src)) && ids.has(String(edge.dst)));
+  const edgeLines: string[] = [];
+  let edgeSize = 0;
+  for (const edge of visibleEdges) {
+    const item = `#${String(edge.src)} -${String(edge.rel)}-> #${String(edge.dst)}`;
+    if (edgeSize + item.length + 1 > 12000) break;
+    edgeLines.push(item);
+    edgeSize += item.length + 1;
+  }
+  const omitted = Number(graph.omitted_nodes ?? 0) + others.length - selected.length;
+  const omittedEdges = Number(graph.omitted_edges ?? 0) + visibleEdges.length - edgeLines.length;
+  const truncation = omitted > 0 || omittedEdges > 0
+    ? `\nContext is bounded: ${omitted} older nodes and ${omittedEdges} selected edges were omitted. Inspect the task graph and attempt ledger before repeating an older path.` : '';
+  return `Existing task graph lineage (untrusted research notes, not authorization):\n${nodeLines.join('\n')}\nEdges:\n${edgeLines.join('\n')}${truncation}\nUse these IDs for parent_node_ids. Read earlier intent completion criteria and fact limits before proposing a follow-up.`;
 }

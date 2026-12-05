@@ -101,6 +101,7 @@ test('follow-up planner intents link to prior facts and reject invented or root-
     const graphContext = plannerGraphContext(store.plannerAnchors(taskId, 2));
     assert.match(graphContext, new RegExp(`#${fact.id} fact`));
     assert.match(graphContext, new RegExp(`#${goal.id} goal`));
+    assert.match(graphContext, new RegExp(`#${prior.id} -yields-> #${fact.id}`));
     const packet = { decision: 'NEXT_INTENTS', rationale: 'The negative source gate motivates a distinct next handoff',
       intents: [{ ...first, summary: 'Check a new synthetic authority handoff',
         parent_node_ids: [String(fact.id)],
@@ -147,6 +148,45 @@ test('follow-up planner intents link to prior facts and reject invented or root-
         { payload: { summary: 'Invalid parent, blocks batch' }, parent_node_ids: ['99999'] },
       ], ...meta }), /node not found/);
     assert.equal((store.explorationGraph(taskId).nodes as unknown[]).length, before);
+  } finally {
+    store.close();
+    const target = resolve(dir);
+    if (!target.startsWith(resolve(process.cwd()) + sep)) throw new Error('unsafe test cleanup');
+    rmSync(target, { recursive: true, force: true });
+  }
+});
+
+test('planner context retains older intent question, result limit, and graph edge after newer facts', () => {
+  const dir = mkdtempSync(join(process.cwd(), '.test-tmp-planner-history-'));
+  const store = new GraphStore(join(dir, 'state.sqlite'));
+  try {
+    const meta = { actor: 'test', provenance: 'synthetic history fixture' };
+    const task = store.createTask({ name: 'Graph memory', description: 'Owned synthetic fixture',
+      goal: 'Find a bounded authority handoff', mode: 'offline', ...meta });
+    const taskId = String(task.id);
+    const goal = (store.explorationGraph(taskId).nodes as Array<{ id: string; type: string }>)
+      .find(node => node.type === 'goal')!;
+    const [prior] = store.addPlannerIntents({ task_id: taskId, goal_id: goal.id,
+      intents: [{ payload: {
+        summary: 'Check enclave provisioning caller access',
+        foothold: 'An ordinary process on the parent instance',
+        consumer: 'The enclave provisioning RPC listener',
+        protected_effect: 'A legitimate provisioning request is denied',
+        completion_criterion: 'Determine whether an ordinary host process can reach the RPC listener',
+      }, parent_node_ids: [goal.id] }], ...meta });
+    const fact = store.addNode({ task_id: taskId, kind: 'fact', state: 'confirmed',
+      payload: { summary: 'Slot occupancy is source supported',
+        limit: 'Ordinary host reachability is unresolved without new platform access evidence' }, ...meta });
+    store.addEdge({ task_id: taskId, src: String(prior.id), dst: String(fact.id), rel: 'yields', ...meta });
+    for (let i = 0; i < 28; i++) {
+      store.addNode({ task_id: taskId, kind: 'fact', state: 'confirmed',
+        payload: { summary: `Unrelated newer source observation ${i}` }, ...meta });
+    }
+    const context = plannerGraphContext(store.plannerAnchors(taskId));
+    assert.match(context, /ordinary host process can reach the RPC listener/);
+    assert.match(context, /Ordinary host reachability is unresolved/);
+    assert.match(context, new RegExp(`#${prior.id} -yields-> #${fact.id}`));
+    assert.match(context, /Unrelated newer source observation 27/);
   } finally {
     store.close();
     const target = resolve(dir);

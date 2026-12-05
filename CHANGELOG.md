@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.20 — 2026-12-05
+
+- Supply the planner with bounded graph lineage, including earlier intent
+  questions, fact limits, and edges, instead of only the latest 24 node titles.
+- Require each proposed follow-up to identify what changed since the specific
+  prior intent; when the missing evidence is still unavailable, keep the
+  campaign open without repeating the assignment.
+
 ## 0.7.19 — 2026-12-05
 
 - Keep horizontal graph page spacing fixed as a research thought chain gains

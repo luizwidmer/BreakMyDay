@@ -53,7 +53,8 @@ flowchart LR
 ```
 
 The planner authors the worker assignments and knows the task's active count,
-free slots, parallel limit, and recent graph facts. Each new intent cites the
+free slots, parallel limit, and bounded graph history: earlier intent questions,
+fact limits, and the edges that connect them. Each new intent cites the
 earlier fact or intent that motivated it; the bridge checks those parent IDs
 and draws the research decision chain. The main chat checks scope and prior
 attempts, then applies the exact planner packet by hash. Each worker runs its finite
