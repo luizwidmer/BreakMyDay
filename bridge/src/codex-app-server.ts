@@ -163,6 +163,15 @@ function finalHandoffInstructions(role: 'planner' | 'worker'): string {
   return 'Continue until the assignment\'s completion criterion is met, unless the user or an explicit scope, safety, provider, or cost stop condition applies; elapsed time alone is not a cutoff. Begin the final report with three short lines: Memory outcome: observed result; Memory limit: what remains unproved; Memory reopen: exact new condition that would justify revisiting this path. Then return actions taken, observed effect, positive and negative controls, request/action count, falsifier, limits, and the next suggested handoff. Distinguish an inspected effect from a lead. Keep the final report concise for the lead chat. Include local evidence paths, capture times, and hashes when available. Do not include raw request or response bodies, credentials, tokens, signed URLs, or unrelated personal data in the final report; preserve original proof locally under the applicable review rule.';
 }
 
+export function buildRoleInstructions(role: 'planner' | 'worker', bundledSkillCatalogPath?: string): string {
+  return `You are a BreakMyDay ${role} running inside the Codex harness. Complete only the bounded assignment in the user turn. ` +
+    `Follow workspace AGENTS.md, the live program brief, and the full prior-attempt ledger before any target request or test harness. ` +
+    `A graph state or scope summary does not grant authorization. ` +
+    (bundledSkillCatalogPath ? `When a specialist skill helps this assignment, use the bundled skill catalog at ${bundledSkillCatalogPath} and read only the relevant specialist skill. The artex-codex orchestration skill is for the lead chat. ` : '') +
+    `Stop at the assigned boundary, preserve original production proof for user inspection, and report exact effects and limits. ` +
+    finalHandoffInstructions(role);
+}
+
 export function buildResearchAssignmentPrompt(role: 'planner' | 'worker', scope: string, prompt: string,
   openaiProgram?: OpenAIAccessProgram,
   capacity?: { max_parallel_workers: number; active_workers: number; available_slots: number },
@@ -174,11 +183,11 @@ export function buildResearchAssignmentPrompt(role: 'planner' | 'worker', scope:
   const context = role === 'planner' && graphContext ? `${graphContext}\n\n` : '';
   const memory = knowledgeContext ? `${knowledgeContext}\n\n` : '';
   if (role === 'planner') {
-    // Put the stable brief and packet contract first. Planner turns can then
-    // reuse that prefix while capacity and graph lineage change between turns.
-    return `BreakMyDay planner assignment${program}. Scope and permission summary: ${scope}\n\n${prompt}\n\n${finalHandoffInstructions(role)}\n\n${slots}${memory}${context}Stay within the assigned scope and stop when the bounded work is complete. Do not promote a lead to a finding without inspected proof. Return only the strict planner JSON packet.`;
+    // The packet contract is in stable developer instructions. Keep the user
+    // brief ahead of changing capacity and graph lineage for prefix reuse.
+    return `BreakMyDay planner assignment${program}. Scope and permission summary: ${scope}\n\n${prompt}\n\n${slots}${memory}${context}Stay within the assigned scope and stop when the bounded work is complete. Do not promote a lead to a finding without inspected proof. Return only the strict planner JSON packet.`;
   }
-  return `BreakMyDay ${role} assignment${program}. Scope and permission summary: ${scope}\n\n${slots}${memory}${context}${prompt}\n\nStay within the assigned scope and stop when the bounded work is complete. Do not promote a lead to a finding without inspected proof. ${finalHandoffInstructions(role)}`;
+  return `BreakMyDay ${role} assignment${program}. Scope and permission summary: ${scope}\n\n${slots}${memory}${context}${prompt}\n\nStay within the assigned scope and stop when the bounded work is complete. Do not promote a lead to a finding without inspected proof.`;
 }
 
 export function knowledgeForAssignment(store: GraphStore, task: JsonObject, role: 'planner' | 'worker',
@@ -500,14 +509,9 @@ export class ExternalWorkerManager {
         requireOpenAIModelProgram(listed, model, openaiProgram!);
         if (reasoningEffort) requireOpenAIModelEffort(listed, model, reasoningEffort);
       }
-      const skillPath = join(process.cwd(), 'skills', 'artex-codex', 'SKILL.md');
+      const skillCatalogPath = join(process.cwd(), 'skills', 'README.md');
       const roleInstructions = role === 'test' ? undefined :
-        `You are a BreakMyDay ${role} running inside the Codex harness. Complete only the bounded assignment in the user turn. ` +
-        `Follow workspace AGENTS.md, the live program brief, and the full prior-attempt ledger before any target request. ` +
-        `A graph state or scope summary does not grant authorization. ` +
-        (existsSync(skillPath) ? `Read and follow the bundled BreakMyDay workflow skill at ${skillPath}, selecting only relevant specialist skills. ` : '') +
-        `Stop at the assigned boundary, preserve original production proof for user inspection, and report exact effects and limits. ` +
-        finalHandoffInstructions(role);
+        buildRoleInstructions(role, existsSync(skillCatalogPath) ? skillCatalogPath : undefined);
       const thread = await session.request('thread/start', { model, modelProvider: providerId, cwd: runCwd,
         approvalPolicy: role === 'test' || accessMode === 'full_access' ? 'never' : 'on-request',
         approvalsReviewer: role !== 'test' && accessMode === 'approve_for_me' ? 'auto_review' : 'user',

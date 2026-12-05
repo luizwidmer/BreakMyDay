@@ -87,6 +87,10 @@ the newest results and active intents. Stable planner instructions precede the
 changing capacity and graph context so repeated turns can reuse a longer prompt
 prefix when the model provider supports caching. The daemon also waits briefly
 for nearby worker completions so one planner turn can consider them together.
+The harness sends the packet and handoff rules once as developer instructions;
+planner and worker jobs open the bundled specialist skill catalog only when a
+relevant skill helps their assignment. The lead-chat orchestration skill remains
+available to the main chat.
 The dashboard displays measured input, cached input, and output tokens by
 campaign; jobs without Codex usage telemetry are counted as unmeasured. These
 changes keep your chosen models and reasoning efforts intact.

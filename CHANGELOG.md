@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.28 — 2026-12-05
+
+- Send the planner packet contract and worker handoff rules once as Codex
+  developer instructions instead of repeating them in each assignment prompt.
+  This removes 3,091 prompt characters per planner turn and 888 per worker turn
+  with the current instructions, while keeping the same runtime requirements.
+- Point planner and worker jobs to the 2.7 KB bundled specialist skill catalog
+  instead of requiring them to read the 9 KB lead-chat orchestration skill.
+  Jobs still read relevant specialist skills and the applicable workspace and
+  program instructions before tests.
+
 ## 0.7.27 — 2026-12-05
 
 - Compact older graph decisions before omitting nodes, preserving all 106 node

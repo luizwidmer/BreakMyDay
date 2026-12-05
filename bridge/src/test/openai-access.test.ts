@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { test } from 'node:test';
-import { ExternalWorkerManager, buildResearchAssignmentPrompt, openaiTurnAccess, parseOpenAIModels,
+import { ExternalWorkerManager, buildResearchAssignmentPrompt, buildRoleInstructions, openaiTurnAccess, parseOpenAIModels,
   requireOpenAIModelEffort, requireOpenAIModelProgram, safeDiagnostic } from '../codex-app-server.js';
 import { assertOpenAILaunchSelectionUnchanged, captureOpenAILaunchSelection } from '../launch-confirmation.js';
 import { GraphStore } from '../store.js';
@@ -43,6 +43,8 @@ test('cybersecurity content blocks name the selected access program', () => {
 });
 
 test('native and external assignments give role-specific safe handoffs to the lead chat', () => {
+  const plannerInstructions = buildRoleInstructions('planner');
+  const workerInstructions = buildRoleInstructions('worker');
   const planner = buildResearchAssignmentPrompt('planner', 'Synthetic offline workspace only',
     'Plan a bounded check', 'daybreakBlue',
     { max_parallel_workers: 12, active_workers: 8, available_slots: 4 },
@@ -50,13 +52,12 @@ test('native and external assignments give role-specific safe handoffs to the le
   const worker = buildResearchAssignmentPrompt('worker', 'Synthetic offline workspace only',
     'Run a bounded check');
   assert.match(planner, /OpenAI access program daybreakBlue/);
-  assert.match(planner, /Return ONLY one JSON object/);
-  assert.match(planner, /NEXT_INTENTS/);
+  assert.match(plannerInstructions, /Return ONLY one JSON object/);
+  assert.match(plannerInstructions, /NEXT_INTENTS/);
   assert.match(planner, /limit 12; 8 active; 4 available/);
   assert.match(planner, /Plan up to 4 independent justified assignments/);
   assert.match(planner, /#7 fact \(confirmed\)/);
-  assert.match(planner, /parent_node_ids/);
-  assert.ok(planner.indexOf('Return ONLY one JSON object') < planner.indexOf('Task worker capacity now'));
+  assert.match(plannerInstructions, /parent_node_ids/);
   assert.ok(planner.indexOf('Task worker capacity now') < planner.indexOf('Existing task graph anchors'));
   const nextPlanner = buildResearchAssignmentPrompt('planner', 'Synthetic offline workspace only',
     'Plan a bounded check', 'daybreakBlue',
@@ -65,17 +66,25 @@ test('native and external assignments give role-specific safe handoffs to the le
   assert.equal(planner.split('Task worker capacity now')[0],
     nextPlanner.split('Task worker capacity now')[0]);
   assert.doesNotMatch(planner, /at most five/);
-  assert.match(planner, /Do not dispatch workers/);
-  assert.match(worker, /actions taken, observed effect/);
+  assert.match(plannerInstructions, /Do not dispatch workers/);
+  assert.match(workerInstructions, /actions taken, observed effect/);
   assert.doesNotMatch(worker, /OpenAI access program/);
   assert.doesNotMatch(worker, /Task worker capacity now/);
   for (const prompt of [planner, worker]) {
     assert.match(prompt, /Scope and permission summary: Synthetic offline workspace only/);
     assert.match(prompt, /Do not promote a lead to a finding without inspected proof/);
   }
-  assert.match(planner, /Never include credentials, tokens, signed URLs/);
-  assert.match(worker, /Do not include raw request or response bodies, credentials, tokens, signed URLs/);
-  assert.match(worker, /preserve original proof locally/);
+  assert.match(plannerInstructions, /Never include credentials, tokens, signed URLs/);
+  assert.match(workerInstructions, /Do not include raw request or response bodies, credentials, tokens, signed URLs/);
+  assert.match(workerInstructions, /preserve original proof locally/);
+  assert.equal((plannerInstructions + planner).match(/Return ONLY one JSON object/g)?.length, 1);
+  assert.equal((workerInstructions + worker).match(/Memory outcome:/g)?.length, 1);
+  assert.doesNotMatch(planner, /Do not dispatch workers/);
+  assert.doesNotMatch(worker, /Memory outcome:/);
+  const catalogInstructions = buildRoleInstructions('worker', 'C:/plugin/skills/README.md');
+  assert.match(catalogInstructions, /skill catalog at C:\/plugin\/skills\/README\.md/);
+  assert.match(catalogInstructions, /read only the relevant specialist skill/);
+  assert.match(catalogInstructions, /orchestration skill is for the lead chat/);
 });
 
 test('external provider dispatch refuses a Daybreak preference before contacting provider', async () => {
