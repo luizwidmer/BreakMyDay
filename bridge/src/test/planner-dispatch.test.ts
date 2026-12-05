@@ -203,6 +203,11 @@ test('planner packet rejects prose, review candidates, and stale free-slot count
     job_id: 'p', final_summary: JSON.stringify({ decision: 'NEXT_INTENTS',
       rationale: 'An orphan intent must not be accepted', intents: [orphan] }) }, '1'),
   /planner packet is invalid/);
+  assert.throws(() => parsePlannerPacket({ task_id: '1', role: 'planner', status: 'completed',
+    job_id: 'p', final_summary: JSON.stringify({ decision: 'NEXT_INTENTS',
+      rationale: 'Extra planner metadata is not dispatched',
+      intents: [{ ...first, controls: 'This belongs inside worker_prompt' }] }) }, '1'),
+  /planner packet is invalid: intents\.0 \(unexpected keys: controls\)/);
   const dir = mkdtempSync(join(process.cwd(), '.test-tmp-planner-gates-'));
   const store = new GraphStore(join(dir, 'state.sqlite'));
   try {

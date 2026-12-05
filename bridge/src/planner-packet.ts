@@ -57,7 +57,16 @@ export function parsePlannerPacket(snapshot: Record<string, unknown>, taskId: st
   try { decoded = JSON.parse(raw); }
   catch { throw new Error('planner must return one JSON packet without markdown'); }
   const parsed = plannerPacketSchema.safeParse(decoded);
-  if (!parsed.success) throw new Error(`planner packet is invalid: ${parsed.error.issues[0]?.path.join('.') || 'root'}`);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const path = issue?.path.join('.') || 'root';
+    // Report only field names, never model-written values or proof material.
+    const unexpected = issue?.code === 'unrecognized_keys'
+      ? issue.keys.filter(key => /^[a-z][a-z0-9_]{0,59}$/i.test(key)).slice(0, 8)
+      : [];
+    const detail = unexpected.length ? ` (unexpected keys: ${unexpected.join(', ')})` : '';
+    throw new Error(`planner packet is invalid: ${path}${detail}`);
+  }
   if (parsed.data.decision === 'NEXT_INTENTS') {
     const summaries = parsed.data.intents.map(row => row.summary.toLowerCase());
     if (new Set(summaries).size !== summaries.length) throw new Error('planner packet repeats an intent');

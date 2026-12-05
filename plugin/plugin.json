@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "artex-codex",
-  "version": "0.7.20",
+  "version": "0.7.21",
   "description": "Coordinate authorized security research from the main chat through a planner, workers, and a visual graph. Inspired by ARTEX.",
   "homepage": "https://github.com/luizwidmer/BreakMyDay",
   "repository": "https://github.com/luizwidmer/BreakMyDay",

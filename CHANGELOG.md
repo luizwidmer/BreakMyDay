@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.21 — 2026-12-05
+
+- Show the unexpected field names when a planner intent violates the strict
+  packet schema, so a format revision can retain its controls in the exact
+  worker prompt. Values and raw proof remain out of the diagnostic.
+
 ## 0.7.20 — 2026-12-05
 
 - Supply the planner with bounded graph lineage, including earlier intent
