@@ -55,6 +55,9 @@ try {
   child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
   const listed = await request('tools/list');
   const names = listed.tools.map(tool => tool.name);
+  const dashboardTool = listed.tools.find(tool => tool.name === 'artex_dashboard');
+  assert.deepEqual(dashboardTool?._meta?.['openai/ui']?.entrypoints,
+    [{ type: 'global' }, { type: 'thread' }]);
   for (const name of ['artex_create_task', 'artex_exploration_graph', 'artex_coverage_graph',
     'artex_graph_preview', 'artex_dashboard_preview', 'artex_set_task_models', 'artex_set_intent_worker_model',
     'artex_openai_models', 'artex_launch_openai_worker', 'artex_worker_result',
@@ -90,6 +93,9 @@ try {
   const dashboardPage = await fetch(dashboard.structuredContent.url);
   assert.equal(dashboardPage.status, 200);
   assert.doesNotMatch(await dashboardPage.text(), /<script id="artex-snapshot-data"/);
+  const rootPage = await fetch(new URL('/', dashboard.structuredContent.url));
+  assert.equal(rootPage.status, 200);
+  assert.match(rootPage.url, /\/dashboard\/[A-Za-z0-9_-]{32}$/);
   const preview = await request('tools/call', { name: 'artex_graph_preview', arguments: {
     task_id: created.structuredContent.id,
   } });

@@ -92,6 +92,9 @@ test('central dashboard opens with no task or graph snapshot', async () => {
   try {
     const link = await preview.open();
     assert.match(link.url, /\/dashboard\/[A-Za-z0-9_-]{32}$/);
+    const root = await fetch(new URL('/', link.url));
+    assert.equal(root.status, 200);
+    assert.match(root.url, /\/dashboard\/[A-Za-z0-9_-]{32}$/);
     const page = await fetch(link.url);
     assert.equal(page.status, 200);
     assert.doesNotMatch(await page.text(), /artex-snapshot-data/);
@@ -101,6 +104,30 @@ test('central dashboard opens with no task or graph snapshot', async () => {
     assert.equal(state.status, 200);
     assert.equal((await state.json() as { task: unknown }).task, null);
   } finally {
+    preview.close(); store.close();
+    const target = resolve(dir);
+    if (!target.startsWith(resolve(process.cwd()) + sep)) throw new Error('unsafe preview test cleanup');
+    rmSync(target, { recursive: true, force: true });
+  }
+});
+
+test('active dashboard link renews and expires after inactivity', async () => {
+  const dir = mkdtempSync(join(process.cwd(), '.test-tmp-dashboard-lease-'));
+  const store = new GraphStore(join(dir, 'state.sqlite'));
+  const preview = new GraphPreview(store, () => '<!doctype html><html><head></head><body><main id="graph"></main></body></html>');
+  const originalNow = Date.now;
+  let now = originalNow();
+  Date.now = () => now;
+  try {
+    const link = await preview.open();
+    now += 29 * 60 * 1000;
+    assert.equal((await fetch(`${link.url}/api/dashboard`)).status, 200);
+    now += 2 * 60 * 1000;
+    assert.equal((await fetch(`${link.url}/api/dashboard`)).status, 200);
+    now += 31 * 60 * 1000;
+    assert.equal((await fetch(`${link.url}/api/dashboard`)).status, 404);
+  } finally {
+    Date.now = originalNow;
     preview.close(); store.close();
     const target = resolve(dir);
     if (!target.startsWith(resolve(process.cwd()) + sep)) throw new Error('unsafe preview test cleanup');

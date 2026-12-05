@@ -47,7 +47,8 @@ test('bundled stdio server lists tools, calls health, and serves graph App resou
     const tools = listed.tools as { name: string;
       inputSchema?: { properties?: { role?: { const?: string } }; required?: string[] };
       annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; openWorldHint?: boolean };
-      _meta?: { ui?: { resourceUri?: string; visibility?: string[] } } }[];
+      _meta?: { ui?: { resourceUri?: string; visibility?: string[] };
+        'openai/ui'?: { entrypoints?: Array<{ type: string }> } } }[];
     const names = tools.map(t => t.name);
     assert.ok(names.includes('artex_exploration_graph'));
     assert.ok(names.includes('artex_coverage_graph'));
@@ -67,6 +68,8 @@ test('bundled stdio server lists tools, calls health, and serves graph App resou
     assert.ok(names.includes('artex_graph_preview'));
     assert.ok(names.includes('artex_dashboard_preview'));
     assert.ok(names.includes('artex_dashboard'));
+    assert.deepEqual(tools.find(t => t.name === 'artex_dashboard')?._meta?.['openai/ui']?.entrypoints,
+      [{ type: 'global' }, { type: 'thread' }]);
     assert.ok(names.includes('artex_provider_profiles'));
     assert.ok(names.includes('artex_worker_result'));
     for (const tool of tools) {
@@ -99,6 +102,8 @@ test('bundled stdio server lists tools, calls health, and serves graph App resou
     }
     const health = await request('tools/call', { name: 'artex_health', arguments: {} });
     assert.equal((health.structuredContent as Record<string, unknown>).autonomous_execution, false);
+    const emptyDashboard = await request('tools/call', { name: 'artex_dashboard', arguments: {} });
+    assert.deepEqual((emptyDashboard.structuredContent as { tasks: unknown[] }).tasks, []);
     const meta = { actor: 'smoke-test', provenance: 'synthetic offline MCP test' };
     const created = await request('tools/call', { name: 'artex_create_task', arguments: {
       name: 'Model smoke', description: 'Synthetic', goal: 'Check preferences', mode: 'offline',

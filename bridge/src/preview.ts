@@ -144,11 +144,21 @@ export class GraphPreview {
     let url: URL;
     try { url = new URL(req.url ?? '', `http://${host}`); }
     catch { return json(res, 404, { error: 'unavailable' }); }
+    if (req.method === 'GET' && url.pathname === '/' && !url.search) {
+      const link = await this.open();
+      res.writeHead(302, {
+        'Cache-Control': 'no-store, max-age=0', 'Location': new URL(link.url).pathname,
+        'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
+      });
+      res.end();
+      return;
+    }
     const match = /^\/(dashboard|graph)\/([A-Za-z0-9_-]{32})(?:\/api(?:\/(.*))?)?$/.exec(url.pathname);
     if (!match) return json(res, 404, { error: 'unavailable' });
     const token = match[2]!;
     const link = this.links.get(token);
     if (!link || link.expires <= Date.now()) return json(res, 404, { error: 'unavailable' });
+    link.expires = Date.now() + LIFETIME_MS;
     const route = match[3];
     if (req.method === 'GET' && route === undefined) {
       try {

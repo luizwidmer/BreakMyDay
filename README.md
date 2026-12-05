@@ -72,10 +72,12 @@ and find more” to resume after that pause. This relay runs while the chat is
 active; it is not an unattended scheduler or a promise that a vulnerability
 exists.
 
-Open BreakMyDay with `artex_dashboard` in a host that supports MCP Apps, or
-ask the main Codex chat to open `artex_dashboard_preview` for you. The central
-dashboard opens without a task ID or graph snapshot and lets you switch
+Open BreakMyDay from the Codex sidebar or as a chat tab. Its MCP App dashboard
+opens without a task ID or graph snapshot and lets you switch
 to another task's graph, findings, activity, or settings without finding its ID.
+The local `artex_dashboard_preview` link is a fallback for hosts without MCP App
+entrypoints. While that preview server is running, its bare `127.0.0.1:<port>`
+address redirects to a fresh dashboard session. The MCP App is the primary entry.
 
 The **Model settings** view is available when you want to change routing:
 
