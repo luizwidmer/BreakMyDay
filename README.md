@@ -8,8 +8,8 @@ adapts parts of ARTEX v0.7.1's graph UI under its separate MIT frontend license.
 BreakMyDay is an independent implementation; it does not run the ARTEX server,
 database, containers, or workers.
 
-The central dashboard lists every task with its status, running and queued
-intents, confirmed findings, and direct links to its live views. The graph
+The central dashboard lists every task with its current planner and worker
+assignments, queued intents, confirmed findings, and direct links to its live views. The graph
 shows research goals, intents, evidence-backed facts, findings, and asset
 coverage; separate Findings and Activity views make results easier to review.
 A Settings panel selects planner and worker models, provider

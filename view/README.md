@@ -1,6 +1,6 @@
 # BreakMyDay graph view
 
-This read-only MCP App displays BreakMyDay's exploration and asset coverage graphs in an MCP App-capable chat host. The exploration canvas adapts ARTEX v0.7.1's MIT-licensed ReactFlow component, preserving its card nodes, relation edges, left-to-right layout, legend, controls, minimap, detail sheet, and active digest folding. See `THIRD_PARTY_NOTICES.md` and `licenses/artex-web-LICENSE`. The coverage canvas is a new Cytoscape implementation based on ARTEX's graph DTOs and interaction design.
+This MCP App opens a central task dashboard, exploration and asset coverage graphs, Findings, Activity, and Model settings. The dashboard shows live planner and worker assignments so a running task can be located from one screen. The graph canvases are read-only. The exploration canvas adapts ARTEX v0.7.1's MIT-licensed ReactFlow component, preserving its card nodes, relation edges, left-to-right layout, legend, controls, minimap, detail sheet, and active digest folding. See `THIRD_PARTY_NOTICES.md` and `licenses/artex-web-LICENSE`. The coverage canvas is a new Cytoscape implementation based on ARTEX's graph DTOs and interaction design.
 
 ## Build
 
@@ -48,6 +48,6 @@ Exploration data uses ARTEX v0.7.1 DTO fields: `nodes: [{id,type,payload,state,o
 - Asset coverage: force layout, type icon circles, tested/untested/unclassified/out-of-scope states, legend and counts, 20-per-kind folding with **Show more**, asset metadata and linked research notes in the drawer.
 - Both: tabs, search, fit, host fullscreen request, paused status, capped snapshot warning, and graph totals. Coverage edges are reversed only for display layout; relation labels remain unchanged. Dangling edges are omitted and counted.
 
-The view does not implement ARTEX's task execution, full dashboard, traffic recorder, report editor, graph mutation controls, or node positions across app reopenings. Those belong to the plugin tools and native Codex worker workflow. The coverage view uses Cytoscape rather than ARTEX's G6 renderer, so force positions and animation are similar but not pixel-identical. Graph output redaction and access control are server responsibilities. In-host MCP App rendering remains to be verified after plugin installation.
+The view does not implement ARTEX's traffic recorder, report editor, graph mutation controls, or node positions across app reopenings. Task execution belongs to the plugin tools and Codex worker workflow. The coverage view uses Cytoscape rather than ARTEX's G6 renderer, so force positions and animation are similar but not pixel-identical. Graph output redaction and access control are server responsibilities.
 
 SDK pattern: [MCP Apps quickstart](https://github.com/modelcontextprotocol/ext-apps/blob/main/docs/quickstart.md). Keep the bundled dependency notices with the HTML.

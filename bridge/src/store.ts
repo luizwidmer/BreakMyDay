@@ -378,13 +378,30 @@ export class GraphStore {
       MAX(updated_at) AS last_graph_at
       FROM graph_nodes GROUP BY task_id`).all().map(asRow);
     const byTask = new Map(counts.map(row => [String(row.task_id), row]));
+    const activity = this.db.prepare('SELECT task_id, MAX(created_at) AS last_activity_at FROM activity GROUP BY task_id')
+      .all().map(asRow);
+    const activityByTask = new Map(activity.map(row => [String(row.task_id), row]));
+    const activeIntentRows = this.db.prepare(`SELECT id,state,payload FROM graph_nodes
+      WHERE task_id=? AND kind='intent' AND state IN ('running','open')
+      ORDER BY CASE state WHEN 'running' THEN 0 ELSE 1 END, updated_at DESC LIMIT 64`);
     const tasks: Row[] = this.listTasks(200).map(task => {
       const count = byTask.get(String(task.id));
+      const activeIntents = activeIntentRows.all(String(task.id)).map(asRow).map(row => {
+        let summary = 'Untitled assignment';
+        try {
+          const payload = JSON.parse(String(row.payload)) as Record<string, unknown>;
+          summary = safeStoredText(payload.summary ?? payload.title ?? summary).slice(0, 180);
+        } catch { /* Keep a neutral label for older payloads. */ }
+        return { id: String(row.id), state: String(row.state), summary };
+      });
+      const lastActivity = activityByTask.get(String(task.id));
       return { ...task,
         running_intents: Number(count?.running_intents ?? 0),
         queued_intents: Number(count?.queued_intents ?? 0),
         confirmed_findings: Number(count?.confirmed_findings ?? 0),
-        last_activity_at: String(count?.last_graph_at ?? task.updated_at) };
+        active_intents: activeIntents,
+        last_activity_at: [task.updated_at, count?.last_graph_at, lastActivity?.last_activity_at]
+          .map(value => String(value ?? '')).sort().at(-1) };
     });
     tasks.sort((a, b) => {
       const rank = (status: unknown) => status === 'open' ? 0 : status === 'paused' ? 1 : 2;

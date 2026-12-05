@@ -105,7 +105,8 @@ let selectedFindingId = "";
 let findingsTaskId = "";
 type DashboardTask = { id: string; name: string; goal: string; mode: string; status: string;
   plannerModel: string; workerModel: string; workerLimit: number; running: number;
-  queued: number; findings: number; lastActivityAt: string };
+  queued: number; findings: number; lastActivityAt: string; plannerRunning: boolean;
+  activeIntents: Array<{ id: string; state: string; summary: string }> };
 let dashboardItems: DashboardTask[] = [];
 let dashboardSignature = "";
 let dashboardLoading = false;
@@ -296,12 +297,17 @@ function dashboardTask(value: unknown): DashboardTask | null {
     const result = Number(input);
     return Number.isSafeInteger(result) && result >= 0 ? result : 0;
   };
+  const activeIntents = Array.isArray(row.active_intents) ? row.active_intents.slice(0, 64)
+    .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
+    .map(item => ({ id: String(item.id ?? ""), state: String(item.state ?? ""),
+      summary: String(item.summary ?? "Untitled assignment").slice(0, 180) })) : [];
   return { id, name: String(row.name ?? `Task #${id}`), goal: String(row.goal ?? ""),
     mode: String(row.mode ?? ""), status: String(row.status ?? "unknown"),
     plannerModel: String(row.planner_model ?? "inherit"), workerModel: String(row.worker_model ?? "inherit"),
     workerLimit: number(row.max_parallel_workers), running: number(row.running_intents),
     queued: number(row.queued_intents), findings: number(row.confirmed_findings),
-    lastActivityAt: String(row.last_activity_at ?? row.updated_at ?? "") };
+    lastActivityAt: String(row.last_activity_at ?? row.updated_at ?? ""),
+    plannerRunning: row.planner_running === true, activeIntents };
 }
 
 async function readDashboard(): Promise<DashboardTask[]> {
@@ -342,8 +348,9 @@ function dashboardButton(label: string, task: DashboardTask, view: ViewMode | "s
 function renderDashboard(): void {
   const open = dashboardItems.filter(item => item.status === "open").length;
   const running = dashboardItems.reduce((sum, item) => sum + item.running, 0);
+  const planners = dashboardItems.filter(item => item.plannerRunning).length;
   const findings = dashboardItems.reduce((sum, item) => sum + item.findings, 0);
-  dashboardSummary.textContent = `${dashboardItems.length} task${dashboardItems.length === 1 ? "" : "s"} · ${open} open · ${running} running intent${running === 1 ? "" : "s"} · ${findings} confirmed finding${findings === 1 ? "" : "s"}`;
+  dashboardSummary.textContent = `${dashboardItems.length} task${dashboardItems.length === 1 ? "" : "s"} · ${open} open · ${planners} planner${planners === 1 ? "" : "s"} running · ${running} worker intent${running === 1 ? "" : "s"} running · ${findings} confirmed finding${findings === 1 ? "" : "s"}`;
   const query = dashboardSearch.value.trim().toLowerCase();
   const items = dashboardItems.filter(item => !query || [item.name, item.goal, item.mode, item.status, item.id]
     .some(value => value.toLowerCase().includes(query)));
@@ -387,6 +394,39 @@ function renderDashboard(): void {
       span.append(strong, ` ${label}`);
       stats.append(span);
     }
+    const current = document.createElement("section");
+    current.className = "dashboard-card-current";
+    const currentHeading = document.createElement("h4");
+    currentHeading.textContent = "Current work";
+    current.append(currentHeading);
+    if (task.plannerRunning) {
+      const planner = document.createElement("p");
+      planner.textContent = "Planner is choosing the next assignments.";
+      current.append(planner);
+    }
+    if (task.activeIntents.length) {
+      const list = document.createElement("ul");
+      for (const intent of task.activeIntents) {
+        const item = document.createElement("li");
+        const label = document.createElement("span");
+        label.textContent = intent.summary;
+        const state = document.createElement("small");
+        state.textContent = intent.state === "running" ? "Running" : "Queued";
+        item.append(label, state);
+        list.append(item);
+      }
+      current.append(list);
+      const hidden = Math.max(0, task.running + task.queued - task.activeIntents.length);
+      if (hidden) {
+        const more = document.createElement("p");
+        more.textContent = `${hidden} more assignment${hidden === 1 ? "" : "s"}; open Exploration graph for the full list.`;
+        current.append(more);
+      }
+    } else if (!task.plannerRunning) {
+      const idle = document.createElement("p");
+      idle.textContent = task.status === "paused" ? "Paused. No active work." : "No active job. See Activity for the latest result.";
+      current.append(idle);
+    }
     const actions = document.createElement("div");
     actions.className = "dashboard-card-actions";
     actions.append(dashboardButton("Exploration graph", task, "exploration"),
@@ -394,7 +434,7 @@ function renderDashboard(): void {
       dashboardButton("Findings", task, "findings"),
       dashboardButton("Activity", task, "activity"),
       dashboardButton("Models", task, "settings"));
-    card.append(head, goal, meta, stats, actions);
+    card.append(head, goal, meta, stats, current, actions);
     dashboardTasks.append(card);
   }
 }

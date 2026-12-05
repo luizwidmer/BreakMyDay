@@ -15,6 +15,7 @@ import { assertOpenAILaunchSelectionUnchanged, assertLaunchSelectionUnchanged,
   captureOpenAILaunchSelection, captureLaunchSelection } from './launch-confirmation.js';
 import { workerResult } from './worker-result.js';
 import { PlannerDispatch } from './planner-dispatch.js';
+import { dashboardState } from './dashboard.js';
 
 const id = z.string().regex(/^[1-9]\d*$/);
 const actor = z.string().min(1).max(120);
@@ -61,7 +62,7 @@ function graphHtml(): string {
 }
 
 export function createMcpServer(store: GraphStore): McpServer {
-  const server = new McpServer({ name: 'artex-codex', version: '0.7.9' }, { capabilities: { tools: {}, resources: {} } });
+  const server = new McpServer({ name: 'artex-codex', version: '0.7.10' }, { capabilities: { tools: {}, resources: {} } });
   const workers = new ObservedWorkers(store, new ExternalWorkerManager(store));
   const plannerDispatch = new PlannerDispatch(store, workers);
   let viewHtml: string | undefined;
@@ -72,7 +73,7 @@ export function createMcpServer(store: GraphStore): McpServer {
     title: 'BreakMyDay local state health',
     description: 'Check local graph storage and external Codex harness availability. Workers start only on explicit dispatch.',
     inputSchema: z.object({}), annotations: localRead,
-  }, async () => result({ ok: true, plugin_version: '0.7.8', storage: 'local SQLite',
+  }, async () => result({ ok: true, plugin_version: '0.7.10', storage: 'local SQLite',
     autonomous_execution: false, external_workers_available: workers.available() }));
 
   server.registerTool('artex_create_task', {
@@ -100,10 +101,10 @@ export function createMcpServer(store: GraphStore): McpServer {
 
   registerAppTool(server, 'artex_dashboard', {
     title: 'Open BreakMyDay dashboard',
-    description: 'List every local task with status, running and queued intents, confirmed findings, and links to its live graphs. No task ID is needed and no target is contacted.',
+    description: 'List every local task with its current planner and worker assignments, confirmed findings, and links to live graphs. No task ID is needed and no target is contacted.',
     inputSchema: z.object({}), annotations: localRead,
     _meta: { ui: { resourceUri: graphUri } },
-  }, async () => guarded(() => store.dashboard()));
+  }, async () => guarded(() => dashboardState(store, workers)));
 
   server.registerTool('artex_set_task_models', {
     title: 'Set BreakMyDay planner and worker models',

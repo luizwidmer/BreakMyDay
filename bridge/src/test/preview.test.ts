@@ -39,11 +39,13 @@ test('localhost graph preview is current and limited to its token', async () => 
     const overview = await fetch(`${link.url}/api/dashboard`);
     assert.equal(overview.status, 200);
     const dashboard = await overview.json() as { tasks: Array<{ id: string; running_intents: number;
-      confirmed_findings: number }> };
+      confirmed_findings: number; active_intents: Array<{ id: string; summary: string; state: string }> }> };
     assert.equal(dashboard.tasks.length, 2);
     const campaign = dashboard.tasks.find(item => item.id === task.id);
     assert.equal(campaign?.running_intents, 1);
     assert.equal(campaign?.confirmed_findings, 1);
+    assert.deepEqual(campaign?.active_intents, [{ id: String(running.id),
+      summary: 'Trace a synthetic boundary', state: 'running' }]);
     store.appendActivity({ task_id: String(otherTask.id), kind: 'test_event', summary: 'second task activity',
       actor: 'test', provenance: 'synthetic' });
     const activity = await fetch(`${link.url}/api/activity`);

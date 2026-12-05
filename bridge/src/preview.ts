@@ -9,6 +9,7 @@ import { confirmLocalAction, reviewValue } from './user-presence.js';
 import { assertOpenAILaunchSelectionUnchanged, assertLaunchSelectionUnchanged,
   captureOpenAILaunchSelection, captureLaunchSelection } from './launch-confirmation.js';
 import type { OpenAIAccessProgram } from './models.js';
+import { dashboardState } from './dashboard.js';
 
 const LIFETIME_MS = 30 * 60 * 1000;
 const MAX_LINKS = 32;
@@ -166,7 +167,7 @@ export class GraphPreview {
       return;
     }
     if (req.method === 'GET' && route === 'state') return json(res, 200, this.state(url, link));
-    if (req.method === 'GET' && route === 'dashboard') return json(res, 200, this.store.dashboard());
+    if (req.method === 'GET' && route === 'dashboard') return json(res, 200, dashboardState(this.store, this.workers));
     if (req.method === 'GET' && route === 'exploration') return json(res, 200,
       this.store.explorationGraph(this.selectedTask(url, link)));
     if (req.method === 'GET' && route === 'coverage') return json(res, 200,
