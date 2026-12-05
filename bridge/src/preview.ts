@@ -116,10 +116,10 @@ export class GraphPreview {
         requested_worker_access_program: node.requested_worker_access_program };
     });
     return { csrf_token: link.csrf, task: taskId ? this.store.getTask(taskId) : null,
-      campaign: taskId ? this.store.getCampaign(taskId) : null,
+      campaign: taskId ? this.campaign?.status(taskId) ?? this.store.getCampaign(taskId) : null,
       tasks: this.store.listTasks(200).map(task => ({ id: task.id, name: task.name, mode: task.mode,
         status: task.status, version: task.version, planner_model: task.planner_model, worker_model: task.worker_model,
-        max_parallel_workers: task.max_parallel_workers,
+        max_parallel_workers: task.max_parallel_workers, context_mode: task.context_mode,
         planner_access_program: task.planner_access_program, worker_access_program: task.worker_access_program })),
       intents, providers: this.store.listProviderProfiles(),
       external_workers_available: this.workers?.available() ?? false,
@@ -259,7 +259,11 @@ export class GraphPreview {
       if (!this.campaign) throw new Error('persistent campaign unavailable');
       const taskId = idField(body.task_id, 'task_id');
       if (taskId !== this.selectedTask(url, link)) throw new Error('campaign task mismatch');
-      return json(res, 200, this.campaign.pause(taskId, stringField(body.reason, 'reason', 1200)));
+      if (body.stop_running !== undefined && typeof body.stop_running !== 'boolean') {
+        throw new Error('stop_running must be a boolean');
+      }
+      return json(res, 200, this.campaign.pause(taskId,
+        stringField(body.reason, 'reason', 1200), body.stop_running === true));
     }
     if (req.method === 'POST' && route === 'tasks') {
       if (!['offline', 'owned_lab', 'production'].includes(String(body.mode))) throw new Error('invalid mode');
@@ -289,6 +293,15 @@ export class GraphPreview {
       const task = this.store.setTaskParallelism({ task_id: idField(body.task_id, 'task_id'),
         max_parallel_workers: body.max_parallel_workers,
         expected_version: versionField(body.expected_version), actor, provenance });
+      return json(res, 200, { task });
+    }
+    if (req.method === 'POST' && route === 'task-context-mode') {
+      if (body.context_mode !== 'lean' && body.context_mode !== 'balanced' && body.context_mode !== 'detailed') {
+        throw new Error('context mode must be lean, balanced, or detailed');
+      }
+      const task = this.store.setTaskContextMode({ task_id: idField(body.task_id, 'task_id'),
+        context_mode: body.context_mode, expected_version: versionField(body.expected_version),
+        actor, provenance });
       return json(res, 200, { task });
     }
     if (req.method === 'POST' && route === 'task-status') {

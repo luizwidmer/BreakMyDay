@@ -9,6 +9,7 @@ export interface TaskSettings {
   planner_model: string;
   worker_model: string;
   max_parallel_workers: number;
+  context_mode: "lean" | "balanced" | "detailed";
   planner_access_program: "standard" | "daybreakBlue";
   worker_access_program: "standard" | "daybreakBlue";
 }
@@ -95,6 +96,9 @@ export interface CampaignSettings {
   planner_effort: string;
   worker_effort: string;
   last_message: string;
+  usage?: { measured_jobs: number; unmeasured_jobs: number;
+    total: { inputTokens: number; cachedInputTokens: number; outputTokens: number } | null;
+    prompt_chars: { total: number; measured_jobs: number } };
 }
 
 export interface CampaignInput {
@@ -144,6 +148,7 @@ export interface SettingsTransport {
   setTaskModels(task: TaskSettings, planner: string, worker: string,
     plannerAccess: "standard" | "daybreakBlue", workerAccess: "standard" | "daybreakBlue"): Promise<unknown>;
   setTaskParallelism(task: TaskSettings, maxWorkers: number): Promise<unknown>;
+  setTaskContextMode(task: TaskSettings, mode: TaskSettings["context_mode"]): Promise<unknown>;
   setIntentModel(taskId: string, intent: IntentSettings, model: string,
     accessOverride: "standard" | "daybreakBlue" | null): Promise<unknown>;
   createTask(input: NewTaskInput): Promise<{ task: TaskSettings; preview_url?: string }>;
@@ -160,7 +165,7 @@ export interface SettingsTransport {
   openLocalSettings?(taskId: string): Promise<string>;
   getCampaign?(taskId: string): Promise<CampaignSettings | null>;
   startCampaign?(input: CampaignInput): Promise<unknown>;
-  pauseCampaign?(taskId: string, reason: string): Promise<unknown>;
+  pauseCampaign?(taskId: string, reason: string, stopRunning?: boolean): Promise<unknown>;
 }
 
 function element<T extends HTMLElement>(id: string): T {
@@ -246,8 +251,10 @@ export class SettingsPanel {
     element<HTMLButtonElement>("reload-models").addEventListener("click", () => { void this.load(true); });
     element<HTMLButtonElement>("save-task-models").addEventListener("click", () => { void this.saveTaskModels(); });
     element<HTMLButtonElement>("save-parallel-workers").addEventListener("click", () => { void this.saveTaskParallelism(); });
+    element<HTMLButtonElement>("save-context-mode").addEventListener("click", () => { void this.saveContextMode(); });
     element<HTMLButtonElement>("start-campaign").addEventListener("click", () => { void this.startCampaign(); });
-    element<HTMLButtonElement>("pause-campaign").addEventListener("click", () => { void this.pauseCampaign(); });
+    element<HTMLButtonElement>("pause-campaign").addEventListener("click", () => { void this.pauseCampaign(false); });
+    element<HTMLButtonElement>("pause-all-work").addEventListener("click", () => { void this.pauseCampaign(true); });
     for (const id of ["campaign-workspace", "campaign-scope", "campaign-prompt"]) {
       element<HTMLInputElement | HTMLTextAreaElement>(id).addEventListener("input", () => this.updateEnabled());
     }
@@ -357,6 +364,10 @@ export class SettingsPanel {
     element<HTMLButtonElement>("save-task-models").disabled = !writable || !hasTask
       || !this.modelSelectionStatus("planner").eligible || !this.modelSelectionStatus("worker").eligible;
     element<HTMLButtonElement>("save-parallel-workers").disabled = !writable || !hasTask;
+    element<HTMLButtonElement>("save-context-mode").disabled = !writable || !hasTask
+      || this.state?.campaign?.status === "running";
+    element<HTMLSelectElement>("context-mode").disabled = !writable || !hasTask
+      || this.state?.campaign?.status === "running";
     const campaignReady = Boolean(element<HTMLInputElement>("campaign-workspace").value.trim()
       && element<HTMLTextAreaElement>("campaign-scope").value.trim().length >= 20
       && element<HTMLTextAreaElement>("campaign-prompt").value.trim());
@@ -364,6 +375,10 @@ export class SettingsPanel {
       || this.state?.campaign?.status === "running" || !campaignReady || !this.transport.startCampaign;
     element<HTMLButtonElement>("pause-campaign").disabled = !writable || this.state?.campaign?.status !== "running"
       || !this.transport.pauseCampaign;
+    const activeJobs = this.state?.jobs.some(job =>
+      ["queued", "starting", "running", "waiting_approval"].includes(job.status)) ?? false;
+    element<HTMLButtonElement>("pause-all-work").disabled = !writable || !this.transport.pauseCampaign
+      || !this.state?.campaign || (this.state.campaign.status !== "running" && !activeJobs);
     element<HTMLInputElement>("max-parallel-workers").disabled = !writable || !hasTask;
     element<HTMLButtonElement>("create-task").disabled = !writable;
     element<HTMLButtonElement>("new-task-toggle").disabled = !writable;
@@ -519,6 +534,10 @@ export class SettingsPanel {
       this.taskSelect.value = task.id;
       this.taskBadge.textContent = `${task.name} · #${task.id} · ${task.status ?? "state unknown"}`;
       element<HTMLInputElement>("max-parallel-workers").value = String(task.max_parallel_workers);
+      element<HTMLSelectElement>("context-mode").value = task.context_mode;
+      element<HTMLElement>("context-mode-status").textContent = this.state?.campaign?.status === "running"
+        ? `Current: ${task.context_mode}. Pause dispatch to change context for future turns.`
+        : `Current: ${task.context_mode}. Changes apply to future planner and worker turns.`;
       element<HTMLSpanElement>("settings-version").textContent = `Task version ${task.version} · saved preferences`;
       this.plannerAccess.value = task.planner_access_program;
       this.workerAccess.value = task.worker_access_program;
@@ -527,6 +546,8 @@ export class SettingsPanel {
     } else {
       this.taskBadge.textContent = "No task selected";
       element<HTMLInputElement>("max-parallel-workers").value = "3";
+      element<HTMLSelectElement>("context-mode").value = "balanced";
+      element<HTMLElement>("context-mode-status").textContent = "Balanced is the default.";
       element<HTMLSpanElement>("settings-version").textContent = "Create a paused task to save model preferences";
       this.plannerAccess.value = "standard";
       this.workerAccess.value = "standard";
@@ -1067,13 +1088,26 @@ export class SettingsPanel {
 
   private renderCampaignStatus(): void {
     const campaign = this.state?.campaign;
+    const activeJobs = this.state?.jobs.filter(job =>
+      ["queued", "starting", "running", "waiting_approval"].includes(job.status)).length ?? 0;
     const label = campaign?.status === "running" ? "Planner is managing the queue"
       : campaign?.status === "review" ? "Candidate needs human proof review"
       : campaign?.status === "needs_input" ? "Planner needs a new authorized source or condition"
       : campaign?.status === "interrupted" ? "Daemon restarted; inspect old jobs before resuming"
       : campaign?.status === "error" ? "Planner queue stopped with an error"
-      : campaign?.status === "paused" ? "New dispatch is paused" : "No campaign started";
+      : campaign?.status === "paused" ? activeJobs
+        ? `Dispatch paused; ${activeJobs} existing run${activeJobs === 1 ? "" : "s"} still active`
+        : "Research paused" : "No campaign started";
     element<HTMLElement>("campaign-status").textContent = `${label}${campaign?.last_message ? ` · ${campaign.last_message}` : ""}`;
+    if (this.state?.task) element<HTMLElement>("context-mode-status").textContent = campaign?.status === "running"
+      ? `Current: ${this.state.task.context_mode}. Pause dispatch to change context for future turns.`
+      : `Current: ${this.state.task.context_mode}. Changes apply to future planner and worker turns.`;
+    const usage = campaign?.usage;
+    const tracked = (usage?.measured_jobs ?? 0) + (usage?.unmeasured_jobs ?? 0);
+    const tokens = usage?.total;
+    element<HTMLElement>("campaign-usage").textContent = !usage ? "Start a campaign to see usage coverage."
+      : `${tokens ? `Recorded: ${tokens.inputTokens.toLocaleString()} input tokens (${tokens.cachedInputTokens.toLocaleString()} cached), ${tokens.outputTokens.toLocaleString()} output. ` : "No token totals recorded yet. "}` +
+        `Coverage: ${usage.measured_jobs}/${tracked} runs. Prompt text: ${usage.prompt_chars.total.toLocaleString()} characters across ${usage.prompt_chars.measured_jobs} runs.`;
     this.updateEnabled();
   }
 
@@ -1098,15 +1132,30 @@ export class SettingsPanel {
     finally { this.setBusy(false); }
   }
 
-  private async pauseCampaign(): Promise<void> {
+  private async pauseCampaign(stopRunning: boolean): Promise<void> {
     const task = this.state?.task;
     if (!task || !this.transport.pauseCampaign || this.busy) return;
     this.setBusy(true);
     try {
-      await this.transport.pauseCampaign(task.id, "Paused from BreakMyDay dashboard");
-      if (this.state?.task?.id === task.id) this.state.campaign = await this.transport.getCampaign?.(task.id) ?? null;
+      const result = await this.transport.pauseCampaign(task.id,
+        stopRunning ? "Paused all work from BreakMyDay dashboard" : "Paused dispatch from BreakMyDay dashboard",
+        stopRunning) as Record<string, unknown>;
+      if (this.state?.task?.id === task.id) {
+        const [campaign, jobs] = await Promise.all([
+          this.transport.getCampaign?.(task.id) ?? Promise.resolve(null),
+          this.transport.listJobs?.(task.id) ?? Promise.resolve(this.state.jobs),
+        ]);
+        this.state.campaign = campaign;
+        this.state.jobs = jobs;
+      }
       this.renderCampaignStatus();
-      this.setFeedback("New planner dispatch paused. Existing workers continue to their bounded end.", "success");
+      this.renderJobs();
+      const failures = Number(result.interruption_failures ?? 0);
+      this.setFeedback(stopRunning
+        ? failures ? `Dispatch paused, but ${failures} run(s) could not be interrupted. Inspect worker status.`
+          : `Research paused. ${Number(result.interrupted_jobs ?? 0)} active run(s) interrupted.`
+        : "New dispatch paused. Existing workers continue to their bounded end.",
+      failures ? "error" : "success");
     } catch (error) { this.setFeedback(errorMessage(error), "error"); }
     finally { this.setBusy(false); }
   }
@@ -1144,6 +1193,20 @@ export class SettingsPanel {
       await this.transport.setTaskParallelism(task, value);
       await this.loadAfterWrite();
       this.setFeedback(`Task #${task.id} now allows ${value} parallel worker${value === 1 ? "" : "s"}. Running jobs continue.`, "success");
+    } catch (error) { this.setFeedback(errorMessage(error), "error"); }
+    finally { this.setBusy(false); }
+  }
+
+  private async saveContextMode(): Promise<void> {
+    const task = this.state?.task;
+    if (!task || this.busy) return;
+    const mode = element<HTMLSelectElement>("context-mode").value;
+    if (mode !== "lean" && mode !== "balanced" && mode !== "detailed") return;
+    this.setBusy(true);
+    try {
+      await this.transport.setTaskContextMode(task, mode);
+      await this.loadAfterWrite();
+      this.setFeedback(`Task #${task.id} now uses ${mode} context for future turns.`, "success");
     } catch (error) { this.setFeedback(errorMessage(error), "error"); }
     finally { this.setBusy(false); }
   }

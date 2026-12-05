@@ -90,7 +90,8 @@ export class PlannerDispatch {
             : await this.runtime.launchOpenAI({ ...assignment,
               reasoning_effort: input.worker_reasoning_effort });
           return { intent_id: row.intent_id, job_id: String(job.job_id ?? ''),
-            status: String(job.status ?? 'unknown') };
+            status: String(job.status ?? 'unknown'),
+            prompt_chars: Number.isSafeInteger(job.prompt_chars) ? Number(job.prompt_chars) : undefined };
         } catch {
           return { intent_id: row.intent_id, job_id: '', status: 'failed' };
         }

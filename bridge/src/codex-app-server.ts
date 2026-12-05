@@ -11,6 +11,7 @@ import { startProviderProxy } from './provider-proxy.js';
 import { WorkerSlots } from './worker-slots.js';
 import { PLANNER_PACKET_INSTRUCTIONS, plannerGraphContext } from './planner-packet.js';
 import { sharedKnowledgeContext } from './knowledge-context.js';
+import { CONTEXT_PROFILES, contextMode } from './context-policy.js';
 import { addTokenUsage, parseTokenUsage, type TokenUsage } from './usage.js';
 
 type JobStatus = 'starting' | 'running' | 'waiting_approval' | 'completed' | 'failed' | 'cancelled';
@@ -61,6 +62,8 @@ interface Job {
   prompt_chars: number;
   usage?: TokenUsage;
   usage_from_thread?: boolean;
+  pending_turn?: { status: string; error: string };
+  usage_grace_timer?: NodeJS.Timeout;
   pending_approval?: PendingApproval;
   file_changes: Map<string, Array<{ path: string; kind: string; diff: string }>>;
   secret_key?: string;
@@ -191,7 +194,7 @@ export function buildResearchAssignmentPrompt(role: 'planner' | 'worker', scope:
 }
 
 export function knowledgeForAssignment(store: GraphStore, task: JsonObject, role: 'planner' | 'worker',
-  intentId: string | undefined, graph: JsonObject | undefined): string {
+  intentId: string | undefined, graph: JsonObject | undefined, maxChars = 1800): string {
   const terms: string[] = [];
   if (role === 'worker' && intentId) {
     try {
@@ -206,7 +209,7 @@ export function knowledgeForAssignment(store: GraphStore, task: JsonObject, role
     }
   }
   terms.push(String(task.name ?? ''), String(task.goal ?? ''));
-  return sharedKnowledgeContext(store.searchKnowledge(terms.join(' '), 4));
+  return sharedKnowledgeContext(store.searchKnowledge(terms.join(' '), 4), maxChars);
 }
 
 export function requireOpenAIModelProgram(models: OpenAIModel[], model: string,
@@ -348,7 +351,35 @@ async function verifyNativeMcpDisabled(session: AppServerSession, cwd: string): 
 export class ExternalWorkerManager {
   private readonly jobs = new Map<string, Job>();
   private readonly slots = new WorkerSlots();
+  private readonly nativePreflights = new Map<string, { until: number; names: Promise<string[]> }>();
   constructor(private readonly store: GraphStore) {}
+
+  private preflightKey(binary: string, env: NodeJS.ProcessEnv, cwd: string): string {
+    return `${binary}\u0000${env.CODEX_HOME ?? ''}\u0000${cwd}`;
+  }
+
+  private nativeOverrides(binary: string, env: NodeJS.ProcessEnv, cwd: string): Promise<string[]> {
+    const key = this.preflightKey(binary, env, cwd);
+    const cached = this.nativePreflights.get(key);
+    if (cached && cached.until > Date.now()) return cached.names;
+    // Share one config preflight across simultaneous workers. Every child still
+    // reads its own effective config and fails closed if a server became enabled.
+    const entry = { until: Date.now() + 30_000,
+      names: nativeMcpDisableOverrides(binary, env, cwd) };
+    this.nativePreflights.set(key, entry);
+    void entry.names.catch(() => {
+      if (this.nativePreflights.get(key) === entry) this.nativePreflights.delete(key);
+    });
+    if (this.nativePreflights.size > 16) {
+      for (const [olderKey, older] of this.nativePreflights) {
+        if (older.until <= Date.now()) this.nativePreflights.delete(olderKey);
+      }
+      while (this.nativePreflights.size > 16) {
+        this.nativePreflights.delete(this.nativePreflights.keys().next().value!);
+      }
+    }
+    return entry.names;
+  }
 
   available(): boolean { return codexBinary() !== null; }
 
@@ -358,7 +389,7 @@ export class ExternalWorkerManager {
     let session: AppServerSession | undefined;
     try {
       const env = isolatedCodexEnvironment(authenticatedCodexHome());
-      const mcpOverrides = await nativeMcpDisableOverrides(binary, env, process.cwd());
+      const mcpOverrides = await this.nativeOverrides(binary, env, process.cwd());
       session = new AppServerSession(binary,
         ['app-server', '--stdio', '--disable', 'plugins', '--disable', 'apps',
           '-c', `model_provider=${tomlString('openai')}`, ...mcpOverrides], env,
@@ -367,7 +398,8 @@ export class ExternalWorkerManager {
       await session.request('initialize', { clientInfo: { name: 'artex-codex', version: '0.7.8' },
         capabilities: { experimentalApi: true, requestAttestation: false } });
       session.notify('initialized');
-      await verifyNativeMcpDisabled(session, process.cwd());
+      try { await verifyNativeMcpDisabled(session, process.cwd()); }
+      catch (error) { this.nativePreflights.delete(this.preflightKey(binary, env, process.cwd())); throw error; }
       const models = parseOpenAIModels(await session.request('model/list', { includeHidden: true, limit: 200 }));
       return { available: models.some(row => row.standard_available || row.daybreak_blue_available), models };
     } catch (error) {
@@ -452,7 +484,7 @@ export class ExternalWorkerManager {
     const id = randomUUID();
     const providerId = nativeOpenAI ? 'openai' : `artex_${randomBytes(6).toString('hex')}`;
     const env = isolatedCodexEnvironment(nativeOpenAI ? authenticatedCodexHome() : codexHome!);
-    const mcpOverrides = nativeOpenAI ? await nativeMcpDisableOverrides(binary, env, cwd) : [];
+    const mcpOverrides = nativeOpenAI ? await this.nativeOverrides(binary, env, cwd) : [];
     const args = ['app-server', '--stdio', '--disable', 'plugins', '--disable', 'apps',
       ...(proxy ? [
         '-c', `model_providers.${providerId}.name=${tomlString('BreakMyDay external')}`,
@@ -492,7 +524,8 @@ export class ExternalWorkerManager {
     this.jobs.set(id, job);
     const session = new AppServerSession(binary, args, env,
       message => this.onEvent(job, message), message => this.onRequest(job, message),
-      reason => { if (!['completed', 'failed', 'cancelled'].includes(job.status)) {
+      reason => { if (job.pending_turn) this.finalizeTurn(job);
+        else if (!['completed', 'failed', 'cancelled'].includes(job.status)) {
         job.error = reason; this.update(job, 'failed', 'Codex harness stopped');
       } job.secret_key = undefined; void job.proxy?.close();
         if (job.codex_home) {
@@ -504,7 +537,8 @@ export class ExternalWorkerManager {
         capabilities: { experimentalApi: nativeOpenAI, requestAttestation: false } });
       session.notify('initialized');
       if (nativeOpenAI) {
-        await verifyNativeMcpDisabled(session, cwd);
+        try { await verifyNativeMcpDisabled(session, cwd); }
+        catch (error) { this.nativePreflights.delete(this.preflightKey(binary, env, cwd)); throw error; }
         const listed = parseOpenAIModels(await session.request('model/list', { includeHidden: true, limit: 200 }));
         requireOpenAIModelProgram(listed, model, openaiProgram!);
         if (reasoningEffort) requireOpenAIModelEffort(listed, model, reasoningEffort);
@@ -560,15 +594,42 @@ export class ExternalWorkerManager {
     }
   }
 
+  private finalizeTurn(job: Job): void {
+    const outcome = job.pending_turn;
+    if (!outcome) return;
+    job.pending_turn = undefined;
+    if (job.usage_grace_timer) clearTimeout(job.usage_grace_timer);
+    job.usage_grace_timer = undefined;
+    if (outcome.status === 'completed') {
+      if (job.role === 'test' && job.tool_failure) {
+        this.update(job, 'failed', 'Codex tool action failed');
+      } else if (job.role === 'test' && !job.tool_roundtrip) {
+        job.error = 'Provider returned text but did not complete a Codex tool call';
+        this.update(job, 'failed', 'Provider tool test failed');
+      } else {
+        job.error = undefined;
+        this.update(job, 'completed', job.tool_failure
+          ? 'Codex turn completed with a failed or declined action' : 'Codex turn completed');
+      }
+    } else {
+      job.error = safeDiagnostic(outcome.error || outcome.status || 'Codex turn failed');
+      this.update(job, outcome.status === 'interrupted' ? 'cancelled' : 'failed', 'Codex turn ended');
+    }
+    job.session?.close();
+    job.secret_key = undefined;
+  }
+
   private onEvent(job: Job, message: JsonObject): void {
     const method = String(message.method ?? '');
     const params = object(message.params);
     if (method === 'thread/tokenUsage/updated') {
       const usage = parseTokenUsage(object(object(params.tokenUsage).total));
-      if (usage) { job.usage = usage; job.usage_from_thread = true; }
+      if (usage) { job.usage = usage; job.usage_from_thread = true; this.finalizeTurn(job); }
     } else if (method === 'rawResponse/completed') {
       const usage = parseTokenUsage(params.usage);
-      if (usage && !job.usage_from_thread) job.usage = addTokenUsage(job.usage ?? null, usage);
+      if (usage && !job.usage_from_thread) {
+        job.usage = addTokenUsage(job.usage ?? null, usage);
+      }
     } else if (method === 'item/started') {
       const item = object(params.item);
       if (item.type === 'fileChange') {
@@ -597,23 +658,11 @@ export class ExternalWorkerManager {
       const turn = object(params.turn);
       job.pending_approval = undefined;
       if (job.role === 'test' && job.proxy?.metrics().tool_roundtrip) job.tool_roundtrip = true;
-      if (turn.status === 'completed') {
-        if (job.role === 'test' && job.tool_failure) {
-          this.update(job, 'failed', 'Codex tool action failed');
-        } else if (job.role === 'test' && !job.tool_roundtrip) {
-          job.error = 'Provider returned text but did not complete a Codex tool call';
-          this.update(job, 'failed', 'Provider tool test failed');
-        } else {
-          job.error = undefined;
-          this.update(job, 'completed', job.tool_failure
-            ? 'Codex turn completed with a failed or declined action' : 'Codex turn completed');
-        }
-      } else {
-        job.error = safeDiagnostic(object(turn.error).message || turn.status || 'Codex turn failed');
-        this.update(job, turn.status === 'interrupted' ? 'cancelled' : 'failed', 'Codex turn ended');
-      }
-      job.session?.close();
-      job.secret_key = undefined;
+      job.pending_turn = { status: String(turn.status ?? 'failed'),
+        error: String(object(turn.error).message ?? '') };
+      job.last_event = 'Codex turn ended; collecting usage';
+      job.usage_grace_timer = setTimeout(() => this.finalizeTurn(job), 1200);
+      job.usage_grace_timer.unref();
     } else if (method === 'turn/started') {
       this.update(job, 'running', 'Codex turn started');
     } else if (method === 'error') {
@@ -705,8 +754,10 @@ export class ExternalWorkerManager {
     try {
       const capacity = input.role === 'planner' ? this.capacity(input.task_id) : undefined;
       const graph = input.role === 'planner' ? this.store.plannerAnchors(input.task_id) : undefined;
-      const graphContext = graph ? plannerGraphContext(graph) : '';
-      const knowledgeContext = knowledgeForAssignment(this.store, task, input.role, input.intent_id, graph);
+      const policy = CONTEXT_PROFILES[contextMode(task.context_mode)];
+      const graphContext = graph ? plannerGraphContext(graph, policy.graph_chars, policy.edge_chars) : '';
+      const knowledgeContext = knowledgeForAssignment(this.store, task, input.role, input.intent_id,
+        graph, policy.knowledge_chars);
       const prefixedPrompt = buildResearchAssignmentPrompt(input.role, scope, prompt, undefined,
         capacity, graphContext, knowledgeContext);
       return this.snapshot(await this.start(parsed.profile_id, parsed.model, prefixedPrompt,
@@ -752,8 +803,10 @@ export class ExternalWorkerManager {
     try {
       const capacity = input.role === 'planner' ? this.capacity(input.task_id) : undefined;
       const graph = input.role === 'planner' ? this.store.plannerAnchors(input.task_id) : undefined;
-      const graphContext = graph ? plannerGraphContext(graph) : '';
-      const knowledgeContext = knowledgeForAssignment(this.store, task, input.role, input.intent_id, graph);
+      const policy = CONTEXT_PROFILES[contextMode(task.context_mode)];
+      const graphContext = graph ? plannerGraphContext(graph, policy.graph_chars, policy.edge_chars) : '';
+      const knowledgeContext = knowledgeForAssignment(this.store, task, input.role, input.intent_id,
+        graph, policy.knowledge_chars);
       const prefixedPrompt = buildResearchAssignmentPrompt(input.role, scope, prompt, program,
         capacity, graphContext, knowledgeContext);
       return this.snapshot(await this.start(null, model, prefixedPrompt,
@@ -765,6 +818,7 @@ export class ExternalWorkerManager {
   cancel(id: string): Record<string, unknown> {
     const job = this.jobs.get(id);
     if (!job) throw new Error('external Codex job not found');
+    if (job.pending_turn) this.finalizeTurn(job);
     if (['completed', 'failed', 'cancelled'].includes(job.status)) return this.snapshot(job);
     if (job.pending_approval) {
       job.session?.respond(job.pending_approval.request_id, { decision: 'decline' });

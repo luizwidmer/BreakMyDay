@@ -19,6 +19,15 @@ function accessProgram(value: unknown): "standard" | "daybreakBlue" {
   return value === "daybreakBlue" ? "daybreakBlue" : "standard";
 }
 
+function contextMode(value: unknown): TaskSettings["context_mode"] {
+  return value === "lean" || value === "detailed" ? value : "balanced";
+}
+
+function nonnegative(value: unknown): number {
+  const number = Number(value);
+  return Number.isSafeInteger(number) && number >= 0 ? number : 0;
+}
+
 function task(value: unknown): TaskSettings | null {
   const raw = object(value);
   if (!raw.id) return null;
@@ -29,6 +38,7 @@ function task(value: unknown): TaskSettings | null {
     planner_model: string(raw.planner_model) || "inherit", worker_model: string(raw.worker_model) || "inherit",
     max_parallel_workers: Number.isSafeInteger(Number(raw.max_parallel_workers)) && Number(raw.max_parallel_workers) > 0
       ? Number(raw.max_parallel_workers) : 3,
+    context_mode: contextMode(raw.context_mode),
     planner_access_program: accessProgram(raw.planner_access_program),
     worker_access_program: accessProgram(raw.worker_access_program),
   };
@@ -122,10 +132,19 @@ function normalized(value: unknown, selectedTaskId = ""): SettingsState {
 function campaign(value: unknown): CampaignSettings | null {
   const raw = object(value);
   if (!raw.status || raw.status === "not_started") return null;
+  const usage = object(raw.usage);
+  const total = object(usage.total);
+  const prompt = object(usage.prompt_chars);
   return { status: string(raw.status), scope_summary: string(raw.scope_summary),
     planner_prompt: string(raw.planner_prompt), workspace_dir: string(raw.workspace_dir),
     planner_effort: string(raw.planner_effort), worker_effort: string(raw.worker_effort),
-    last_message: string(raw.last_message) };
+    last_message: string(raw.last_message),
+    usage: raw.usage ? { measured_jobs: nonnegative(usage.measured_jobs),
+      unmeasured_jobs: nonnegative(usage.unmeasured_jobs),
+      total: usage.total ? { inputTokens: nonnegative(total.inputTokens),
+        cachedInputTokens: nonnegative(total.cachedInputTokens),
+        outputTokens: nonnegative(total.outputTokens) } : null,
+      prompt_chars: { total: nonnegative(prompt.total), measured_jobs: nonnegative(prompt.measured_jobs) } } : undefined };
 }
 
 function unwrapTool(value: unknown): Json {
@@ -190,6 +209,10 @@ export function mcpSettingsTransport(call: (name: string, args: Json) => Promise
       return write("artex_set_task_parallelism", { task_id: record.id,
         max_parallel_workers: maxWorkers, expected_version: record.version });
     },
+    setTaskContextMode(record, mode) {
+      return write("artex_set_task_context_mode", { task_id: record.id,
+        context_mode: mode, expected_version: record.version });
+    },
     async setIntentModel(taskId, record, model, accessOverride) {
       return write("artex_set_intent_worker_model", { task_id: taskId, intent_id: record.id, model,
         access_program_override: accessOverride,
@@ -244,7 +267,8 @@ export function mcpSettingsTransport(call: (name: string, args: Json) => Promise
     getCampaign(taskId) { return call("artex_campaign_status", { task_id: taskId })
       .then(unwrapTool).then(campaign); },
     startCampaign(input: CampaignInput) { return call("artex_start_campaign", { ...input }).then(unwrapTool); },
-    pauseCampaign(taskId, reason) { return call("artex_pause_campaign", { task_id: taskId, reason }).then(unwrapTool); },
+    pauseCampaign(taskId, reason, stopRunning = false) { return call("artex_pause_campaign",
+      { task_id: taskId, reason, stop_running: stopRunning }).then(unwrapTool); },
   };
 }
 
@@ -288,6 +312,10 @@ export function previewSettingsTransport(basePath: string): SettingsTransport {
       return writeJson("POST", "task-parallelism", { task_id: record.id,
         max_parallel_workers: maxWorkers, expected_version: record.version });
     },
+    setTaskContextMode(record, mode) {
+      return writeJson("POST", "task-context-mode", { task_id: record.id,
+        context_mode: mode, expected_version: record.version });
+    },
     setIntentModel(taskId, record, model, accessOverride) {
       return writeJson("POST", "intent-model", { task_id: taskId, intent_id: record.id,
         worker_model: model, access_program_override: accessOverride, expected_version: record.version });
@@ -325,7 +353,9 @@ export function previewSettingsTransport(basePath: string): SettingsTransport {
     launchOpenAIWorker(input: LaunchInput) { return writeJson("POST", "openai-workers", { ...input }); },
     getCampaign(taskId) { return readJson(`campaign?task_id=${encodeURIComponent(taskId)}`).then(campaign); },
     startCampaign(input: CampaignInput) { return writeJson("POST", `campaign?task_id=${encodeURIComponent(input.task_id)}`, { ...input }); },
-    pauseCampaign(taskId, reason) { return writeJson("POST", `campaign/pause?task_id=${encodeURIComponent(taskId)}`, { task_id: taskId, reason }); },
+    pauseCampaign(taskId, reason, stopRunning = false) { return writeJson("POST",
+      `campaign/pause?task_id=${encodeURIComponent(taskId)}`,
+      { task_id: taskId, reason, stop_running: stopRunning }); },
   };
 }
 
@@ -337,6 +367,7 @@ export function readonlySettingsTransport(exploration: unknown): SettingsTranspo
     worker_model: string(graph.worker_model) || "inherit",
     max_parallel_workers: Number.isSafeInteger(Number(graph.max_parallel_workers)) && Number(graph.max_parallel_workers) > 0
       ? Number(graph.max_parallel_workers) : 3,
+    context_mode: contextMode(graph.context_mode),
     planner_access_program: accessProgram(graph.planner_access_program),
     worker_access_program: accessProgram(graph.worker_access_program) };
   const intents = (Array.isArray(graph.nodes) ? graph.nodes : []).filter(item => object(item).type === "intent");
@@ -345,6 +376,7 @@ export function readonlySettingsTransport(exploration: unknown): SettingsTranspo
     kind: "readonly",
     async read() { return normalized({ tasks: [record], task: record, intents }, id); },
     async setTaskModels() { unavailable(); }, async setTaskParallelism() { unavailable(); },
+    async setTaskContextMode() { unavailable(); },
     async setIntentModel() { unavailable(); },
     async createTask() { unavailable(); return { task: record }; },
   };

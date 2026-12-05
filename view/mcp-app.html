@@ -194,6 +194,15 @@
             <p class="field-help">The planner remains one run at a time. Each worker gets its own Codex process and intent; changing this limit affects new runs only.</p>
             <button id="save-parallel-workers" type="button" class="secondary">Save worker limit</button>
           </section>
+          <section class="settings-card settings-wide" aria-labelledby="context-heading">
+            <div class="card-head"><span class="card-icon">◫</span><div><h3 id="context-heading">Context and usage</h3><p>Control how much graph history and shared knowledge reaches future runs</p></div></div>
+            <label for="context-mode">Context mode</label>
+            <select id="context-mode"><option value="lean">Lean</option><option value="balanced">Balanced</option><option value="detailed">Detailed</option></select>
+            <p id="context-mode-status" class="field-help">Balanced is the default.</p>
+            <p class="field-help">Node / edge / knowledge budgets: Lean 10,000 / 900 / 900 characters; Balanced 14,000 / 1,600 / 1,800; Detailed 24,000 / 3,000 / 3,000. Headers add a little more. Authorized scope and evidence instructions stay complete.</p>
+            <button id="save-context-mode" type="button" class="secondary">Save context mode</button>
+            <p id="campaign-usage" class="field-help" role="status" aria-live="polite">Start a campaign to see usage coverage.</p>
+          </section>
           <section class="settings-card settings-wide" aria-labelledby="campaign-heading">
             <div class="card-head"><span class="card-icon">☀</span><div><h3 id="campaign-heading">Autonomous campaign</h3><p>The planner fills worker slots and follows results without relaying each decision through the main chat</p></div></div>
             <p id="campaign-status" class="field-help" role="status" aria-live="polite">Choose an open task to configure its campaign.</p>
@@ -204,8 +213,8 @@
               <div><label for="campaign-planner-effort">Planner reasoning effort</label><select id="campaign-planner-effort"><option value="">Model default</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="xhigh">Extra high</option><option value="max">Max</option><option value="ultra">Ultra</option></select></div>
               <div><label for="campaign-worker-effort">Worker reasoning effort</label><select id="campaign-worker-effort"><option value="">Model default</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="xhigh">Extra high</option><option value="max">Max</option><option value="ultra">Ultra</option></select></div>
             </div>
-            <p class="field-help">Every run uses Approve for me. Pausing stops new dispatch; already running workers keep their own bounded assignments. A candidate pauses the queue for human proof review.</p>
-            <div class="launch-actions"><button id="start-campaign" type="button" class="primary-action">Start planner campaign</button><button id="pause-campaign" type="button" class="secondary">Pause dispatch</button></div>
+            <p class="field-help">Every run uses Approve for me. Pause dispatch lets current runs finish. Pause all work also interrupts active planner and worker runs. A candidate pauses the queue for human proof review.</p>
+            <div class="launch-actions"><button id="start-campaign" type="button" class="primary-action">Start planner campaign</button><button id="pause-campaign" type="button" class="secondary">Pause dispatch</button><button id="pause-all-work" type="button" class="secondary">Pause all work</button></div>
           </section>
           <section class="settings-card settings-wide" aria-labelledby="intent-models-heading">
             <div class="card-head"><span class="card-icon">↳</span><div><h3 id="intent-models-heading">Intent overrides</h3><p>Assign a different model to a particular Codex worker</p></div></div>

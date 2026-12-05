@@ -151,10 +151,11 @@ export function createMcpServer(store: GraphStore, services = createRuntimeServi
 
   server.registerTool('artex_pause_campaign', {
     title: 'Pause autonomous planner dispatch',
-    description: 'Pause new planner and worker dispatch. Existing worker jobs continue until individually cancelled or finished.',
-    inputSchema: z.object({ task_id: id, reason: z.string().min(1).max(1200) }),
+    description: 'Pause new dispatch. Set stop_running to also interrupt the current planner and workers; otherwise existing jobs continue.',
+    inputSchema: z.object({ task_id: id, reason: z.string().min(1).max(1200),
+      stop_running: z.boolean().optional() }),
     annotations: localOverwrite,
-  }, async ({ task_id, reason }) => guarded(() => campaign.pause(task_id, reason)));
+  }, async ({ task_id, reason, stop_running }) => guarded(() => campaign.pause(task_id, reason, stop_running)));
 
   server.registerTool('artex_create_task', {
     title: 'Create paused BreakMyDay task',
@@ -204,6 +205,13 @@ export function createMcpServer(store: GraphStore, services = createRuntimeServi
     inputSchema: z.object({ task_id: id, max_parallel_workers: z.number().int().positive(),
       expected_version: z.number().int().positive(), ...attribution }), annotations: localOverwrite,
   }, async args => guarded(() => store.setTaskParallelism(args)));
+
+  server.registerTool('artex_set_task_context_mode', {
+    title: 'Set BreakMyDay context mode',
+    description: 'Choose Lean, Balanced, or Detailed task graph and shared knowledge context for future planner and worker turns. Scope and evidence instructions remain complete.',
+    inputSchema: z.object({ task_id: id, context_mode: z.enum(['lean', 'balanced', 'detailed']),
+      expected_version: z.number().int().positive(), ...attribution }), annotations: localOverwrite,
+  }, async args => guarded(() => store.setTaskContextMode(args)));
 
   server.registerTool('artex_set_task_status', {
     title: 'Set BreakMyDay task status',

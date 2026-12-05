@@ -63,7 +63,8 @@ try {
   assert.deepEqual(dashboardTool?._meta?.['openai/ui']?.entrypoints,
     [{ type: 'global' }, { type: 'thread' }]);
   for (const name of ['artex_create_task', 'artex_exploration_graph', 'artex_coverage_graph',
-    'artex_graph_preview', 'artex_dashboard_preview', 'artex_set_task_models', 'artex_set_intent_worker_model',
+    'artex_graph_preview', 'artex_dashboard_preview', 'artex_set_task_models', 'artex_set_task_context_mode',
+    'artex_set_intent_worker_model',
     'artex_openai_models', 'artex_launch_openai_worker', 'artex_worker_result',
     'artex_app_openai_models', 'artex_app_launch_openai_worker']) {
     assert.ok(names.includes(name), `${name} missing`);
@@ -84,6 +85,12 @@ try {
   assert.equal(created.structuredContent.worker_model, 'gpt-6-luna');
   assert.equal(created.structuredContent.planner_access_program, 'standard');
   assert.equal(created.structuredContent.worker_access_program, 'standard');
+  assert.equal(created.structuredContent.context_mode, 'balanced');
+  const context = await request('tools/call', { name: 'artex_set_task_context_mode', arguments: {
+    task_id: created.structuredContent.id, context_mode: 'lean', expected_version: 1,
+    actor: 'installer', provenance: 'synthetic package check',
+  } });
+  assert.equal(context.structuredContent.context_mode, 'lean');
   const graph = await request('tools/call', { name: 'artex_exploration_graph', arguments: {
     task_id: created.structuredContent.id,
   } });
@@ -93,6 +100,8 @@ try {
   assert.equal(resource.contents[0].mimeType, 'text/html;profile=mcp-app');
   assert.match(resource.contents[0].text, /id="findings-tab"/);
   assert.match(resource.contents[0].text, /id="activity-tab"/);
+  assert.match(resource.contents[0].text, /id="context-mode"/);
+  assert.match(resource.contents[0].text, /id="pause-all-work"/);
   const dashboard = await request('tools/call', { name: 'artex_dashboard_preview', arguments: {} });
   const dashboardPage = await fetch(dashboard.structuredContent.url);
   assert.equal(dashboardPage.status, 200);

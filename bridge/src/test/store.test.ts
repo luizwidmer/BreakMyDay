@@ -60,6 +60,48 @@ test('worker parallelism is persisted, bounded, and versioned', () => {
   reopened.close();
 });
 
+test('context mode persists with version checks and prompt size accounting distinguishes missing telemetry', () => {
+  const { path, store } = fixture();
+  const task = store.createTask({ name: 'Context', description: 'Synthetic', goal: 'Review one fixture',
+    mode: 'offline', ...meta });
+  const taskId = String(task.id);
+  assert.equal(task.context_mode, 'balanced');
+  const changed = store.setTaskContextMode({ task_id: taskId, context_mode: 'lean',
+    expected_version: 1, ...meta });
+  assert.equal(changed.context_mode, 'lean');
+  assert.equal(store.explorationGraph(taskId).context_mode, 'lean');
+  assert.throws(() => store.setTaskContextMode({ task_id: taskId, context_mode: 'detailed',
+    expected_version: 1, ...meta }), /version conflict/);
+  store.trackCampaignJob({ task_id: taskId, job_id: 'synthetic-planner', role: 'planner', prompt_chars: 1200 });
+  store.trackCampaignJob({ task_id: taskId, job_id: 'synthetic-worker', role: 'worker' });
+  const usage = store.campaignUsage(taskId) as Record<string, unknown>;
+  assert.equal(usage.measured_jobs, 0);
+  assert.equal(usage.unmeasured_jobs, 2);
+  assert.deepEqual(usage.prompt_chars, { planner: 1200, worker: 0, total: 1200, measured_jobs: 1 });
+  store.close();
+  const reopened = new GraphStore(path);
+  assert.equal(reopened.getTask(taskId).context_mode, 'lean');
+  assert.equal(reopened.campaignUsage(taskId).unmeasured_jobs, 2);
+  reopened.close();
+});
+
+test('context mode changes wait until campaign dispatch is paused', () => {
+  const { store } = fixture();
+  const task = store.createTask({ name: 'Context gate', description: 'Synthetic',
+    goal: 'Review local fixture', mode: 'offline', ...meta });
+  const taskId = String(task.id);
+  const open = store.setTaskStatus({ task_id: taskId, status: 'open',
+    reason: 'synthetic fixture', expected_version: Number(task.version), ...meta });
+  store.saveCampaign({ task_id: taskId, scope_summary: 'Only an isolated synthetic fixture',
+    planner_prompt: 'Review one finite local fixture', workspace_dir: process.cwd() });
+  assert.throws(() => store.setTaskContextMode({ task_id: taskId, context_mode: 'lean',
+    expected_version: Number(open.version), ...meta }), /pause campaign dispatch/);
+  store.setCampaignState(taskId, 'paused', 'Synthetic pause');
+  assert.equal(store.setTaskContextMode({ task_id: taskId, context_mode: 'lean',
+    expected_version: Number(open.version), ...meta }).context_mode, 'lean');
+  store.close();
+});
+
 test('planner and worker model preferences are versioned, normalized, and overridable per intent', () => {
   const { path, store } = fixture();
   const task = store.createTask({ name: 'Models', description: 'Synthetic', goal: 'Review a graph', mode: 'offline',
@@ -252,6 +294,7 @@ test('existing tasks and intent nodes gain model fields without losing records',
   assert.equal(store.getTask('1').worker_model, 'inherit');
   assert.equal(store.getTask('1').planner_access_program, 'standard');
   assert.equal(store.getTask('1').worker_access_program, 'standard');
+  assert.equal(store.getTask('1').context_mode, 'balanced');
   assert.equal(store.getNode('1', '1').worker_model, null);
   assert.equal(store.getNode('1', '1').worker_access_program_override, null);
   store.setTaskModels({ task_id: '1', planner_model: 'SOL 6.1', expected_version: 1, ...meta });

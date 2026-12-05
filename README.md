@@ -95,6 +95,21 @@ The dashboard displays measured input, cached input, and output tokens by
 campaign; jobs without Codex usage telemetry are counted as unmeasured. These
 changes keep your chosen models and reasoning efforts intact.
 
+In **Model settings → Context and usage**, choose Lean, Balanced, or Detailed
+for each task. The selector bounds graph nodes, graph edges, and shared
+knowledge sent to future runs. Balanced remains the default; pause campaign
+dispatch before changing modes. On the paused 133 node campaign, Lean's graph
+recap is 11,465 characters versus Balanced's 15,382 (about 25% less text),
+while retaining all 132 research node IDs. Compact edge notation keeps 129
+relevant ancestry edges in Lean and 159 in Balanced on that graph.
+These are prompt character counts, not billed token estimates. The dashboard
+shows measured token coverage and prompt text separately so missing usage
+telemetry is never presented as zero cost.
+
+**Pause dispatch** stops new planner and worker runs while current runs finish.
+**Pause all work** also interrupts active campaign runs. The campaign stays
+paused until you explicitly start it again.
+
 ## Get started
 
 **Requirements:** Codex desktop, Node.js 26, and PowerShell on Windows.

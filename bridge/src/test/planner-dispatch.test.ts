@@ -101,7 +101,7 @@ test('follow-up planner intents link to prior facts and reject invented or root-
     const graphContext = plannerGraphContext(store.plannerAnchors(taskId, 2));
     assert.match(graphContext, new RegExp(`#${fact.id} fact`));
     assert.match(graphContext, new RegExp(`#${goal.id} goal`));
-    assert.match(graphContext, new RegExp(`#${prior.id} -yields-> #${fact.id}`));
+    assert.match(graphContext, new RegExp(`${prior.id}y${fact.id}`));
     const packet = { decision: 'NEXT_INTENTS', rationale: 'The negative source gate motivates a distinct next handoff',
       intents: [{ ...first, summary: 'Check a new synthetic authority handoff',
         parent_node_ids: [String(fact.id)],
@@ -185,7 +185,7 @@ test('planner context retains older intent question, result limit, and graph edg
     const context = plannerGraphContext(store.plannerAnchors(taskId));
     assert.match(context, /Check enclave provisioning caller access/);
     assert.match(context, /Ordinary host reachability is unresolved/);
-    assert.match(context, new RegExp(`#${prior.id} -yields-> #${fact.id}`));
+    assert.match(context, new RegExp(`${prior.id}y${fact.id}`));
     assert.match(context, /Unrelated newer source observation 27/);
     assert.match(context, /Earlier rows are compact decision memory/);
     assert.ok(context.length < 30000);
@@ -226,6 +226,12 @@ test('planner context keeps a bounded index of old decisions alongside recent re
   assert.match(context, /#80 intent \(done\)/);
   assert.match(context, /unverified_worker_report/);
   assert.ok(context.length < 16_500);
+  const lean = plannerGraphContext({ nodes, edges }, 10_000, 900);
+  const detailed = plannerGraphContext({ nodes, edges }, 24_000, 3_000);
+  assert.ok(lean.length < context.length);
+  assert.ok(detailed.length > context.length);
+  assert.equal(lean.split('\n').filter(line => /^#\d+ (?:goal|intent|hint|[gih]:)/.test(line)).length, 81);
+  assert.match(lean, /#80 intent \(done\)/, 'lean mode preserves the newest lineage');
 });
 
 test('planner packet rejects prose, review candidates, and stale free-slot counts', async () => {

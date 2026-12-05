@@ -42,6 +42,30 @@ test('cybersecurity content blocks name the selected access program', () => {
   assert.doesNotMatch(message, /provider or harness failed/);
 });
 
+test('turn usage waits for authoritative thread totals after completion', () => {
+  const store = new GraphStore(':memory:');
+  try {
+    const manager = new ExternalWorkerManager(store) as unknown as {
+      onEvent: (job: Record<string, unknown>, event: Record<string, unknown>) => void;
+    };
+    let closed = 0;
+    const job: Record<string, unknown> = { role: 'worker', status: 'running', tool_failure: false,
+      session: { close: () => { closed++; } } };
+    manager.onEvent(job, { method: 'turn/completed', params: { turn: { status: 'completed' } } });
+    manager.onEvent(job, { method: 'rawResponse/completed', params: { usage: {
+      totalTokens: 40, inputTokens: 30, cachedInputTokens: 5, cacheWriteInputTokens: 0,
+      outputTokens: 10, reasoningOutputTokens: 2 } } });
+    assert.equal(job.status, 'running');
+    assert.equal(closed, 0);
+    manager.onEvent(job, { method: 'thread/tokenUsage/updated', params: { tokenUsage: { total: {
+      totalTokens: 55, inputTokens: 40, cachedInputTokens: 8, cacheWriteInputTokens: 0,
+      outputTokens: 15, reasoningOutputTokens: 3 } } } });
+    assert.equal(job.status, 'completed');
+    assert.equal((job.usage as Record<string, number>).totalTokens, 55);
+    assert.equal(closed, 1);
+  } finally { store.close(); }
+});
+
 test('native and external assignments give role-specific safe handoffs to the lead chat', () => {
   const plannerInstructions = buildRoleInstructions('planner');
   const workerInstructions = buildRoleInstructions('worker');

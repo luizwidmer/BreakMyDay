@@ -210,6 +210,10 @@ test('localhost settings require origin, CSRF and task versions', async () => {
     assert.equal((await fetch(`${api}/task-parallelism`, { method: 'POST', body: parallelBody, headers })).status, 200);
     assert.equal(store.getTask(String(task.id)).max_parallel_workers, 4);
     assert.equal((await fetch(`${api}/task-parallelism`, { method: 'POST', body: parallelBody, headers })).status, 409);
+    const contextBody = JSON.stringify({ task_id: task.id, context_mode: 'lean', expected_version: 3 });
+    assert.equal((await fetch(`${api}/task-context-mode`, { method: 'POST', body: contextBody, headers })).status, 200);
+    assert.equal(store.getTask(String(task.id)).context_mode, 'lean');
+    assert.equal((await fetch(`${api}/task-context-mode`, { method: 'POST', body: contextBody, headers })).status, 409);
     assert.equal((await fetch(`${api}/state`, { method: 'OPTIONS' })).status, 404);
     const key = 'synthetic-local-settings-key';
     const save = await fetch(`${api}/providers`, { method: 'POST', headers,

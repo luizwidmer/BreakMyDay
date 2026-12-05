@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.7.32 — 2026-12-05
+
+- Add a task level Lean / Balanced / Detailed context selector to the MCP App.
+  On the paused 133 node campaign, Lean sends 11,465 graph recap characters
+  versus Balanced's 15,382, while retaining all 132 research node IDs.
+- Compact graph edge notation so Balanced includes all 159 relevant edges
+  within its existing edge budget; Lean includes 129. Older decisions use a
+  very short index before any node ID is omitted.
+- Show usage coverage and prompt characters alongside measured token totals.
+  Keep a short accounting window after a Codex turn ends so late thread usage
+  events are recorded. Historical jobs without telemetry remain unmeasured.
+- Add distinct Pause dispatch and Pause all work controls, with the latter
+  interrupting active planner and worker runs. Keep context edits paused while
+  a campaign is dispatching so in-flight planner packets remain valid.
+- Share a short lived Codex configuration preflight across concurrent native
+  workers while verifying each child process's effective MCP settings.
+
 ## 0.7.31 — 2026-12-05
 
 - Tighten old graph decision signatures so the planner retains all 132 nodes

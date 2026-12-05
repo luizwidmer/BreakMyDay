@@ -73,11 +73,29 @@ export class CampaignController {
     return campaign;
   }
 
-  pause(taskId: string, reason: string): Record<string, unknown> {
+  pause(taskId: string, reason: string, stopRunning = false): Record<string, unknown> {
     const campaign = this.store.getCampaign(taskId);
     if (!campaign) throw new Error('campaign not found');
     this.completionBatches.delete(taskId);
-    return this.store.setCampaignState(taskId, 'paused', reason);
+    const paused = this.store.setCampaignState(taskId, 'paused', reason);
+    if (!stopRunning) return { ...paused, interrupted_jobs: 0, interruption_failures: 0 };
+    let interrupted = 0;
+    let failures = 0;
+    for (const row of this.store.listCampaignJobs(taskId)) {
+      try {
+        const jobId = String(row.job_id);
+        const job = this.workers.status(jobId);
+        if (['completed', 'failed', 'cancelled'].includes(String(job.status))) continue;
+        const cancelled = this.workers.cancel(jobId);
+        if (cancelled.status === 'cancelled') interrupted++;
+      } catch { failures++; }
+    }
+    if (failures) {
+      this.store.setCampaignState(taskId, 'paused',
+        `${reason.slice(0, 700)} ${failures} job(s) could not be interrupted; inspect worker status.`);
+    }
+    return { ...this.store.getCampaign(taskId), interrupted_jobs: interrupted,
+      interruption_failures: failures };
   }
 
   status(taskId: string): Record<string, unknown> {
@@ -184,7 +202,8 @@ export class CampaignController {
       const jobId = String(row.job_id ?? '');
       if (jobId) {
         this.store.trackCampaignJob({ task_id: taskId, job_id: jobId,
-          role: 'worker', intent_id: String(row.intent_id) });
+          role: 'worker', intent_id: String(row.intent_id),
+          prompt_chars: Number.isSafeInteger(row.prompt_chars) ? Number(row.prompt_chars) : undefined });
         if (!stillRunning) this.workers.cancel(jobId);
       }
       else {
@@ -270,7 +289,8 @@ export class CampaignController {
     const jobId = String(snapshot.job_id ?? '');
     if (!jobId) throw new Error('planner launch returned no job ID');
     this.store.trackCampaignJob({ task_id: taskId, job_id: jobId, role: 'planner',
-      task_version: Number(task.version) });
+      task_version: Number(task.version),
+      prompt_chars: Number.isSafeInteger(snapshot.prompt_chars) ? Number(snapshot.prompt_chars) : undefined });
     if (this.store.getCampaign(taskId)?.status !== 'running') this.workers.cancel(jobId);
     this.store.appendActivity({ task_id: taskId, kind: 'campaign_planner_started',
       summary: `Planner job ${jobId} is managing available worker slots`,

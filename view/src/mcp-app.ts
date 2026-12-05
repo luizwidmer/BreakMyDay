@@ -120,7 +120,8 @@ type DashboardTask = { id: string; name: string; goal: string; mode: string; sta
   queued: number; findings: number; lastActivityAt: string; plannerRunning: boolean;
   plannerAttention: "review" | "failed" | null; checkpointSummary: string; checkpointAt: string;
   campaignStatus: string; campaignMessage: string;
-  usage: { measuredJobs: number; input: number; cached: number; output: number };
+  usage: { measuredJobs: number; unmeasuredJobs: number; input: number; cached: number; output: number;
+    promptChars: number; promptJobs: number };
   activeIntents: Array<{ id: string; state: string; summary: string }> };
 let dashboardItems: DashboardTask[] = [];
 let dashboardSignature = "";
@@ -442,6 +443,8 @@ function dashboardTask(value: unknown): DashboardTask | null {
     ? row.campaign_usage as Record<string, unknown> : {};
   const usageTotal = usage.total && typeof usage.total === "object"
     ? usage.total as Record<string, unknown> : {};
+  const promptUsage = usage.prompt_chars && typeof usage.prompt_chars === "object"
+    ? usage.prompt_chars as Record<string, unknown> : {};
   const id = String(row.id ?? "");
   if (!id) return null;
   const number = (input: unknown): number => {
@@ -463,8 +466,10 @@ function dashboardTask(value: unknown): DashboardTask | null {
       ? row.planner_attention : null,
     campaignStatus: String(row.campaign_status ?? "not_started"),
     campaignMessage: String(row.campaign_message ?? "").slice(0, 1200),
-    usage: { measuredJobs: number(usage.measured_jobs), input: number(usageTotal.inputTokens),
-      cached: number(usageTotal.cachedInputTokens), output: number(usageTotal.outputTokens) },
+    usage: { measuredJobs: number(usage.measured_jobs), unmeasuredJobs: number(usage.unmeasured_jobs),
+      input: number(usageTotal.inputTokens), cached: number(usageTotal.cachedInputTokens),
+      output: number(usageTotal.outputTokens), promptChars: number(promptUsage.total),
+      promptJobs: number(promptUsage.measured_jobs) },
     checkpointSummary: typeof row.checkpoint_summary === "string" ? row.checkpoint_summary.slice(0, 600) : "",
     checkpointAt: typeof row.checkpoint_at === "string" ? row.checkpoint_at : "",
     activeIntents };
@@ -566,12 +571,19 @@ function renderDashboard(): void {
       const campaign = document.createElement("p");
       campaign.textContent = `Planner queue: ${task.campaignStatus.replaceAll("_", " ")}${task.campaignMessage ? ` · ${task.campaignMessage}` : ""}`;
       current.append(campaign);
-      if (task.usage.measuredJobs > 0) {
+      if (task.usage.measuredJobs + task.usage.unmeasuredJobs > 0) {
         const usage = document.createElement("p");
-        usage.textContent = `Recorded usage: ${task.usage.input.toLocaleString()} input tokens ` +
-          `(${task.usage.cached.toLocaleString()} cached), ${task.usage.output.toLocaleString()} output ` +
-          `across ${task.usage.measuredJobs} jobs.`;
+        usage.textContent = task.usage.measuredJobs > 0
+          ? `Recorded usage: ${task.usage.input.toLocaleString()} input tokens ` +
+            `(${task.usage.cached.toLocaleString()} cached), ${task.usage.output.toLocaleString()} output. ` +
+            `Coverage: ${task.usage.measuredJobs}/${task.usage.measuredJobs + task.usage.unmeasuredJobs} runs.`
+          : `Token totals unavailable for ${task.usage.unmeasuredJobs} runs.`;
         current.append(usage);
+        if (task.usage.promptJobs > 0) {
+          const prompt = document.createElement("p");
+          prompt.textContent = `Prompt text sent: ${task.usage.promptChars.toLocaleString()} characters across ${task.usage.promptJobs} runs.`;
+          current.append(prompt);
+        }
       }
     }
     if (task.plannerRunning) {

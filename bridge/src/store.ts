@@ -6,6 +6,7 @@ import { normalizeModelPreference, normalizeOpenAIAccessProgram, parseExternalMo
   type OpenAIAccessProgram } from './models.js';
 import { validateProviderBaseUrl } from './providers.js';
 import { addTokenUsage, parseTokenUsage, type TokenUsage } from './usage.js';
+import { contextMode, type ContextMode } from './context-policy.js';
 
 export const NODE_STATES = {
   begin: ['open'],
@@ -173,6 +174,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   planner_model TEXT NOT NULL DEFAULT 'inherit',
   worker_model TEXT NOT NULL DEFAULT 'inherit',
   max_parallel_workers INTEGER NOT NULL DEFAULT 3 CHECK (max_parallel_workers > 0),
+  context_mode TEXT NOT NULL DEFAULT 'balanced' CHECK (context_mode IN ('lean','balanced','detailed')),
   planner_access_program TEXT NOT NULL DEFAULT 'standard' CHECK (planner_access_program IN ('standard','daybreakBlue')),
   worker_access_program TEXT NOT NULL DEFAULT 'standard' CHECK (worker_access_program IN ('standard','daybreakBlue')),
   status TEXT NOT NULL DEFAULT 'paused' CHECK (status IN ('paused','open','done','failed')),
@@ -322,6 +324,7 @@ CREATE TABLE IF NOT EXISTS campaign_jobs (
   intent_id INTEGER,
   task_version INTEGER,
   usage_json TEXT,
+  prompt_chars INTEGER,
   handled INTEGER NOT NULL DEFAULT 0 CHECK (handled IN (0,1)),
   created_at TEXT NOT NULL
 );
@@ -368,6 +371,9 @@ export class GraphStore {
     if (!taskColumns.some(column => column.name === 'max_parallel_workers')) {
       this.db.exec('ALTER TABLE tasks ADD COLUMN max_parallel_workers INTEGER NOT NULL DEFAULT 3 CHECK (max_parallel_workers > 0)');
     }
+    if (!taskColumns.some(column => column.name === 'context_mode')) {
+      this.db.exec("ALTER TABLE tasks ADD COLUMN context_mode TEXT NOT NULL DEFAULT 'balanced' CHECK (context_mode IN ('lean','balanced','detailed'))");
+    }
     if (!taskColumns.some(column => column.name === 'planner_access_program')) {
       this.db.exec("ALTER TABLE tasks ADD COLUMN planner_access_program TEXT NOT NULL DEFAULT 'standard' CHECK (planner_access_program IN ('standard','daybreakBlue'))");
     }
@@ -387,6 +393,9 @@ export class GraphStore {
     }
     if (!campaignJobColumns.some(column => column.name === 'usage_json')) {
       this.db.exec('ALTER TABLE campaign_jobs ADD COLUMN usage_json TEXT');
+    }
+    if (!campaignJobColumns.some(column => column.name === 'prompt_chars')) {
+      this.db.exec('ALTER TABLE campaign_jobs ADD COLUMN prompt_chars INTEGER');
     }
     const campaignColumns = this.db.prepare('PRAGMA table_info(campaigns)').all();
     if (!campaignColumns.some(column => column.name === 'format_retries')) {
@@ -482,14 +491,18 @@ export class GraphStore {
     }
   }
   trackCampaignJob(input: { task_id: string; job_id: string; role: 'planner' | 'worker';
-    intent_id?: string; task_version?: number }): void {
+    intent_id?: string; task_version?: number; prompt_chars?: number }): void {
     const taskId = positiveId(input.task_id, 'task_id');
     const jobId = validateText(input.job_id, 'campaign job id', 128);
     const intentId = input.intent_id ? positiveId(input.intent_id, 'intent_id') : null;
+    if (input.prompt_chars !== undefined && (!Number.isSafeInteger(input.prompt_chars) || input.prompt_chars < 0)) {
+      throw new Error('prompt_chars must be a nonnegative integer');
+    }
     this.tx(() => {
       this.requireTask(taskId);
-      this.db.prepare('INSERT OR IGNORE INTO campaign_jobs(job_id,task_id,role,intent_id,task_version,created_at) VALUES(?,?,?,?,?,?)')
-        .run(jobId, taskId, input.role, intentId, input.task_version ?? null, this.now());
+      this.db.prepare('INSERT OR IGNORE INTO campaign_jobs(job_id,task_id,role,intent_id,task_version,prompt_chars,created_at) VALUES(?,?,?,?,?,?,?)')
+        .run(jobId, taskId, input.role, intentId, input.task_version ?? null,
+          input.prompt_chars ?? null, this.now());
     });
   }
   listCampaignJobs(taskIdInput: string | number, unhandledOnly = true): Row[] {
@@ -510,11 +523,19 @@ export class GraphStore {
   campaignUsage(taskIdInput: string | number): Record<string, unknown> {
     const taskId = positiveId(taskIdInput, 'task_id');
     this.requireTask(taskId);
-    const rows = this.db.prepare('SELECT role,usage_json FROM campaign_jobs WHERE task_id=?').all(taskId).map(asRow);
+    const rows = this.db.prepare('SELECT role,usage_json,prompt_chars FROM campaign_jobs WHERE task_id=?').all(taskId).map(asRow);
     let planner: TokenUsage | null = null;
     let worker: TokenUsage | null = null;
     let measured = 0;
+    let plannerPromptChars = 0;
+    let workerPromptChars = 0;
+    let promptMeasured = 0;
     for (const row of rows) {
+      if (Number.isSafeInteger(row.prompt_chars) && Number(row.prompt_chars) >= 0) {
+        promptMeasured++;
+        if (row.role === 'planner') plannerPromptChars += Number(row.prompt_chars);
+        else workerPromptChars += Number(row.prompt_chars);
+      }
       if (typeof row.usage_json !== 'string') continue;
       let usage: TokenUsage | null = null;
       try { usage = parseTokenUsage(JSON.parse(row.usage_json)); } catch { /* legacy row */ }
@@ -527,7 +548,9 @@ export class GraphStore {
       ? addTokenUsage(planner, worker ?? { totalTokens: 0, inputTokens: 0,
         cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 0,
         reasoningOutputTokens: 0 }) : null,
-      measured_jobs: measured, unmeasured_jobs: rows.length - measured };
+      measured_jobs: measured, unmeasured_jobs: rows.length - measured,
+      prompt_chars: { planner: plannerPromptChars, worker: workerPromptChars,
+        total: plannerPromptChars + workerPromptChars, measured_jobs: promptMeasured } };
   }
   createTask(input: { name: string; description: string; goal: string; mode: TaskMode;
     planner_model?: string; worker_model?: string;
@@ -746,6 +769,24 @@ export class GraphStore {
       return this.getTask(taskId);
     });
   }
+  setTaskContextMode(input: { task_id: string; context_mode: ContextMode;
+    expected_version: number } & Attribution): Row {
+    const taskId = positiveId(input.task_id, 'task_id');
+    const mode = contextMode(input.context_mode);
+    const meta = this.attribution(input);
+    return this.tx(() => {
+      const task = this.requireTask(taskId);
+      if (task.version !== input.expected_version) throw new Error('task version conflict');
+      if (task.status === 'done' || task.status === 'failed') throw new Error('terminal task context mode cannot be changed');
+      if (this.getCampaign(String(taskId))?.status === 'running') {
+        throw new Error('pause campaign dispatch before changing its context mode');
+      }
+      this.db.prepare('UPDATE tasks SET context_mode=?,version=version+1,updated_at=? WHERE id=?')
+        .run(mode, this.now(), taskId);
+      this.activity(taskId, 'context_mode_changed', `Context mode set to ${mode}`, meta);
+      return this.getTask(taskId);
+    });
+  }
   addNode(input: { task_id: string; kind: NodeKind; state: string; payload: Record<string, unknown>; priority?: number; origin?: string } & Attribution): Row {
     const taskId = positiveId(input.task_id, 'task_id');
     validState(input.kind, input.state);
@@ -923,6 +964,7 @@ export class GraphStore {
     return { graph_kind: 'exploration', task_id: String(taskId), task_status: task.status, paused: task.paused, task_version: task.version,
       planner_model: task.planner_model, worker_model: task.worker_model,
       max_parallel_workers: task.max_parallel_workers,
+      context_mode: task.context_mode,
       planner_access_program: task.planner_access_program, worker_access_program: task.worker_access_program,
       model_availability: 'unverified',
       nodes, edges, anchors, total_nodes: totalNodes, total_edges: totalEdges,

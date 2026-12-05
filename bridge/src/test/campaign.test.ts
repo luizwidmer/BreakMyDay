@@ -27,6 +27,33 @@ const intent = {
   worker_prompt: 'Inspect only the local synthetic fixture and return one bounded source verdict.',
 };
 
+test('pause all stops active campaign jobs while dispatch pause leaves them running', () => {
+  const store = new GraphStore(':memory:');
+  try {
+    const meta = { actor: 'test', provenance: 'synthetic pause fixture' };
+    const task = store.createTask({ name: 'Pause fixture', description: 'Synthetic only',
+      goal: 'Review local fixture', mode: 'offline', ...meta });
+    const taskId = String(task.id);
+    store.setTaskStatus({ task_id: taskId, status: 'open', reason: 'synthetic test',
+      expected_version: Number(task.version), ...meta });
+    store.saveCampaign({ task_id: taskId, scope_summary: 'Synthetic local fixture only; no network',
+      planner_prompt: 'Review the finite synthetic fixture', workspace_dir: process.cwd() });
+    const jobs = new Map([['planner-job', { status: 'running' }], ['worker-job', { status: 'running' }]]);
+    store.trackCampaignJob({ task_id: taskId, job_id: 'planner-job', role: 'planner' });
+    store.trackCampaignJob({ task_id: taskId, job_id: 'worker-job', role: 'worker' });
+    const cancelled: string[] = [];
+    const runtime = { status: (id: string) => jobs.get(id)!, cancel: (id: string) => {
+      cancelled.push(id); jobs.get(id)!.status = 'cancelled'; return jobs.get(id)!;
+    } };
+    const controller = new CampaignController(store, runtime as never, {} as PlannerDispatch);
+    assert.equal(controller.pause(taskId, 'Dispatch only').status, 'paused');
+    assert.deepEqual(cancelled, []);
+    assert.equal(controller.pause(taskId, 'Stop all active work', true).interrupted_jobs, 2);
+    assert.deepEqual(cancelled.sort(), ['planner-job', 'worker-job']);
+    assert.equal(controller.status(taskId).status, 'paused');
+  } finally { store.close(); }
+});
+
 test('daemon campaign dispatches planner packet, ingests worker hint, replans, and pauses for review', async () => {
   const dir = mkdtempSync(join(process.cwd(), '.test-tmp-campaign-'));
   const store = new GraphStore(join(dir, 'state.sqlite'));
