@@ -1,118 +1,80 @@
 <div align="center">
   <img src="plugin/assets/brand/breakmyday-icon.png" alt="BreakMyDay broken sun icon" width="104">
 
-  # BreakMyDay
+  <h1>BreakMyDay</h1>
 
-  **A visual research workbench inside Codex**
+  <p><strong>Autonomous research you can follow.</strong></p>
+  <p>Give Codex an authorized brief. A persistent planner manages bounded workers<br>
+  while a live graph inspired by ARTEX shows how each decision led to the next.</p>
 
-  Plan bounded security research, let the planner manage configurable workers,
-  and follow every decision in a live graph.
-
-  [![License: MIT](https://img.shields.io/badge/license-MIT-236f65)](LICENSE)
-  ![Platform: Codex desktop](https://img.shields.io/badge/platform-Codex%20desktop-262e39)
-  ![Execution: local](https://img.shields.io/badge/execution-local-262e39)
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-236f65" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/Codex-desktop-262e39" alt="Codex desktop">
+  <img src="https://img.shields.io/badge/runtime-local-262e39" alt="Local runtime">
 </div>
 
 > [!NOTE]
-> BreakMyDay is inspired by [ARTEX](https://github.com/BaaRai/ARTEX). Its graph
-> frontend adapts ARTEX v0.7.1 code under the original MIT notice. The planner,
-> workers, storage, and MCP integration are BreakMyDay's own implementation.
+> BreakMyDay runs locally in **Codex desktop**. The repository is public;
+> a public ChatGPT listing is [still in preparation](PUBLISHING.md).
 
-## One place to see the whole campaign
+## See the research, not just the answer
 
-Open **BreakMyDay** in the Codex sidebar or a chat tab. Its MCP App dashboard
-opens directly, without a task ID, graph string, or local URL. Choose a task to
-move between the exploration graph, asset coverage, findings, activity, and
-model settings. Visible views refresh every 2.5 seconds, extend crowded graphs
-horizontally, and preserve your dragged node positions and viewport.
+The BreakMyDay MCP App opens to a central dashboard. Select a task to inspect
+its live views without finding a task ID, pasting graph data, or opening a
+localhost URL.
 
-| View | What it answers |
+![BreakMyDay exploration graph with a synthetic lab goal, two worker intents, and their outcomes](docs/exploration-demo.png)
+
+*Exploration graph shown with synthetic demo data. No live target or customer data.*
+
+| View | What you can inspect |
 | --- | --- |
-| **Dashboard** | Which tasks are open, what the planner and workers are doing, what needs review, and what comes next? |
-| **Exploration graph** | How did a goal become an intent, a fact, or a verified finding? |
-| **Asset coverage** | Which parts of the authorized target have been considered? |
-| **Findings & Activity** | What was actually proven, and who recorded each decision? |
-| **Models & queue** | Which model, provider, access program, worker limit, and campaign state does each task use? |
+| **Dashboard** | Campaign state, active planner and workers, review gates, and usage coverage across tasks. |
+| **Exploration** | Goals, intents, facts, and findings connected by their research lineage. |
+| **Coverage** | Authorized assets and the relationships between them. |
+| **Findings & Activity** | Recorded claims, evidence references, decisions, and provenance. |
+| **Knowledge** | Reusable, source-linked lessons shared across tasks. |
+| **Model settings** | Planner and worker models, access programs, providers, worker slots, context, and pause controls. |
 
-The graph stores short research notes and provenance. Raw proofs and credentials
-belong in local, gitignored evidence storage.
+Visible views refresh about every 2.5 seconds. Wide branches grow horizontally;
+dragged graph positions and the viewport remain stable during updates. Opening
+a view never starts research or contacts a target.
 
-## How the work flows
+## How a campaign runs
 
 ```mermaid
 flowchart LR
-    U["You"] --> C["Main Codex chat"]
-    C -->|"authorized brief"| D["Persistent BreakMyDay daemon"]
-    D --> P["Planner"]
-    P -->|"validated packet"| D
-    D -->|"bounded assignments"| W["Parallel workers"]
-    W -->|"unverified results"| D
-    D -->|"candidate for proof review"| C
-    C -->|"checked digest"| U
-    P --> G[("Persistent graph")]
-    W --> G
-    G --> A["BreakMyDay MCP App"]
+    You -->|Brief and questions| Chat[Main Codex chat]
+    Chat -->|Authorized brief| Planner
+    Planner -->|Finite assignments| Workers[Parallel Codex workers]
+    Workers -->|Results and limits| Planner
+    Planner --> Graph[(Persistent graph)]
+    Workers --> Graph
+    Graph --> Dashboard[Live MCP App]
+    Graph -->|Progress and review state| Chat
+    Chat -->|Digest on request| You
 ```
 
-The planner authors the worker assignments and knows the task's active count,
-free slots, parallel limit, and bounded graph history: earlier intent questions,
-fact limits, and the edges that connect them. Each new intent cites the
-earlier fact or intent that motivated it; the bridge checks those parent IDs
-and draws the research decision chain. The main chat sets the authorized brief
-once; the daemon validates and applies each planner packet. Each worker runs its finite
-assignment to completion or an explicit stop condition; there is no default
-wall-clock cutoff. A negative result sends the planner to a distinct authorized
-hypothesis. At the first independently verified customer-relevant finding, the
-chat reports back and leaves new dispatch paused until you ask it to continue.
-The daemon continues the queue across chat and desktop reconnections. A daemon
-crash interrupts it for explicit reconciliation. Research cannot promise a vulnerability.
+1. **You set the boundary.** The main chat records the permitted target, methods,
+   workspace, and stop conditions. New tasks start paused.
+2. **The planner owns the queue.** It sees available worker slots and bounded
+   graph history, proposes independent attacker outcome paths, and links each
+   new intent to earlier observations.
+3. **Workers finish finite questions.** Each Codex worker follows its assignment
+   to a result or explicit stop condition. The daemon ingests the result and
+   asks the planner for the next justified step without requiring the main chat
+   on every cycle.
+4. **A candidate pauses for review.** The dashboard shows the candidate and its
+   evidence reference. The main chat can inspect the original proof and give
+   you a digest when asked. A planner report alone does not establish a finding.
 
-### Shared research memory and usage
+The daemon keeps campaign state across chat and desktop reconnections. If it
+crashes, jobs are interrupted for reconciliation; they do not silently restart.
+Research may also reach an input or authorization gate without finding a
+vulnerability.
 
-Open **Knowledge** in the MCP App to search or save a reusable lesson. Each
-entry has a source reference, applicability, falsifier, tags, and an evidence
-level. Saving requires an explicit shareable confirmation because relevant
-entries are included in future planner and worker prompts, including prompts
-sent to a configured external provider. The archive is searchable across
-tasks; it never imports a task's raw proof or testing permission. A stale lesson
-can be superseded from the same tab.
-The dedicated **Open BreakMyDay Knowledge library** entrypoint opens this
-archive directly in Codex, even while an existing campaign daemon is finishing
-jobs from an earlier plugin version.
+## Install on Windows
 
-Workers begin their final handoff with a small outcome, limit, and reopen
-condition. The task graph keeps those capsules and earlier lineage IDs, while
-planner prompts keep a compact index of older decisions and fuller detail for
-the newest results and active intents. Stable planner instructions precede the
-changing capacity and graph context so repeated turns can reuse a longer prompt
-prefix when the model provider supports caching. The daemon also waits briefly
-for nearby worker completions so one planner turn can consider them together.
-The harness sends the packet and handoff rules once as developer instructions;
-planner and worker jobs open the bundled specialist skill catalog only when a
-relevant skill helps their assignment. The lead-chat orchestration skill remains
-available to the main chat.
-The dashboard displays measured input, cached input, and output tokens by
-campaign; jobs without Codex usage telemetry are counted as unmeasured. These
-changes keep your chosen models and reasoning efforts intact.
-
-In **Model settings → Context and usage**, choose Lean, Balanced, or Detailed
-for each task. The selector bounds graph nodes, graph edges, and shared
-knowledge sent to future runs. Balanced remains the default; pause campaign
-dispatch before changing modes. On the paused 133 node campaign, Lean's graph
-recap is 11,465 characters versus Balanced's 15,382 (about 25% less text),
-while retaining all 132 research node IDs. Compact edge notation keeps 129
-relevant ancestry edges in Lean and 159 in Balanced on that graph.
-These are prompt character counts, not billed token estimates. The dashboard
-shows measured token coverage and prompt text separately so missing usage
-telemetry is never presented as zero cost.
-
-**Pause dispatch** stops new planner and worker runs while current runs finish.
-**Pause all work** also interrupts active campaign runs. The campaign stays
-paused until you explicitly start it again.
-
-## Get started
-
-**Requirements:** Codex desktop, Node.js 26, and PowerShell on Windows.
+**Requirements:** Codex desktop and CLI, Node.js 26, Git, and PowerShell.
 
 ```powershell
 git clone https://github.com/luizwidmer/BreakMyDay.git
@@ -122,85 +84,97 @@ codex plugin marketplace add .
 codex plugin add artex-codex@artex-local
 ```
 
-The build checks bundled skill and tool hashes and creates
-`out/breakmyday.zip`. The package ID remains
-`artex-codex@artex-local` so existing installations, graph state, skills, and
-MCP tools keep working; the visible name is **BreakMyDay**. Open a fresh Codex
-chat if the newly installed tools have not appeared in an existing one.
+The build produces `out/breakmyday.zip` and checks the bundled skills, tools,
+notices, and icon. The package ID stays `artex-codex@artex-local` for
+compatibility; its visible name is **BreakMyDay**. Open a fresh Codex chat if
+an existing chat still shows an older tool list.
 
-Then give the main chat a brief with an authorized target, scope, and stop rule:
+### Start your first task
 
-> Use BreakMyDay to investigate **[authorized target]** under **[program brief]**.
-> Start with **[permitted method]**, use **[workspace]**, and stop at
-> **[explicit boundary]**. Show me the dashboard and report verified effects,
-> not just promising leads.
+Ask the main Codex chat to use BreakMyDay with a concrete authorization boundary:
 
-Creating a task starts it **paused**. Opening the dashboard, graph, Findings,
-or Activity does not launch a planner or contact a target.
-Once scope and models are set, open the task and start **Autonomous campaign**
-from the Models & queue panel, or ask the main chat to do so. Enter the exact
-permitted sources and stop rules, workspace, and planner brief. The planner
-then fills justified worker slots, ingests their unverified summaries, and
-replans without a chat relay. A suspected finding pauses dispatch for proof
-review. The dashboard shows running, review, input-needed, error, and paused
-states; its Pause control stops new dispatch while current workers finish.
+> Use BreakMyDay to investigate **[authorized target]** under
+> **[program brief]**. Allowed methods and sources: **[...]**. Workspace:
+> **[...]**. Stop at **[...]**. Show me the dashboard and distinguish verified
+> effects from leads.
 
-### Choose models and access
+Choose the planner and worker models in **Model settings**, open the task, then
+start **Autonomous campaign** with the authorized scope and planner brief. You
+can also ask the main chat to do this after it checks the brief. The dashboard
+shows whether the campaign is running, paused, waiting for input, in review,
+or in error. Ask the chat for a progress digest whenever you want one.
 
-Set planner and default worker models independently in **Model settings**.
-Override the model for an individual intent when needed. OpenAI planner and
-worker roles can each select **Standard** or **Daybreak Blue**; the plugin checks
-the exact model and account's advertised access before launch. Reasoning effort
-is selected for each native run, so a model default does not silently imply
-an effort level.
+## Controls that matter
 
-For a different provider, add an HTTPS OpenAI Responses-compatible endpoint,
-model, and API key under **External API providers**, then run **Test**. That
-model performs the worker's reasoning and tool loop through the Codex harness.
-Provider keys are encrypted for the current Windows user with DPAPI; a Test or
-Run sends the configured key and assignment context to that provider. External
-providers do not inherit OpenAI's Daybreak program.
+| Control | Behavior |
+| --- | --- |
+| **Planner and worker models** | Select independently. Override the default worker model for an individual intent. |
+| **OpenAI access program** | Choose Standard or Daybreak Blue for each native role; eligibility is checked for the exact model and account before launch. |
+| **External provider** | Configure an HTTPS OpenAI Responses-compatible URL, model, and API key, then run **Test**. The provider performs the selected role's reasoning and tool loop through Codex. External providers do not receive OpenAI Daybreak. |
+| **Parallel workers** | Set a positive task limit, default 3. The planner uses justified free slots; the limit applies to new dispatches. |
+| **Worker access** | **Approve for me** is the default with a workspace-write sandbox, on-request approvals, and Codex automatic review. **Full access** is an explicit choice for one run. |
+| **Pause dispatch** | Stop new planner and worker runs; current runs continue to their bounded end. |
+| **Pause all work** | Pause dispatch and interrupt active campaign runs. Restart is explicit. |
 
-Workers default to **Approve for me**: workspace-write sandbox, on-request
-approvals, and Codex automatic review. **Full access** is an explicit choice
-for a single run. Set a positive **Parallel workers** limit per task (default
-3); it governs new dispatches.
+External provider keys are encrypted for the current Windows user with DPAPI.
+A Test or Run sends the key and assignment context to the configured provider.
+The Codex child receives only a bounded local proxy URL, not the saved key.
 
-### Ask for progress
+### Context and token usage
 
-Ask the main chat for a digest or open BreakMyDay directly. Reading progress
-does not start a worker. If you want another research pass after a finding,
-say **“go back and find more.”**
+Choose a task's **Context and usage** mode to bound the graph and shared
+knowledge sent to future runs. Scope and evidence instructions remain complete.
+Pause campaign dispatch before changing modes.
 
-## Local architecture and limits
+| Mode | Graph nodes | Edges | Shared knowledge |
+| --- | ---: | ---: | ---: |
+| Lean | 10,000 chars | 900 chars | 900 chars |
+| Balanced (default) | 14,000 chars | 1,600 chars | 1,800 chars |
+| Detailed | 24,000 chars | 3,000 chars | 3,000 chars |
 
-- The plugin runs a local stdio MCP server. Graph state is SQLite at
-  `%LOCALAPPDATA%/ARTEX-Codex/state.sqlite` on Windows; set `ARTEX_STATE_DB`
-  to an absolute path to use another database.
-- Its stdio entrypoint connects to a persistent local daemon. The daemon owns
-  the graph, worker registry, autonomous planner campaign, dispatch, and dashboard preview, so a
-  chat or MCP connection can reopen the same running jobs and live view.
-- Native OpenAI planner and worker assignments use Codex app-server sessions.
-  External provider profiles use separate Codex workers and a bounded local
-  proxy that adds the saved key without exposing it in child arguments or the
-  environment.
-- The daemon survives Codex MCP connection and desktop restarts. A daemon crash
-  still interrupts child workers; saved graph state and owned result notes
-  remain available for reconciliation. Avoid replacing the daemon during active jobs.
-- The local `artex_dashboard_preview` tool is a fallback for hosts that
-  cannot render MCP Apps. While its preview server is running, the bare
-  `127.0.0.1:<port>` address redirects to a fresh dashboard session. The MCP
-  App is the normal entry point.
-- The plugin requires a local executor. A ChatGPT web chat cannot start its
-  local stdio server. The current ChatGPT plugin copy remains private while
-  [public listing work](PUBLISHING.md) continues.
+On a paused 133 node task, Lean produced **11,465 graph recap characters**
+versus **15,382** for Balanced, about 25% less text. It retained all 132
+research node IDs and 129 relevant ancestry edges. These are prompt character
+measurements, **not billed token or cost estimates**. The dashboard reports
+measured input, cached input, and output tokens, the number of jobs with
+telemetry, and prompt text size. Jobs without telemetry remain visibly
+unmeasured.
 
-The bundled [research skills](plugin/skills/README.md) and
-[tool catalog](plugin/tools/README.md) help choose methods and scripts. They
-never expand authorization: read the live program brief and prior attempt
-ledger before target requests.
+BreakMyDay also keeps short worker outcome and reopen capsules, indexes older
+graph decisions, retrieves only relevant shared knowledge, places stable
+instructions before changing context for possible provider caching, and groups
+nearby worker completions into one planner turn.
 
-## Develop
+## Knowledge, evidence, and scope
+
+The **Knowledge** tab stores reusable lessons with an evidence level,
+applicability, falsifier, tags, and source reference. Saving requires an
+explicit shareable confirmation: relevant entries may enter later planner and
+worker prompts, including prompts sent to an external provider. Knowledge
+never grants testing permission.
+
+The graph stores short notes, lineage, and references. Keep raw proofs and
+credentials in local, gitignored storage. Read the live program brief and prior
+attempt ledger before target requests. A production proof must remain available
+for the user's original inspection before a redacted sharing copy is prepared.
+
+Bundled [research skills](plugin/skills/README.md) and the
+[tool catalog](plugin/tools/README.md) help workers choose methods and scripts;
+they do not expand the authorized scope.
+
+## Runtime and development
+
+BreakMyDay is a local stdio MCP plugin backed by a persistent daemon and
+SQLite. On Windows, graph state defaults to
+`%LOCALAPPDATA%/ARTEX-Codex/state.sqlite`; `ARTEX_STATE_DB` can point to another
+absolute path. Native and external roles each run in a separate Codex
+app-server session. The ARTEX Go backend, PostgreSQL, Docker workers, and
+egress proxy are not required.
+
+The MCP App is the normal dashboard. A localhost preview exists as a fallback
+for hosts that cannot mount it. A ChatGPT web chat cannot run this local stdio
+executor; see [public listing preparation](PUBLISHING.md) for the desktop
+publication path.
 
 ```powershell
 npm test --prefix bridge
@@ -208,15 +182,15 @@ npm test --prefix view
 ./build.ps1
 ```
 
-The tests and build do not contact research targets. See [PORT.md](PORT.md)
-for architecture and parity limits, [PUBLISHING.md](PUBLISHING.md) for the
-ChatGPT listing path, and [CHANGELOG.md](CHANGELOG.md) for releases.
+Tests and builds use synthetic data and do not contact research targets. See
+[releases](CHANGELOG.md) and the [plugin manifest](plugin/plugin.json) for
+package details.
 
 ## Credits and licenses
 
 BreakMyDay is inspired by [BaaRai/ARTEX](https://github.com/BaaRai/ARTEX).
-The adapted frontend retains ARTEX's © 2024 Mohammed Arham Khan notice and
-[MIT license](view/licenses/artex-web-LICENSE), with details in
+The adapted graph frontend retains ARTEX's © 2024 Mohammed Arham Khan notice
+and [MIT license](view/licenses/artex-web-LICENSE); see the
 [third-party notices](view/THIRD_PARTY_NOTICES.md). ARTEX's AGPL-3.0 Go backend
 is not bundled.
 
