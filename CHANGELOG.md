@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.19 — 2026-12-05
+
+- Keep horizontal graph page spacing fixed as a research thought chain gains
+  depth, so existing branch columns do not slide when a new level appears.
+
 ## 0.7.18 — 2026-12-05
 
 - Give every planner recent graph anchors with IDs and require each new intent

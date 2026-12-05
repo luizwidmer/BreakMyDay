@@ -50,6 +50,23 @@ test("existing intent positions stay stable when a new sibling and fact arrive",
   }
 });
 
+test("new thought-chain depth does not shift earlier branch columns or overlap cards", () => {
+  const before = researchGraph(16);
+  const after = { nodes: [...before.nodes], edges: [...before.edges] };
+  let parent = "fact-1";
+  for (let index = 1; index <= 3; index++) {
+    const next = `follow-up-${index}`;
+    after.nodes.push({ id: next });
+    after.edges.push({ src: parent, dst: next });
+    parent = next;
+  }
+  const first = computeLayout(before.nodes, before.edges);
+  const second = computeLayout(after.nodes, after.edges);
+  for (const node of before.nodes) assert.equal(second.get(node.id)!.x, first.get(node.id)!.x);
+  assert.equal(new Set([...second.values()].map(({ x, y }) => `${x},${y}`)).size, second.size);
+  for (const edge of after.edges) assert.ok(second.get(edge.dst)!.x > second.get(edge.src)!.x);
+});
+
 test("reverse edge cycles do not prevent finite, distinct positions", () => {
   const nodes = [{ id: "a" }, { id: "b" }, { id: "c" }];
   const edges = [{ src: "a", dst: "b" }, { src: "b", dst: "c" }, { src: "c", dst: "a" }];
