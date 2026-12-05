@@ -43,7 +43,8 @@ test('native and external assignments give role-specific safe handoffs to the le
   const worker = buildResearchAssignmentPrompt('worker', 'Synthetic offline workspace only',
     'Run a bounded check');
   assert.match(planner, /OpenAI access program daybreakBlue/);
-  assert.match(planner, /candidate worker intents/);
+  assert.match(planner, /Return ONLY one JSON object/);
+  assert.match(planner, /NEXT_INTENTS/);
   assert.match(planner, /limit 12; 8 active; 4 available/);
   assert.match(planner, /Plan up to 4 independent justified assignments/);
   assert.doesNotMatch(planner, /at most five/);
@@ -54,9 +55,10 @@ test('native and external assignments give role-specific safe handoffs to the le
   for (const prompt of [planner, worker]) {
     assert.match(prompt, /Scope and permission summary: Synthetic offline workspace only/);
     assert.match(prompt, /Do not promote a lead to a finding without inspected proof/);
-    assert.match(prompt, /Do not include raw request or response bodies, credentials, tokens, signed URLs/);
-    assert.match(prompt, /preserve original proof locally/);
   }
+  assert.match(planner, /Never include credentials, tokens, signed URLs/);
+  assert.match(worker, /Do not include raw request or response bodies, credentials, tokens, signed URLs/);
+  assert.match(worker, /preserve original proof locally/);
 });
 
 test('external provider dispatch refuses a Daybreak preference before contacting provider', async () => {

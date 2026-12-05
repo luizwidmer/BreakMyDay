@@ -9,6 +9,7 @@ import { normalizeModelPreference, normalizeOpenAIAccessProgram, parseExternalMo
 import { getProviderForExecution } from './providers.js';
 import { startProviderProxy } from './provider-proxy.js';
 import { WorkerSlots } from './worker-slots.js';
+import { PLANNER_PACKET_INSTRUCTIONS } from './planner-packet.js';
 
 type JobStatus = 'starting' | 'running' | 'waiting_approval' | 'completed' | 'failed' | 'cancelled';
 type AccessMode = 'approve_for_me' | 'full_access';
@@ -37,6 +38,8 @@ interface Job {
   provider_kind: 'external' | 'openai';
   requested_model: string;
   requested_reasoning_effort?: ReasoningEffort;
+  scope_summary?: string;
+  workspace_dir?: string;
   reasoning_effort_request_accepted?: boolean;
   requested_access_program?: OpenAIAccessProgram;
   access_program?: OpenAIAccessProgram;
@@ -146,10 +149,10 @@ export function openaiTurnAccess(program?: OpenAIAccessProgram): { cyberAccessPr
 }
 
 function finalHandoffInstructions(role: 'planner' | 'worker'): string {
-  const roleSpecific = role === 'planner'
-    ? 'Return enough distinct candidate worker intents to use available slots when justified, plus a ranked backlog if more fit the scope. Each intent needs the attacker objective, controlled input, authority handoff, permitted smallest test, controls, falsifier, prerequisites, stop condition, and a finite completion criterion that tells its worker exactly when to return. Do not invent filler work or parallelize dependent steps. Do not dispatch workers or make target requests unless the bounded assignment explicitly authorizes them.'
-    : 'Continue until the assignment\'s completion criterion is met, unless the user or an explicit scope, safety, provider, or cost stop condition applies; elapsed time alone is not a cutoff. Return actions taken, observed effect, positive and negative controls, request/action count, falsifier, limits, and the next suggested handoff. Distinguish an inspected effect from a lead.';
-  return `${roleSpecific} Keep the final report concise for the lead chat. Include local evidence paths, capture times, and hashes when available. Do not include raw request or response bodies, credentials, tokens, signed URLs, or unrelated personal data in the final report; preserve original proof locally under the applicable review rule.`;
+  if (role === 'planner') {
+    return `Do not invent filler work or parallelize dependent steps. Do not dispatch workers or make target requests unless the bounded assignment explicitly authorizes them. ${PLANNER_PACKET_INSTRUCTIONS} Keep evidence references inside the JSON fields. Never include credentials, tokens, signed URLs, raw request or response bodies, or unrelated personal data.`;
+  }
+  return 'Continue until the assignment\'s completion criterion is met, unless the user or an explicit scope, safety, provider, or cost stop condition applies; elapsed time alone is not a cutoff. Return actions taken, observed effect, positive and negative controls, request/action count, falsifier, limits, and the next suggested handoff. Distinguish an inspected effect from a lead. Keep the final report concise for the lead chat. Include local evidence paths, capture times, and hashes when available. Do not include raw request or response bodies, credentials, tokens, signed URLs, or unrelated personal data in the final report; preserve original proof locally under the applicable review rule.';
 }
 
 export function buildResearchAssignmentPrompt(role: 'planner' | 'worker', scope: string, prompt: string,
@@ -279,7 +282,7 @@ async function nativeMcpDisableOverrides(binary: string, env: NodeJS.ProcessEnv,
         '-c', `model_provider=${tomlString('openai')}`], env,
       () => undefined, message => session?.reject(message.id as number | string, 'Unsupported preflight request'),
       () => undefined);
-    await session.request('initialize', { clientInfo: { name: 'artex-codex-preflight', version: '0.7.6' },
+    await session.request('initialize', { clientInfo: { name: 'artex-codex-preflight', version: '0.7.7' },
       capabilities: { experimentalApi: true, requestAttestation: false } });
     session.notify('initialized');
     const servers = configuredMcpServers(await session.request('config/read', { cwd, includeLayers: false }));
@@ -317,7 +320,7 @@ export class ExternalWorkerManager {
           '-c', `model_provider=${tomlString('openai')}`, ...mcpOverrides], env,
         () => undefined, message => session?.reject(message.id as number | string, 'Unsupported capability request'),
         () => undefined);
-      await session.request('initialize', { clientInfo: { name: 'artex-codex', version: '0.7.6' },
+      await session.request('initialize', { clientInfo: { name: 'artex-codex', version: '0.7.7' },
         capabilities: { experimentalApi: true, requestAttestation: false } });
       session.notify('initialized');
       await verifyNativeMcpDisabled(session, process.cwd());
@@ -339,6 +342,7 @@ export class ExternalWorkerManager {
       access_program: job.access_program,
       access_program_request_accepted: job.access_program_request_accepted,
       actual_model: job.actual_model, model_provider: job.actual_provider,
+      scope_summary: job.scope_summary, workspace_dir: job.workspace_dir,
       approval_policy: job.approval_policy, approvals_reviewer: job.approvals_reviewer,
       sandbox: job.sandbox,
       thread_id: job.thread_id, turn_id: job.turn_id, last_event: job.last_event,
@@ -378,7 +382,8 @@ export class ExternalWorkerManager {
 
   private async start(profileId: string | null, model: string, prompt: string, cwd: string,
     role: Job['role'], accessMode: AccessMode, taskId?: string, intentId?: string,
-    openaiProgram?: OpenAIAccessProgram, reasoningEffort?: ReasoningEffort): Promise<Job> {
+    openaiProgram?: OpenAIAccessProgram, reasoningEffort?: ReasoningEffort,
+    scopeSummary?: string): Promise<Job> {
     const nativeOpenAI = profileId === null;
     if (nativeOpenAI && !openaiProgram) throw new Error('OpenAI access program must be explicit');
     const binary = codexBinary();
@@ -433,6 +438,7 @@ export class ExternalWorkerManager {
       profile_id: profileId ?? 'openai', provider_kind: nativeOpenAI ? 'openai' : 'external',
       requested_model: model, requested_access_program: openaiProgram,
       requested_reasoning_effort: reasoningEffort,
+      scope_summary: scopeSummary, workspace_dir: role === 'test' ? undefined : cwd,
       last_event: 'Starting Codex harness',
       tool_roundtrip: false, tool_failure: false, file_changes: new Map(), secret_key: profile?.api_key, proxy,
       codex_home: codexHome,
@@ -448,7 +454,7 @@ export class ExternalWorkerManager {
         } });
     job.session = session;
     try {
-      await session.request('initialize', { clientInfo: { name: 'artex-codex', title: 'BreakMyDay', version: '0.7.6' },
+      await session.request('initialize', { clientInfo: { name: 'artex-codex', title: 'BreakMyDay', version: '0.7.7' },
         capabilities: { experimentalApi: nativeOpenAI, requestAttestation: false } });
       session.notify('initialized');
       if (nativeOpenAI) {
@@ -528,7 +534,8 @@ export class ExternalWorkerManager {
       }
     } else if (method === 'item/completed') {
       const item = object(params.item);
-      if (item.type === 'agentMessage') job.final_summary = hideSecret(job, item.text, 4000);
+      if (item.type === 'agentMessage') job.final_summary = hideSecret(job, item.text,
+        job.role === 'planner' ? 65536 : 4000);
       const action = item.type === 'commandExecution' || item.type === 'fileChange' || item.type === 'mcpToolCall';
       if (action && (item.status === 'failed' || item.status === 'declined')) {
         job.tool_failure = true;
@@ -652,7 +659,8 @@ export class ExternalWorkerManager {
       const capacity = input.role === 'planner' ? this.capacity(input.task_id) : undefined;
       const prefixedPrompt = buildResearchAssignmentPrompt(input.role, scope, prompt, undefined, capacity);
       return this.snapshot(await this.start(parsed.profile_id, parsed.model, prefixedPrompt,
-        input.workspace_dir, input.role, accessMode, input.task_id, input.intent_id));
+        input.workspace_dir, input.role, accessMode, input.task_id, input.intent_id,
+        undefined, undefined, scope));
     } finally { release(); }
   }
 
@@ -695,7 +703,7 @@ export class ExternalWorkerManager {
       const prefixedPrompt = buildResearchAssignmentPrompt(input.role, scope, prompt, program, capacity);
       return this.snapshot(await this.start(null, model, prefixedPrompt,
         input.workspace_dir, input.role, accessMode, input.task_id, input.intent_id, program,
-        input.reasoning_effort));
+        input.reasoning_effort, scope));
     } finally { release(); }
   }
 

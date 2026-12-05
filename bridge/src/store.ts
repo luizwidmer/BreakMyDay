@@ -509,6 +509,29 @@ export class GraphStore {
       return this.getNode(taskId, id);
     });
   }
+  addPlannerIntents(input: { task_id: string; goal_id: string;
+    payloads: Record<string, unknown>[] } & Attribution): Row[] {
+    const taskId = positiveId(input.task_id, 'task_id');
+    const goalId = positiveId(input.goal_id, 'goal_id');
+    if (!input.payloads.length) throw new Error('planner packet has no intents');
+    const payloads = input.payloads.map(checkedPayload);
+    const meta = this.attribution(input);
+    return this.tx(() => {
+      this.requireTask(taskId);
+      const goal = this.getNode(taskId, goalId);
+      if (goal.kind !== 'goal' || goal.state !== 'open') throw new Error('task has no open goal node');
+      return payloads.map(payload => {
+        const now = this.now();
+        const nodeId = Number(this.db.prepare('INSERT INTO graph_nodes(task_id,kind,payload,priority,state,origin,actor,provenance,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
+          .run(taskId, 'intent', payload, 0, 'open', 'planner', meta.actor, meta.provenance, now, now).lastInsertRowid);
+        this.activity(taskId, 'node_added', `intent node ${nodeId} (open)`, meta);
+        this.db.prepare('INSERT INTO graph_edges(task_id,src_id,dst_id,rel,actor,provenance,created_at) VALUES(?,?,?,?,?,?,?)')
+          .run(taskId, goalId, nodeId, 'spawns', meta.actor, meta.provenance, now);
+        this.activity(taskId, 'edge_added', `${goalId} -spawns-> ${nodeId}`, meta);
+        return this.getNode(taskId, nodeId);
+      });
+    });
+  }
   getNode(taskId: string | number, nodeId: string | number): Row {
     const row = this.db.prepare('SELECT * FROM graph_nodes WHERE task_id=? AND id=?').get(positiveId(taskId, 'task_id'), positiveId(nodeId, 'node_id'));
     if (!row) throw new Error('node not found in task');

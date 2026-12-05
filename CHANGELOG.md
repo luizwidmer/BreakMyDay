@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.7 — 2026-12-04
+
+- The configured planner now returns a strict, hash-bound decision packet with
+  finite worker assignments. The main chat checks scope and evidence, then the
+  bridge records planner-origin graph intents and dispatches its exact prompts.
+- Removed model-visible direct worker and parallel launch paths. Direct runs
+  remain an explicit app Settings action; chat-driven worker dispatch requires
+  the planner packet and current task version.
+- Planner packet application checks live capacity and inherited scope, writes
+  all graph intents in one transaction, and rejects malformed or stale packets.
+
 ## 0.7.6 — 2026-12-04
 
 - Native OpenAI and external planner launches now receive the live saved worker

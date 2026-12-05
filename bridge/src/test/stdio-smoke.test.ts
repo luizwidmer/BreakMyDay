@@ -45,6 +45,7 @@ test('bundled stdio server lists tools, calls health, and serves graph App resou
     child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
     const listed = await request('tools/list', {});
     const tools = listed.tools as { name: string;
+      inputSchema?: { properties?: { role?: { const?: string } }; required?: string[] };
       annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; openWorldHint?: boolean };
       _meta?: { ui?: { resourceUri?: string; visibility?: string[] } } }[];
     const names = tools.map(t => t.name);
@@ -54,7 +55,14 @@ test('bundled stdio server lists tools, calls health, and serves graph App resou
     assert.ok(names.includes('artex_set_task_models'));
     assert.ok(names.includes('artex_set_task_parallelism'));
     assert.ok(names.includes('artex_worker_capacity'));
-    assert.ok(names.includes('artex_launch_workers_parallel'));
+    assert.ok(names.includes('artex_planner_packet'));
+    assert.ok(names.includes('artex_apply_planner_packet'));
+    assert.ok(!names.includes('artex_launch_workers_parallel'));
+    for (const name of ['artex_launch_openai_worker', 'artex_launch_external_worker']) {
+      const tool = tools.find(t => t.name === name);
+      assert.equal(tool?.inputSchema?.properties?.role?.const, 'planner');
+      assert.ok(!tool?.inputSchema?.required?.includes('intent_id'));
+    }
     assert.ok(names.includes('artex_set_intent_worker_model'));
     assert.ok(names.includes('artex_graph_preview'));
     assert.ok(names.includes('artex_provider_profiles'));
@@ -73,7 +81,8 @@ test('bundled stdio server lists tools, calls health, and serves graph App resou
     assert.deepEqual(hints('artex_worker_result'), [true, false, false]);
     assert.deepEqual(hints('artex_create_task'), [false, false, false]);
     assert.deepEqual(hints('artex_set_task_models'), [false, true, false]);
-    assert.deepEqual(hints('artex_launch_workers_parallel'), [false, true, true]);
+    assert.deepEqual(hints('artex_planner_packet'), [true, false, false]);
+    assert.deepEqual(hints('artex_apply_planner_packet'), [false, true, true]);
     assert.deepEqual(hints('artex_delete_provider_profile'), [false, true, false]);
     assert.deepEqual(hints('artex_test_provider_profile'), [false, false, true]);
     assert.deepEqual(hints('artex_launch_external_worker'), [false, true, true]);

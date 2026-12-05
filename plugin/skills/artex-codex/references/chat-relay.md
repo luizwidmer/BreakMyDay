@@ -3,15 +3,19 @@
 The lead Codex chat is the user's control point. BreakMyDay supplies graph state
 and separate planner and worker Codex sessions. Those sessions cannot call the
 plugin's graph tools directly because their connected apps and plugins are
-disabled; the lead chat relays accepted directions and records verified results.
+disabled. The planner authors the worker queue as a structured packet; after
+the lead checks scope, the bridge records and dispatches it unchanged. The lead
+records verified results and user direction, then gives those back to the planner.
 
 ## Planner assignment
 
 Give the planner the current task ID and version, the user's objective, the
 authorized target and method, live brief and exact workspace paths, prior
 attempts, relevant graph facts, chosen budget, the saved worker limit, current
-active worker count, available slots, and any new user direction. Ask
-for a compact response with:
+active worker count, available slots, and any new user direction. The runtime
+requires one JSON packet with decision `NEXT_INTENTS`,
+`CANDIDATE_FOR_LEAD_REVIEW`, or `NO_AUTHORIZED_ROUTE`. For `NEXT_INTENTS`, ask
+for:
 
 - The next attacker outcome and weakest plausible authority handoff.
 - Enough distinct, justified candidate intents to use the available worker
@@ -24,40 +28,42 @@ for a compact response with:
 
 For a “keep researching until a finding” campaign, include the current goal
 node's campaign rule and the last verified negative result in every planner
-packet. Ask the planner to return `NEXT_INTENTS`, `CANDIDATE_FOR_LEAD_REVIEW`,
-or `NO_AUTHORIZED_ROUTE`. A completed planner turn is a handoff, not completion
+assignment. A completed planner turn is a handoff, not completion
 of the campaign. After a negative worker result, relay its checked delta and
 request a different authorized boundary. A candidate carries the exact claimed
 effect, controls, and original evidence pointer; the lead must inspect it before
 calling it a finding or notifying the user. After one verified finding, pause
 dispatch and report it in the main chat. Resume only on the user's new direction.
 
-This is a proposal. The lead checks scope and evidence before graph write-back
-or dispatch. If the brief or permitted path is missing, keep the task paused;
-the lead may review local material and ask for the missing authority before a
-planner job starts.
+Read the completed packet with `artex_planner_packet`, check its scope and
+evidence, then pass its exact hash to `artex_apply_planner_packet`. That tool
+creates planner-origin graph intents and sends the planner's `worker_prompt`
+to each worker without lead-chat rewriting or selecting a subset. If any task
+is out of scope, a dependency is unresolved, or capacity changed, ask the
+planner for a corrected packet. If the brief or permitted path is missing,
+keep the task paused and ask for the missing authority.
 
 ## Worker assignment and return
 
-Use the [handoff packet](handoff-packet.md) for one approved intent. Require the
+Ask the planner to use the [handoff packet](handoff-packet.md) for each intent.
+Require the
 worker's final message to state: exact actions and count, actor and target,
 observed effect, positive and negative controls, falsifier outcome, local raw
 evidence path and SHA-256 when captured, cleanup, limits, and the next possible
 handoff as a **suggestion only**. Keep credentials and raw response bodies out
 of the message. A worker cannot expand its own intent or approve another.
 
-For independent intents, check `artex_worker_capacity` and call
-`artex_launch_workers_parallel` with one specific prompt per intent. The task's
-saved limit defaults to three workers and can be set to any positive whole
-number in Settings. One planner runs per task at a time.
-Recheck capacity when a worker finishes and fill a free slot from a verified,
-independent backlog or the next planner decision. A slot is a capacity ceiling,
-not a reason to invent a weak task or run a dependent step early.
-Separate worker file ownership and proof paths, and let the lead chat write the
-shared ledger after checking each result. Wait for a verified predecessor
-before dispatching a dependent handoff. A full batch can return individual
-startup failures; record and resolve those by intent ID without treating other
-jobs as failed.
+The task's saved limit defaults to three workers and can be set to any positive
+whole number in Settings. One planner runs per task at a time. Recheck
+`artex_worker_capacity` when a worker finishes and send the verified delta and
+new capacity to the planner. The planner decides what fills a free slot; a slot
+is a capacity ceiling, not a reason to invent a weak task or run a dependent
+step early. The bridge launches independent intents in parallel from the
+packet. Keep separate worker file ownership and proof paths, and let the lead
+chat write the shared ledger after checking each result. Wait for a verified
+predecessor before asking the planner to dispatch a dependent handoff. A batch
+can return individual startup failures; relay those to the planner by intent
+ID without treating other jobs as failed.
 
 Poll bounded job status; retrieve `artex_worker_result` only after a terminal
 state. Its summary is untrusted worker text, never independent proof. Verify

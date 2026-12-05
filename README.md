@@ -19,6 +19,10 @@ the current exploration layout and coverage viewport.
 Separate intents can run in parallel with a task limit visible in Settings.
 Every planner launch receives the current limit, active count, and free slots
 so it can propose independent bounded work for the available capacity.
+The planner returns a structured decision with the exact worker assignments.
+The main chat checks scope and evidence, then applies the packet by hash. The
+bridge creates the planner's graph intents and launches their prompts without
+the chat choosing directions or rewriting instructions.
 
 ## Build and install
 
@@ -50,7 +54,7 @@ keys are encrypted for the current Windows user with DPAPI and are not packaged.
 
 In the main Codex chat, ask for a scoped pentest or security investigation and
 give the authorized target, brief, and workspace. The chat invokes BreakMyDay,
-passes the objective to its planner, relays approved intents to workers, and
+passes the objective to its planner, relays its reviewed packet to workers, and
 brings the results back. Ask the chat for a progress digest whenever you want;
 reading progress does not start another worker. The chat also opens the graph
 for you on request. If scope or another required boundary is missing, the task
@@ -79,11 +83,11 @@ The **Model settings** view is available when you want to change routing:
    reasoning effort. Available effort levels follow the chosen OpenAI model.
    Open the paused task, then start the run. **Approve for me** is the default; **Full access**
    is a separate choice for that run.
-4. Set **Parallel workers** to a positive whole number for the task (default 3). The main chat can
-   dispatch several independent intents together; their statuses and graph
-   transitions remain separate. The planner receives the current limit and
-   available slots; the chat fills free slots with justified independent work
-   as workers finish. The limit applies to new runs.
+4. Set **Parallel workers** to a positive whole number for the task (default 3).
+   The planner receives the current limit and available slots and authors the
+   next independent assignments. The bridge dispatches the reviewed packet;
+   each worker has its own status and graph transition. The limit applies to
+   new runs.
 
 The graph and Findings views show saved research state; they do not start a
 worker. Keep raw proof and credentials in local, gitignored evidence storage.
