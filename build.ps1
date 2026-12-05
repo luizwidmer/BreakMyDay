@@ -20,8 +20,10 @@ foreach ($sourceRoot in @($bridgeRoot, $viewRoot)) {
 
 $bridgeBundle = Join-Path $bridgeRoot 'dist/index.js'
 $daemonBundle = Join-Path $bridgeRoot 'dist/daemon.js'
+$knowledgeBundle = Join-Path $bridgeRoot 'dist/knowledge.js'
 $viewBundle = Join-Path $viewRoot 'dist/mcp-app.html'
-foreach ($artifact in @($bridgeBundle, $daemonBundle, $viewBundle)) {
+$knowledgeViewBundle = Join-Path $viewRoot 'dist/knowledge-app.html'
+foreach ($artifact in @($bridgeBundle, $daemonBundle, $knowledgeBundle, $viewBundle, $knowledgeViewBundle)) {
     if (-not (Test-Path -LiteralPath $artifact)) { throw "Missing build artifact: $artifact" }
 }
 
@@ -33,7 +35,9 @@ if (-not (Test-Path -LiteralPath $projectLicense -PathType Leaf)) { throw 'Missi
 Copy-Item -LiteralPath $projectLicense -Destination (Join-Path $pluginRoot 'LICENSE') -Force
 Copy-Item -LiteralPath $bridgeBundle -Destination (Join-Path $serverDir 'index.js') -Force
 Copy-Item -LiteralPath $daemonBundle -Destination (Join-Path $serverDir 'daemon.js') -Force
+Copy-Item -LiteralPath $knowledgeBundle -Destination (Join-Path $serverDir 'knowledge.js') -Force
 Copy-Item -LiteralPath $viewBundle -Destination (Join-Path $pluginViewDir 'mcp-app.html') -Force
+Copy-Item -LiteralPath $knowledgeViewBundle -Destination (Join-Path $pluginViewDir 'knowledge-app.html') -Force
 $bridgeNotices = Join-Path $bridgeRoot 'THIRD_PARTY_NOTICES.md'
 if (Test-Path -LiteralPath $bridgeNotices) {
     Copy-Item -LiteralPath $bridgeNotices -Destination (Join-Path $serverDir 'THIRD_PARTY_NOTICES.md') -Force
@@ -57,6 +61,7 @@ $pluginMeta = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
 $serverMeta = Get-Content -LiteralPath $mcpConfig -Raw | ConvertFrom-Json
 if ($pluginMeta.name -ne 'artex-codex') { throw 'Unexpected plugin name' }
 if ($serverMeta.mcpServers.'artex-graph'.type -ne 'stdio') { throw 'Missing local MCP server' }
+if ($serverMeta.mcpServers.'breakmyday-knowledge'.type -ne 'stdio') { throw 'Missing Knowledge MCP server' }
 if (-not (Test-Path -LiteralPath (Join-Path $pluginRoot 'skills/artex-codex/SKILL.md'))) {
     throw 'Missing orchestration skill'
 }

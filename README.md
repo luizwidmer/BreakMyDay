@@ -76,6 +76,9 @@ entries are included in future planner and worker prompts, including prompts
 sent to a configured external provider. The archive is searchable across
 tasks; it never imports a task's raw proof or testing permission. A stale lesson
 can be superseded from the same tab.
+The dedicated **Open BreakMyDay Knowledge library** entrypoint opens this
+archive directly in Codex, even while an existing campaign daemon is finishing
+jobs from an earlier plugin version.
 
 Workers begin their final handoff with a small outcome, limit, and reopen
 condition. The task graph keeps those capsules and earlier lineage IDs, while

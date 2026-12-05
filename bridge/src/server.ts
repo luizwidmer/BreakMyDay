@@ -83,14 +83,14 @@ export function createRuntimeServices(store: GraphStore, persistent = false): Ru
 }
 
 export function createMcpServer(store: GraphStore, services = createRuntimeServices(store)): McpServer {
-  const server = new McpServer({ name: 'artex-codex', version: '0.7.23' }, { capabilities: { tools: {}, resources: {} } });
+  const server = new McpServer({ name: 'artex-codex', version: '0.7.25' }, { capabilities: { tools: {}, resources: {} } });
   const { workers, plannerDispatch, campaign, preview, graphTemplate } = services;
 
   server.registerTool('artex_health', {
     title: 'BreakMyDay local state health',
     description: 'Check local graph storage, persistent planner campaigns, and Codex harness availability.',
     inputSchema: z.object({}), annotations: localRead,
-  }, async () => result({ ok: true, plugin_version: '0.7.23', storage: 'local SQLite',
+  }, async () => result({ ok: true, plugin_version: '0.7.25', storage: 'local SQLite',
     persistent_daemon: services.persistent, ...(services.persistent ? { daemon_pid: process.pid } : {}),
     autonomous_execution: services.persistent, external_workers_available: workers.available() }));
 

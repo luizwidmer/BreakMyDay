@@ -279,6 +279,8 @@ h1 { margin: 3px 0 0; font-size: 20px; letter-spacing: -.025em; }
   .activity-area { padding: 16px 12px; }
   .activity-heading { align-items: stretch; flex-direction: column; }
   .knowledge-area { padding: 16px 12px; }
+  .knowledge-search-row { flex-wrap: wrap; }
+  .knowledge-search-row label { flex-basis: 100%; }
   .knowledge-form-grid { grid-template-columns: 1fr; }
   .settings-heading { flex-direction: column; gap: 10px; }
   .model-cards { grid-template-columns: 1fr; }

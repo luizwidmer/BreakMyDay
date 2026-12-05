@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.25 — 2026-12-05
+
+- Package the dedicated Knowledge entrypoint with its updated bundled skill so
+  the installed tool and instructions match. No campaign daemon restart.
+
+## 0.7.24 — 2026-12-05
+
+- Add a dedicated Knowledge MCP App entrypoint backed by a separate local
+  server. The library can open and update while the campaign daemon keeps its
+  in-memory planner and worker jobs. The main dashboard retains its Knowledge
+  tab for the next daemon restart.
+
 ## 0.7.23 — 2026-12-05
 
 - Add a shared, searchable research knowledge base with a dedicated MCP App tab,

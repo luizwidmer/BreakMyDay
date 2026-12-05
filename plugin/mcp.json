@@ -6,6 +6,12 @@
       "command": "node",
       "args": ["${PLUGIN_ROOT}/server/index.js"],
       "cwd": "${PLUGIN_ROOT}"
+    },
+    "breakmyday-knowledge": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/server/knowledge.js"],
+      "cwd": "${PLUGIN_ROOT}"
     }
   }
 }

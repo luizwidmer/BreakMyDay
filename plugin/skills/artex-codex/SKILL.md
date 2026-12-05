@@ -33,8 +33,10 @@ The task's worker model and access program are defaults. An intent may override 
 
 ## Evidence and digest
 
-The **Knowledge** tab and `artex_knowledge_search` tool hold short, explicitly
-shareable lessons for all tasks. A lesson carries source, applicability,
+The **Open BreakMyDay Knowledge library** tool opens a dedicated MCP App tab
+for searching and curating lessons across tasks. The dashboard's **Knowledge**
+tab and `artex_knowledge_search` tool also use this library when the campaign
+daemon runs the current plugin version. A lesson carries source, applicability,
 falsifier, and evidence level; it is a research hint, never current-task proof
 or testing authorization. The harness retrieves only a few relevant lessons
 for each planner and worker. Do not copy raw proof, credentials, customer data,

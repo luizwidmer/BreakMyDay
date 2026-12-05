@@ -6,6 +6,6 @@ export default defineConfig({
   plugins: [tailwindcss(), viteSingleFile()],
   build: {
     outDir: "dist",
-    rollupOptions: { input: "mcp-app.html" },
+    rollupOptions: { input: ["mcp-app.html", "knowledge-app.html"] },
   },
 });

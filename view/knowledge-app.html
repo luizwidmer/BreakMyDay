@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>BreakMyDay Knowledge</title>
+  </head>
+  <body>
+    <main class="app-shell knowledge-standalone">
+      <header class="topbar">
+        <div><div class="eyebrow">BREAKMYDAY WORKBENCH</div><h1>Knowledge library</h1></div>
+        <div id="knowledge-connection" class="state">Connecting to shared memory…</div>
+      </header>
+      <section class="knowledge-area" aria-label="Shared research knowledge">
+        <div class="knowledge-heading"><div>
+          <div class="eyebrow">ACROSS ALL TASKS</div>
+          <h2>Research knowledge</h2>
+          <p>Short, source-linked lessons available to any BreakMyDay planner or worker when relevant. A lesson never grants testing permission or proves another target is vulnerable.</p>
+        </div></div>
+        <div class="knowledge-search-row">
+          <label for="knowledge-search">Search lessons<input id="knowledge-search" type="search" placeholder="Mechanism, boundary, product, or falsifier" /></label>
+          <button id="knowledge-search-button" type="button" class="secondary">Search</button>
+          <button id="knowledge-refresh" type="button" class="secondary">Refresh</button>
+        </div>
+        <p id="knowledge-status" role="status" aria-live="polite">Loading shared knowledge…</p>
+        <div id="knowledge-list" class="knowledge-list" aria-live="polite"></div>
+        <details class="knowledge-add">
+          <summary>Add a shareable lesson</summary>
+          <form id="knowledge-form">
+            <div class="knowledge-form-grid">
+              <label>Kind<select name="kind"><option value="mechanism">Mechanism</option><option value="negative">Negative screen</option><option value="workflow">Workflow</option><option value="tooling">Tooling</option></select></label>
+              <label>Evidence level<select name="evidence_level"><option value="hypothesis">Hypothesis</option><option value="source_supported">Source supported</option><option value="lab_observed">Owned lab observed</option><option value="production_observed">Production observed</option></select></label>
+            </div>
+            <label>Title<input name="title" maxlength="160" required placeholder="Name the mechanism or decision" /></label>
+            <label>Lesson<textarea name="summary" maxlength="900" rows="3" required placeholder="What was actually learned?"></textarea></label>
+            <label>When it applies<textarea name="applicability" maxlength="500" rows="2" required placeholder="Actor, source version, and boundary conditions"></textarea></label>
+            <label>What would falsify or reopen it<textarea name="falsifier" maxlength="500" rows="2" required placeholder="Specific new evidence or condition"></textarea></label>
+            <div class="knowledge-form-grid">
+              <label>Tags<input name="tags" required placeholder="tenant, alias, authorization" /></label>
+              <label>Source reference<input name="source_ref" maxlength="800" required placeholder="Public source or shareable local note" /></label>
+            </div>
+            <label>Source SHA-256 (optional)<input name="source_sha256" maxlength="64" pattern="[A-Fa-f0-9]{64}" placeholder="64 hex characters" /></label>
+            <label class="knowledge-confirm"><input name="shareable" type="checkbox" required /> This lesson is safe to share across tasks and configured model providers. It contains no raw proof, credentials, or private customer data.</label>
+            <button type="submit" class="primary-action">Save lesson</button>
+          </form>
+        </details>
+      </section>
+      <footer class="footer"><span id="knowledge-count">Knowledge library</span></footer>
+    </main>
+    <script type="module" src="/src/knowledge-app.ts"></script>
+  </body>
+</html>
