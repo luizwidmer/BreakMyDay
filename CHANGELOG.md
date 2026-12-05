@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.8 — 2026-12-05
+
+- Show a specific access-program diagnostic when Codex blocks a cybersecurity
+  research turn, so the user can choose Daybreak separately for planner and
+  workers instead of seeing a generic provider failure.
+
 ## 0.7.7 — 2026-12-04
 
 - The configured planner now returns a strict, hash-bound decision packet with

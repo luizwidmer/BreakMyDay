@@ -74,8 +74,11 @@ function bounded(value: unknown, max = 500): string {
   return String(value ?? '').slice(0, max);
 }
 
-function safeDiagnostic(value: unknown): string {
+export function safeDiagnostic(value: unknown): string {
   const message = String(value ?? '').toLowerCase();
+  if (/flagged for possible cybersecurity risk|access_programs\.cyber/.test(message)) {
+    return 'Codex blocked this cybersecurity request under the selected access program; check this role\'s Daybreak setting or narrow the prompt';
+  }
   if (/selected (?:openai )?(?:cyber )?access program|standard is unavailable|daybreakblue is unavailable|daybreak blue is unavailable/.test(message)) {
     return 'Selected OpenAI access program is unavailable for this model or account';
   }
@@ -282,7 +285,7 @@ async function nativeMcpDisableOverrides(binary: string, env: NodeJS.ProcessEnv,
         '-c', `model_provider=${tomlString('openai')}`], env,
       () => undefined, message => session?.reject(message.id as number | string, 'Unsupported preflight request'),
       () => undefined);
-    await session.request('initialize', { clientInfo: { name: 'artex-codex-preflight', version: '0.7.7' },
+    await session.request('initialize', { clientInfo: { name: 'artex-codex-preflight', version: '0.7.8' },
       capabilities: { experimentalApi: true, requestAttestation: false } });
     session.notify('initialized');
     const servers = configuredMcpServers(await session.request('config/read', { cwd, includeLayers: false }));
@@ -320,7 +323,7 @@ export class ExternalWorkerManager {
           '-c', `model_provider=${tomlString('openai')}`, ...mcpOverrides], env,
         () => undefined, message => session?.reject(message.id as number | string, 'Unsupported capability request'),
         () => undefined);
-      await session.request('initialize', { clientInfo: { name: 'artex-codex', version: '0.7.7' },
+      await session.request('initialize', { clientInfo: { name: 'artex-codex', version: '0.7.8' },
         capabilities: { experimentalApi: true, requestAttestation: false } });
       session.notify('initialized');
       await verifyNativeMcpDisabled(session, process.cwd());
@@ -454,7 +457,7 @@ export class ExternalWorkerManager {
         } });
     job.session = session;
     try {
-      await session.request('initialize', { clientInfo: { name: 'artex-codex', title: 'BreakMyDay', version: '0.7.7' },
+      await session.request('initialize', { clientInfo: { name: 'artex-codex', title: 'BreakMyDay', version: '0.7.8' },
         capabilities: { experimentalApi: nativeOpenAI, requestAttestation: false } });
       session.notify('initialized');
       if (nativeOpenAI) {

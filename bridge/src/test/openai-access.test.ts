@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { test } from 'node:test';
 import { ExternalWorkerManager, buildResearchAssignmentPrompt, openaiTurnAccess, parseOpenAIModels,
-  requireOpenAIModelEffort, requireOpenAIModelProgram } from '../codex-app-server.js';
+  requireOpenAIModelEffort, requireOpenAIModelProgram, safeDiagnostic } from '../codex-app-server.js';
 import { assertOpenAILaunchSelectionUnchanged, captureOpenAILaunchSelection } from '../launch-confirmation.js';
 import { GraphStore } from '../store.js';
 
@@ -34,6 +34,12 @@ test('Codex access-program parameter is explicit for OpenAI and absent for exter
   assert.doesNotThrow(() => requireOpenAIModelEffort(models, 'gpt-6.1-sol', 'high'));
   assert.doesNotThrow(() => requireOpenAIModelEffort(models, 'gpt-6-luna', 'max'));
   assert.throws(() => requireOpenAIModelEffort(models, 'gpt-6-luna', 'high'), /unavailable/);
+});
+
+test('cybersecurity content blocks name the selected access program', () => {
+  const message = safeDiagnostic('This content was flagged for possible cybersecurity risk. Confirm access_programs.cyber.');
+  assert.match(message, /blocked this cybersecurity request under the selected access program/);
+  assert.doesNotMatch(message, /provider or harness failed/);
 });
 
 test('native and external assignments give role-specific safe handoffs to the lead chat', () => {
