@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360" role="img" aria-labelledby="title desc">
+  <title id="title">BreakMyDay — Autonomous vulnerability research</title>
+  <desc id="desc">A four-ray sunrise split by a jagged crack beside the BreakMyDay name and its autonomous vulnerability research tagline.</desc>
+  <defs>
+    <linearGradient id="backdrop" x2="1" y2="1">
+      <stop stop-color="#0b1017"/>
+      <stop offset="1" stop-color="#152131"/>
+    </linearGradient>
+    <radialGradient id="dawn-glow">
+      <stop stop-color="#e8ad69" stop-opacity=".17"/>
+      <stop offset="1" stop-color="#e8ad69" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x=".75" y=".75" width="1278.5" height="358.5" rx="24" fill="url(#backdrop)" stroke="#304052" stroke-width="1.5"/>
+  <circle cx="180" cy="180" r="225" fill="url(#dawn-glow)"/>
+
+  <rect x="76" y="86" width="188" height="188" rx="39" fill="#111318" stroke="#353b43" stroke-width="2"/>
+  <g transform="translate(93 103) scale(1.2)" fill="none" stroke="#fff" stroke-linecap="round">
+    <path d="M31 51 L38 56 M50 38 L53 47 M78 38 L75 47 M97 51 L90 56" stroke-width="4.8"/>
+    <path d="M29 91 H99" stroke-width="6"/>
+  </g>
+  <g transform="translate(93 103) scale(1.2)">
+    <path d="M38 82 A26 26 0 0 1 90 82 Z" fill="#fff"/>
+    <path d="M67 55 L74 59 L65 69 L72 75 L64 83 L57 83 L65 73 L59 68 Z" fill="#111318"/>
+  </g>
+
+  <text x="318" y="101" fill="#e8ad69" font-family="system-ui, sans-serif" font-size="18" font-weight="700" letter-spacing="3">CODEX RESEARCH PLUGIN</text>
+  <text x="313" y="191" fill="#f7f9fb" font-family="system-ui, sans-serif" font-size="76" font-weight="750" letter-spacing="-2">BreakMyDay</text>
+  <text x="317" y="241" fill="#f7f9fb" font-family="system-ui, sans-serif" font-size="31" font-weight="600">Autonomous vulnerability research</text>
+  <path d="M318 266 H1144" stroke="#35465a" stroke-width="1.5"/>
+  <text x="317" y="302" fill="#b8c7d5" font-family="system-ui, sans-serif" font-size="20">Persistent planner · Parallel workers · Live graph</text>
+</svg>

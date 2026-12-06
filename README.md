@@ -1,16 +1,14 @@
+![BreakMyDay — Autonomous vulnerability research](docs/breakmyday-banner.svg)
+
 <div align="center">
-  <img src="plugin/assets/brand/breakmyday-icon.png" alt="BreakMyDay broken sun icon" width="104">
-
-  <h1>BreakMyDay</h1>
-
-  <p><strong>Autonomous research you can follow.</strong></p>
-  <p>Give Codex an authorized brief. A persistent planner manages bounded workers<br>
-  while a live graph inspired by ARTEX shows how each decision led to the next.</p>
-
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-236f65" alt="MIT license"></a>
   <img src="https://img.shields.io/badge/Codex-desktop-262e39" alt="Codex desktop">
   <img src="https://img.shields.io/badge/runtime-local-262e39" alt="Local runtime">
 </div>
+
+Give Codex an authorized brief. A persistent planner assigns bounded work to
+parallel workers, while a live graph shows how each decision led to the next.
+Inspired by ARTEX.
 
 > [!NOTE]
 > BreakMyDay runs locally in **Codex desktop**. The repository is public;
