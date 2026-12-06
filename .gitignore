@@ -1,5 +1,6 @@
 # Generated plugin packages and local dependencies
 /out/
+/.serena/
 /bridge/dist/
 /bridge/node_modules/
 /view/dist/
