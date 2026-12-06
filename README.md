@@ -41,18 +41,10 @@ a view never starts research or contacts a target.
 
 ## How a campaign runs
 
-```mermaid
-flowchart LR
-    You -->|Brief and questions| Chat[Main Codex chat]
-    Chat -->|Authorized brief| Planner
-    Planner -->|Finite assignments| Workers[Parallel Codex workers]
-    Workers -->|Results and limits| Planner
-    Planner --> Graph[(Persistent graph)]
-    Workers --> Graph
-    Graph --> Dashboard[Live MCP App]
-    Graph -->|Progress and review state| Chat
-    Chat -->|Digest on request| You
-```
+![BreakMyDay campaign loop: main chat, planner, parallel workers, results, persistent graph, and live dashboard](docs/campaign-loop.svg)
+
+The graph feeds the next planner turn. The dashboard returns progress and review
+gates to the main chat, where you can ask questions or change direction.
 
 1. **You set the boundary.** The main chat records the permitted target, methods,
    workspace, and stop conditions. New tasks start paused.
