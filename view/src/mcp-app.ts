@@ -1,4 +1,5 @@
-import { App, applyDocumentTheme } from "@modelcontextprotocol/ext-apps";
+import { App } from "@modelcontextprotocol/ext-apps";
+import { applyHostAppearance } from "./appearance.ts";
 import cytoscape, { type Core } from "cytoscape";
 import * as React from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -10,11 +11,13 @@ import { findingLineage } from "./finding-lineage.ts";
 import { parseGraphResult, type DisplayNode, type GraphKind, type GraphSnapshot } from "./graph-data.ts";
 import { ExplorationGraph } from "./upstream-exploration-graph.tsx";
 import { SettingsPanel } from "./settings.ts";
+import { setupNavigation } from "./navigation.ts";
 import { mcpSettingsTransport, previewSettingsTransport, readonlySettingsTransport } from "./settings-transport.ts";
 import type { Edge as TaskEdge, ExploreKind, TaskNode } from "./ui-shims.tsx";
 import "./style.css";
 
-const app = new App({ name: "BreakMyDay Graphs", version: "0.1.0" });
+const app = new App({ name: "BreakMyDay Graphs", version: "0.1.0" },
+  { availableDisplayModes: ["inline", "fullscreen"] });
 const demoMode = new URLSearchParams(window.location.search).get("demo") === "1";
 const demoCapped = new URLSearchParams(window.location.search).get("capped") === "1";
 const demoDigest = new URLSearchParams(window.location.search).get("digest") === "1";
@@ -37,13 +40,17 @@ if (offlineElement) {
 const offlineMode = Boolean(offlineElement);
 const previewMode = window.location.hostname === "127.0.0.1"
   && /^\/(?:dashboard|graph)\/[A-Za-z0-9_-]{32}$/.test(window.location.pathname);
+const readOnlyLabel = offlineMode && !previewMode ? "Saved snapshot · read only"
+  : demoMode ? "Synthetic demo · read only" : "";
 
 function explorationFixture() {
   return demoDigest ? foldedDigestDemo : demoCapped ? cappedExplorationDemo : explorationDemo;
 }
 const appShell = document.querySelector<HTMLElement>(".app-shell")!;
-const dashboardArea = document.querySelector<HTMLElement>("#dashboard-area")!;
+const selectView = setupNavigation(appShell);
+selectView("dashboard");
 const dashboardSummary = document.querySelector<HTMLElement>("#dashboard-summary")!;
+const dashboardError = document.querySelector<HTMLElement>("#dashboard-error")!;
 const dashboardTasks = document.querySelector<HTMLElement>("#dashboard-tasks")!;
 const dashboardSearch = document.querySelector<HTMLInputElement>("#dashboard-search")!;
 const dashboardTab = document.querySelector<HTMLButtonElement>("#dashboard-tab")!;
@@ -60,30 +67,24 @@ const findingsTab = document.querySelector<HTMLButtonElement>("#findings-tab")!;
 const activityTab = document.querySelector<HTMLButtonElement>("#activity-tab")!;
 const knowledgeTab = document.querySelector<HTMLButtonElement>("#knowledge-tab")!;
 const settingsTab = document.querySelector<HTMLButtonElement>("#settings-tab")!;
-const findingsArea = document.querySelector<HTMLElement>("#findings-area")!;
 const findingsCount = document.querySelector<HTMLElement>("#findings-count")!;
 const findingsList = document.querySelector<HTMLElement>("#findings-list")!;
 const findingLineageArea = document.querySelector<HTMLElement>("#finding-lineage")!;
 const findingLineageTitle = document.querySelector<HTMLElement>("#finding-lineage-title")!;
 const findingLineageDescription = document.querySelector<HTMLElement>("#finding-lineage-description")!;
 const findingLineageGraph = document.querySelector<HTMLElement>("#finding-lineage-graph")!;
-const activityArea = document.querySelector<HTMLElement>("#activity-area")!;
 const activityCount = document.querySelector<HTMLElement>("#activity-count")!;
 const activitySearch = document.querySelector<HTMLInputElement>("#activity-search")!;
 const activityList = document.querySelector<HTMLElement>("#activity-list")!;
-const knowledgeArea = document.querySelector<HTMLElement>("#knowledge-area")!;
 const knowledgeSearch = document.querySelector<HTMLInputElement>("#knowledge-search")!;
 const knowledgeStatus = document.querySelector<HTMLElement>("#knowledge-status")!;
 const knowledgeList = document.querySelector<HTMLElement>("#knowledge-list")!;
 const knowledgeForm = document.querySelector<HTMLFormElement>("#knowledge-form")!;
-if (demoMode || (offlineMode && !previewMode)) {
+if (readOnlyLabel) {
   knowledgeForm.closest("details")!.hidden = true;
-  knowledgeSearch.disabled = true;
-  document.querySelector<HTMLButtonElement>("#knowledge-search-button")!.disabled = true;
+  knowledgeSearch.closest<HTMLElement>(".knowledge-search-row")!.hidden = true;
 }
-const settingsArea = document.querySelector<HTMLElement>("#settings-area")!;
-const searchLabel = document.querySelector<HTMLElement>(".search-label")!;
-const fitButton = document.querySelector<HTMLButtonElement>("#fit")!;
+const graphControls = document.querySelector<HTMLElement>(".graph-controls")!;
 const refreshButton = document.querySelector<HTMLButtonElement>("#refresh")!;
 const fullscreenButton = document.querySelector<HTMLButtonElement>("#fullscreen")!;
 const detailsElement = document.querySelector<HTMLElement>("#details")!;
@@ -129,7 +130,8 @@ let dashboardLoading = false;
 
 function setDisplayMode(fullscreen: boolean): void {
   appShell.classList.toggle("fullscreen", fullscreen);
-  fullscreenButton.textContent = fullscreen ? "Collapse" : "Expand";
+  fullscreenButton.title = fullscreen ? "Collapse" : "Expand";
+  fullscreenButton.querySelector("span")!.textContent = fullscreenButton.title;
   fullscreenButton.setAttribute("aria-pressed", String(fullscreen));
 }
 
@@ -160,114 +162,26 @@ function statusText(data: GraphSnapshot): string {
   const status = data.paused === true || data.taskStatus.toLowerCase() === "paused"
     ? "Paused"
     : data.taskStatus === "unknown" ? "State unknown" : data.taskStatus;
-  return `${data.source} · ${status} · graph read only${offlineMode && !previewMode ? " · saved snapshot" : " · live"}`;
+  if (offlineMode && !previewMode) return `${data.source} · ${status} · ${readOnlyLabel}`;
+  return demoMode ? `${readOnlyLabel} · ${status}` : `${data.source} · ${status} · graph read only · live`;
 }
 
-function updateTabs(): void {
-  for (const [button, selected] of [[dashboardTab, activeTab === "dashboard"],
-    [explorationTab, activeTab === "exploration"], [coverageTab, activeTab === "coverage"],
-    [findingsTab, activeTab === "findings"], [activityTab, activeTab === "activity"],
-    [knowledgeTab, activeTab === "knowledge"],
-    [settingsTab, activeTab === "settings"]] as const) {
-    button.classList.toggle("active", selected);
-    button.setAttribute("aria-selected", String(selected));
-  }
-}
-
-function showDashboardArea(): void {
-  activeTab = "dashboard";
-  settingsPanel.hide();
+function showArea(view: typeof activeTab): void {
+  activeTab = view;
+  selectView(view);
+  if (view !== "settings") settingsPanel.hide();
   clearFindingLineage();
-  appShell.classList.remove("settings-view", "findings-view", "activity-view");
-  appShell.classList.add("dashboard-view");
-  dashboardArea.hidden = false;
-  graphArea.hidden = true;
-  findingsArea.hidden = true;
-  activityArea.hidden = true;
-  knowledgeArea.hidden = true;
-  settingsArea.hidden = true;
-  searchLabel.hidden = true;
-  fitButton.hidden = true;
-  refreshButton.hidden = false;
+  graphControls.hidden = view !== "exploration" && view !== "coverage";
+  refreshButton.hidden = view === "settings" || (view === "knowledge" && Boolean(readOnlyLabel))
+    || (view === "activity" && offlineMode && !previewMode);
   truncationElement.hidden = true;
-  updateTabs();
-}
-
-function showGraphArea(selectedMode: GraphKind): void {
-  activeTab = selectedMode;
-  settingsPanel.hide();
-  clearFindingLineage();
-  appShell.classList.remove("settings-view");
-  appShell.classList.remove("findings-view");
-  appShell.classList.remove("activity-view");
-  appShell.classList.remove("dashboard-view");
-  dashboardArea.hidden = true;
-  graphArea.hidden = false;
-  findingsArea.hidden = true;
-  activityArea.hidden = true;
-  knowledgeArea.hidden = true;
-  settingsArea.hidden = true;
-  searchLabel.hidden = false;
-  fitButton.hidden = false;
-  refreshButton.hidden = false;
-  updateTabs();
-}
-
-function showFindingsArea(): void {
-  activeTab = "findings";
-  settingsPanel.hide();
-  appShell.classList.remove("settings-view");
-  appShell.classList.add("findings-view");
-  appShell.classList.remove("activity-view");
-  appShell.classList.remove("dashboard-view");
-  dashboardArea.hidden = true;
-  graphArea.hidden = true;
-  findingsArea.hidden = false;
-  activityArea.hidden = true;
-  knowledgeArea.hidden = true;
-  settingsArea.hidden = true;
-  searchLabel.hidden = true;
-  fitButton.hidden = true;
-  refreshButton.hidden = false;
-  updateTabs();
-}
-
-function showActivityArea(): void {
-  activeTab = "activity";
-  settingsPanel.hide();
-  clearFindingLineage();
-  appShell.classList.remove("settings-view", "findings-view");
-  appShell.classList.add("activity-view");
-  appShell.classList.remove("dashboard-view");
-  dashboardArea.hidden = true;
-  graphArea.hidden = true;
-  findingsArea.hidden = true;
-  activityArea.hidden = false;
-  knowledgeArea.hidden = true;
-  settingsArea.hidden = true;
-  searchLabel.hidden = true;
-  fitButton.hidden = true;
-  refreshButton.hidden = offlineMode && !previewMode;
-  truncationElement.hidden = true;
-  updateTabs();
+  stateElement.classList.remove("error", "paused");
 }
 
 function showKnowledgeArea(): void {
-  activeTab = "knowledge";
-  settingsPanel.hide();
-  clearFindingLineage();
-  appShell.classList.remove("settings-view", "findings-view", "activity-view", "dashboard-view");
-  dashboardArea.hidden = true;
-  graphArea.hidden = true;
-  findingsArea.hidden = true;
-  activityArea.hidden = true;
-  knowledgeArea.hidden = false;
-  settingsArea.hidden = true;
-  searchLabel.hidden = true;
-  fitButton.hidden = true;
-  refreshButton.hidden = offlineMode && !previewMode;
-  truncationElement.hidden = true;
-  updateTabs();
+  showArea("knowledge");
+  stateElement.textContent = readOnlyLabel || "Shared across tasks";
+  knowledgeStatus.hidden = Boolean(readOnlyLabel);
   void refreshKnowledge();
 }
 
@@ -427,9 +341,9 @@ const settingsPanel = new SettingsPanel(settingsTransport, (selectedTaskId, prev
 }, (state) => {
   const selected = state.task;
   if (activeTab === "settings") {
-    stateElement.textContent = selected
+    stateElement.textContent = readOnlyLabel || (selected
       ? `${selected.name} · ${selected.status || "state unknown"} · model settings`
-      : "BreakMyDay model settings · no task selected";
+      : "Model settings · no task selected");
     stateElement.classList.toggle("paused", selected?.status === "paused");
     stateElement.classList.remove("error");
     summaryElement.textContent = selected ? `Model settings · task #${selected.id}` : "Model settings · choose or create a task";
@@ -496,7 +410,9 @@ async function readDashboard(): Promise<DashboardTask[]> {
 function dashboardButton(label: string, task: DashboardTask, view: ViewMode | "settings"): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
+  button.dataset.view = view;
   button.textContent = label;
+  button.setAttribute("aria-label", `${label} for ${task.name}`);
   button.addEventListener("click", () => {
     taskId = task.id;
     if (previewMode) {
@@ -511,27 +427,64 @@ function dashboardButton(label: string, task: DashboardTask, view: ViewMode | "s
 }
 
 function renderDashboard(): void {
-  const open = dashboardItems.filter(item => item.status === "open").length;
-  const running = dashboardItems.reduce((sum, item) => sum + item.running, 0);
-  const planners = dashboardItems.filter(item => item.plannerRunning).length;
-  const findings = dashboardItems.reduce((sum, item) => sum + item.findings, 0);
-  dashboardSummary.textContent = `${dashboardItems.length} task${dashboardItems.length === 1 ? "" : "s"} · ${open} open · ${planners} planner${planners === 1 ? "" : "s"} running · ${running} worker intent${running === 1 ? "" : "s"} running · ${findings} confirmed finding${findings === 1 ? "" : "s"}`;
   const query = dashboardSearch.value.trim().toLowerCase();
   const items = dashboardItems.filter(item => !query || [item.name, item.goal, item.mode, item.status,
     item.id, item.checkpointSummary, item.campaignStatus, item.campaignMessage]
     .some(value => value.toLowerCase().includes(query)));
+  const focused = document.activeElement;
+  const focusedCard = focused?.closest<HTMLElement>(".dashboard-card");
+  const focusedView = focused?.getAttribute("data-view");
+  const clearing = focused?.matches(".dashboard-empty button");
+  const total = dashboardItems.length;
+  const open = dashboardItems.filter(item => item.status === "open").length;
+  const running = dashboardItems.reduce((sum, item) => sum + item.running, 0);
+  const planners = dashboardItems.filter(item => item.plannerRunning).length;
+  const findings = dashboardItems.reduce((sum, item) => sum + item.findings, 0);
+  if (query) {
+    dashboardSummary.textContent = `Showing ${items.length} of ${total} task${total === 1 ? "" : "s"}`;
+  } else {
+    const summary = document.createDocumentFragment();
+    for (const [value, label] of [
+      [total, total === 1 ? "task" : "tasks"], [open, "open"],
+      [planners, planners === 1 ? "planner running" : "planners running"],
+      [running, running === 1 ? "worker intent running" : "worker intents running"],
+      [findings, findings === 1 ? "confirmed finding" : "confirmed findings"],
+    ] as const) {
+      const item = document.createElement("span");
+      const number = document.createElement("strong");
+      number.textContent = String(value);
+      item.append(number, ` ${label}`);
+      summary.append(item);
+    }
+    if (dashboardSummary.textContent !== summary.textContent) dashboardSummary.replaceChildren(summary);
+  }
   dashboardTasks.replaceChildren();
   if (!items.length) {
     const empty = document.createElement("p");
     empty.className = "dashboard-empty";
-    empty.textContent = dashboardItems.length ? "No tasks match this search." : "No tasks yet. Open Model settings to create a paused task.";
+    empty.textContent = query ? "No tasks match your search." : "No tasks yet. Open Model settings to create a paused task.";
+    if (query) {
+      const clear = document.createElement("button");
+      clear.type = "button";
+      clear.className = "secondary";
+      clear.textContent = "Clear search";
+      clear.addEventListener("click", () => {
+        dashboardSearch.value = "";
+        renderDashboard();
+        dashboardSearch.focus();
+      });
+      empty.append(clear);
+    }
     dashboardTasks.append(empty);
+    if (clearing) empty.querySelector("button")?.focus({ preventScroll: true });
+    if (focusedCard) dashboardSearch.focus({ preventScroll: true });
     return;
   }
   for (const task of items) {
     const card = document.createElement("article");
     card.className = "dashboard-card";
     card.dataset.status = task.status;
+    card.dataset.taskId = task.id;
     const head = document.createElement("div");
     head.className = "dashboard-card-head";
     const title = document.createElement("h3");
@@ -542,12 +495,13 @@ function renderDashboard(): void {
     head.append(title, status);
     const goal = document.createElement("p");
     goal.className = "dashboard-card-goal";
-    goal.textContent = task.goal || "No goal recorded.";
+    goal.textContent = task.goal;
     goal.title = task.goal;
     const meta = document.createElement("div");
     meta.className = "dashboard-card-meta";
     for (const label of [`#${task.id}`, task.mode, `Campaign ${task.campaignStatus.replaceAll("_", " ")}`,
       `Planner ${task.plannerModel}`, `Workers ${task.workerModel}`]) {
+      if (!label.trim()) continue;
       const chip = document.createElement("span");
       chip.textContent = label;
       meta.append(chip);
@@ -639,13 +593,24 @@ function renderDashboard(): void {
     }
     const hasCurrentWork = task.campaignStatus !== "not_started" || task.plannerRunning
       || Boolean(task.plannerAttention) || task.activeIntents.length > 0;
-    card.append(head);
-    if (hasCurrentWork) card.append(current);
-    if (task.checkpointSummary) card.append(checkpoint);
-    if (!hasCurrentWork && !task.checkpointSummary) card.append(current);
-    card.append(goal, meta, stats, actions);
+    const body = document.createElement("div");
+    body.className = "dashboard-card-body";
+    body.append(head);
+    if (task.goal) body.append(goal);
+    if (hasCurrentWork || !task.checkpointSummary) body.append(current);
+    if (task.checkpointSummary) body.append(checkpoint);
+    body.append(meta);
+    const footer = document.createElement("div");
+    footer.className = "dashboard-card-footer";
+    footer.append(stats, actions);
+    card.append(body, footer);
     dashboardTasks.append(card);
+    if (focusedCard?.dataset.taskId === task.id) {
+      const sameAction = Array.from(actions.children).find(action => action.getAttribute("data-view") === focusedView);
+      if (sameAction instanceof HTMLButtonElement) sameAction.focus({ preventScroll: true });
+    }
   }
+  if ((focusedCard || clearing) && document.activeElement === document.body) dashboardSearch.focus({ preventScroll: true });
 }
 
 async function refreshDashboard(force = false): Promise<void> {
@@ -660,41 +625,37 @@ async function refreshDashboard(force = false): Promise<void> {
       dashboardItems = items;
       renderDashboard();
     }
-    stateElement.textContent = "All local tasks · live";
-    stateElement.classList.remove("error");
+    const label = readOnlyLabel || "Local tasks · live";
+    if (stateElement.textContent !== label) stateElement.textContent = label;
+    stateElement.classList.remove("error", "paused");
+    dashboardError.hidden = true;
+    dashboardSummary.hidden = false;
     summaryElement.textContent = `Dashboard · ${items.length} task${items.length === 1 ? "" : "s"}`;
   } catch (error) {
     if (activeTab !== "dashboard") return;
     const message = error instanceof Error ? error.message : "Unable to load tasks.";
-    stateElement.textContent = "Dashboard unavailable";
+    if (!stateElement.classList.contains("error")) stateElement.textContent = "Dashboard unavailable";
     stateElement.classList.add("error");
-    dashboardSummary.textContent = message;
+    showDashboardError(message);
   } finally { dashboardLoading = false; }
 }
 
+function showDashboardError(message: string): void {
+  dashboardSummary.hidden = !dashboardSignature;
+  const detail = dashboardSignature ? `Showing the last available tasks. ${message}` : message;
+  if (dashboardError.textContent !== detail) dashboardError.textContent = detail;
+  dashboardError.hidden = false;
+}
+
 async function showDashboard(): Promise<void> {
-  showDashboardArea();
+  showArea("dashboard");
+  stateElement.textContent = readOnlyLabel || "Loading tasks…";
   await refreshDashboard(true);
 }
 
 async function showSettings(): Promise<void> {
-  activeTab = "settings";
-  clearFindingLineage();
-  appShell.classList.add("settings-view");
-  appShell.classList.remove("findings-view");
-  appShell.classList.remove("activity-view");
-  appShell.classList.remove("dashboard-view");
-  dashboardArea.hidden = true;
-  graphArea.hidden = true;
-  findingsArea.hidden = true;
-  activityArea.hidden = true;
-  knowledgeArea.hidden = true;
-  settingsArea.hidden = false;
-  searchLabel.hidden = true;
-  fitButton.hidden = true;
-  refreshButton.hidden = true;
-  truncationElement.hidden = true;
-  updateTabs();
+  showArea("settings");
+  stateElement.textContent = readOnlyLabel || "Model settings";
   summaryElement.textContent = `Model settings · ${taskId ? `task #${taskId}` : "choose or create a task"}`;
   await settingsPanel.show(taskId);
 }
@@ -981,7 +942,7 @@ function renderActivity(entries: ActivityEntry[]): void {
   clearRenderedGraph();
   activityEntries = entries;
   activitySearch.disabled = false;
-  stateElement.textContent = "Local task activity · read only";
+  stateElement.textContent = readOnlyLabel || "Local task activity · read only";
   stateElement.classList.remove("error", "paused");
   truncationElement.hidden = true;
   drawActivityList();
@@ -1047,7 +1008,6 @@ function draw(data: GraphSnapshot): void {
   snapshot = data;
   mode = data.kind;
   graphArea.classList.toggle("coverage-mode", data.kind === "coverage");
-  updateTabs();
   stateElement.textContent = statusText(data);
   stateElement.classList.toggle("paused", data.paused === true || data.taskStatus.toLowerCase() === "paused");
   stateElement.classList.remove("error");
@@ -1205,18 +1165,16 @@ function finishPendingLoad(): void {
 async function load(selectedView: ViewMode): Promise<void> {
   const selectedMode: GraphKind = selectedView === "coverage" ? "coverage" : "exploration";
   mode = selectedMode;
+  showArea(selectedView);
   if (selectedView === "activity") {
-    showActivityArea();
     activityEntries = [];
     activitySearch.disabled = true;
     activityList.replaceChildren(findingElement("p", "activity-empty", "Loading activity…"));
     activityCount.textContent = "Reading the latest task events…";
   } else if (selectedView === "findings") {
-    showFindingsArea();
-    clearFindingLineage();
     findingsList.replaceChildren(findingElement("p", "finding-empty", "Loading findings…"));
     findingsCount.textContent = "Reading the selected exploration graph…";
-  } else showGraphArea(selectedMode);
+  }
   if (snapshot && snapshot.kind !== selectedMode) clearRenderedGraph();
   if (pending) {
     queuedMode = selectedView;
@@ -1402,7 +1360,7 @@ findingsTab.addEventListener("click", () => { void load("findings"); });
 activityTab.addEventListener("click", () => { void load("activity"); });
 knowledgeTab.addEventListener("click", showKnowledgeArea);
 settingsTab.addEventListener("click", () => { void showSettings(); });
-document.querySelector<HTMLButtonElement>("#refresh")!.addEventListener("click", () => {
+refreshButton.addEventListener("click", () => {
   if (activeTab === "dashboard") void refreshDashboard(true);
   else if (activeTab === "knowledge") void refreshKnowledge();
   else void load(activeTab === "findings" || activeTab === "activity" ? activeTab : mode);
@@ -1442,33 +1400,35 @@ knowledgeForm.addEventListener("submit", event => { void (async () => {
     knowledgeStatus.textContent = error instanceof Error ? error.message : "Could not save lesson.";
   } finally { submit.disabled = false; }
 })(); });
-if (offlineMode && !previewMode) document.querySelector<HTMLButtonElement>("#refresh")!.textContent = "Redraw";
+if (offlineMode && !previewMode) {
+  refreshButton.title = "Redraw";
+  refreshButton.querySelector("span")!.textContent = refreshButton.title;
+}
 document.querySelector<HTMLButtonElement>("#fit")!.addEventListener("click", () => {
   if (mode === "exploration") fitExploration?.();
   else graph?.fit(undefined, 34);
 });
+if (demoMode || offlineMode || previewMode) {
+  fullscreenButton.hidden = !document.fullscreenEnabled;
+  document.addEventListener("fullscreenchange", () => setDisplayMode(Boolean(document.fullscreenElement)));
+}
 fullscreenButton.addEventListener("click", async () => {
-  const fullscreen = !appShell.classList.contains("fullscreen");
-  if (demoMode || offlineMode) {
-    setDisplayMode(fullscreen);
-    return;
-  }
-  const target = fullscreen ? "fullscreen" : "inline";
-  const host = app.getHostContext();
-  if (host?.availableDisplayModes && !host.availableDisplayModes.includes(target)) {
-    stateElement.textContent = "Fullscreen unavailable in this host · read only";
-    return;
-  }
   try {
-    const result = await app.requestDisplayMode({ mode: target });
+    if (demoMode || offlineMode || previewMode) {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+      return;
+    }
+    const mode = appShell.classList.contains("fullscreen") ? "inline" : "fullscreen";
+    const result = await app.requestDisplayMode({ mode });
     setDisplayMode(result.mode === "fullscreen");
   } catch {
-    stateElement.textContent = "Fullscreen unavailable in this host · read only";
+    stateElement.textContent = "Fullscreen unavailable in this view";
   }
 });
 document.querySelector<HTMLButtonElement>("#close-details")!.addEventListener("click", () => { detailsElement.hidden = true; });
 searchElement.addEventListener("input", applySearch);
-dashboardSearch.addEventListener("input", renderDashboard);
+dashboardSearch.addEventListener("input", () => { if (dashboardSignature) renderDashboard(); });
 activitySearch.addEventListener("input", drawActivityList);
 
 app.ontoolinput = (input) => {
@@ -1492,10 +1452,14 @@ app.ontoolresult = (result) => {
     else showGraphError(error, "Graph unavailable · read only", "Unable to load graph.");
   }
 };
-app.onhostcontextchanged = (context) => {
-  if (context.theme) applyDocumentTheme(context.theme);
+function syncAppearance(): void {
+  const context = app.getHostContext() ?? {};
+  applyHostAppearance(context);
   if (context.displayMode) setDisplayMode(context.displayMode === "fullscreen");
-};
+  const target = context.displayMode === "fullscreen" ? "inline" : "fullscreen";
+  fullscreenButton.hidden = !context.availableDisplayModes?.includes(target);
+}
+app.onhostcontextchanged = syncAppearance;
 app.onteardown = async () => {
   liveClosed = true;
   if (liveTimer !== undefined) window.clearTimeout(liveTimer);
@@ -1527,8 +1491,7 @@ if (previewMode) {
   if (offlineError) {
     stateElement.textContent = "Offline graph unavailable · read only";
     stateElement.classList.add("error");
-    emptyElement.textContent = offlineError;
-    emptyElement.hidden = false;
+    showDashboardError(offlineError);
   }
 } else if (demoMode) {
   taskId = "demo-1";
@@ -1538,10 +1501,14 @@ if (previewMode) {
   else if (initialView === "exploration" || initialView === "coverage") void load(initialView);
   else void showDashboard();
 } else {
-  void app.connect().then(() => { void showDashboard(); scheduleLive(); }).catch((error) => {
+  fullscreenButton.hidden = true;
+  void app.connect().then(() => {
+    syncAppearance();
+    void showDashboard();
+    scheduleLive();
+  }).catch((error) => {
     stateElement.textContent = "View disconnected";
     stateElement.classList.add("error");
-    emptyElement.textContent = error instanceof Error ? error.message : "Could not connect to host.";
-    emptyElement.hidden = false;
+    showDashboardError(error instanceof Error ? error.message : "Could not connect to host.");
   });
 }

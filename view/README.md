@@ -10,9 +10,11 @@ npm test
 npm run build
 ```
 
-The build produces one self-contained `dist/mcp-app.html`. The build script sets a project-local temporary directory to avoid a Windows temporary-file cleanup failure observed with Vite. Package this HTML with `THIRD_PARTY_NOTICES.md` and `licenses/`; do not package `node_modules/`.
+The build produces two self-contained views, `dist/mcp-app.html` and `dist/knowledge-app.html`. The build script uses a project-local temporary directory on Windows. Package both HTML files with `THIRD_PARTY_NOTICES.md` and `licenses/`. Exclude `node_modules/`.
 
-For visual review without an MCP host, run `npm run preview` and open `http://127.0.0.1:5173/mcp-app.html?demo=1`. The banner reads **Synthetic demo** and uses `src/demo-fixtures.ts`; this mode makes no MCP or HTTP calls. Add `&digest=1` to inspect active digest folding, `&fold=1` to inspect an asset group over 20 children, or `&capped=1` to inspect the snapshot limit banner. Do not use demo mode as evidence of a live task.
+On wide screens, use the Left and Right arrow keys to move between tabs. Home and End move to the first and last tab. Press Enter or Space to open the focused view. At 800 pixels or narrower, the view picker lists the same destinations. Task search shows the number of matches. **Clear search** returns focus to the search field when there are no matches.
+
+For visual review without an MCP host, run `npm run preview` and open `http://127.0.0.1:5173/mcp-app.html?demo=1` or `http://127.0.0.1:5173/knowledge-app.html?demo=1`. Both views label the sample data **Synthetic demo · read only**. The dashboard uses `src/demo-fixtures.ts`. Add `&digest=1` to inspect active digest folding, `&fold=1` to inspect an asset group over 20 children, or `&capped=1` to inspect the snapshot limit banner. Do not use demo mode as evidence of a live task.
 
 ## Saved graph for Codex
 

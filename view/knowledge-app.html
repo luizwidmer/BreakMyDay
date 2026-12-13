@@ -8,13 +8,13 @@
   <body>
     <main class="app-shell knowledge-standalone">
       <header class="topbar">
-        <div><div class="eyebrow">BREAKMYDAY WORKBENCH</div><h1>Knowledge library</h1></div>
-        <div id="knowledge-connection" class="state">Connecting to shared memory…</div>
+        <h1 class="brand">BreakMyDay</h1>
+        <div id="knowledge-connection" class="state" role="status">Connecting…</div>
       </header>
       <section class="knowledge-area" aria-label="Shared research knowledge">
         <div class="knowledge-heading"><div>
           <div class="eyebrow">ACROSS ALL TASKS</div>
-          <h2>Research knowledge</h2>
+          <h2>Knowledge library</h2>
           <p>Short, source-linked lessons available to any BreakMyDay planner or worker when relevant. A lesson never grants testing permission or proves another target is vulnerable.</p>
         </div></div>
         <div class="knowledge-search-row">
@@ -23,7 +23,7 @@
           <button id="knowledge-refresh" type="button" class="secondary">Refresh</button>
         </div>
         <p id="knowledge-status" role="status" aria-live="polite">Loading shared knowledge…</p>
-        <div id="knowledge-list" class="knowledge-list" aria-live="polite"></div>
+        <div id="knowledge-list" class="knowledge-list"></div>
         <details class="knowledge-add">
           <summary>Add a shareable lesson</summary>
           <form id="knowledge-form">

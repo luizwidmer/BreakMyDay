@@ -1,8 +1,10 @@
-import { App, applyDocumentTheme } from "@modelcontextprotocol/ext-apps";
+import { App } from "@modelcontextprotocol/ext-apps";
+import { applyHostAppearance } from "./appearance.ts";
 import { parseKnowledgeResult, type KnowledgeEntry } from "./knowledge-data.ts";
 import "./style.css";
 
-const app = new App({ name: "BreakMyDay Knowledge", version: "0.7.28" });
+const app = new App({ name: "BreakMyDay Knowledge", version: "0.7.28" },
+  { availableDisplayModes: ["inline", "fullscreen"] });
 const demo = new URLSearchParams(window.location.search).get("demo") === "1";
 const connection = document.querySelector<HTMLElement>("#knowledge-connection")!;
 const status = document.querySelector<HTMLElement>("#knowledge-status")!;
@@ -37,7 +39,7 @@ function render(entries: KnowledgeEntry[]): void {
   count.textContent = `${entries.length} lesson${entries.length === 1 ? "" : "s"} shown`;
   if (!entries.length) {
     const empty = document.createElement("p");
-    empty.textContent = "No matching lessons. Search another boundary or add a source-linked lesson below.";
+    empty.textContent = filtered ? "No lessons match your search." : "No lessons yet.";
     list.append(empty);
   }
   for (const entry of entries) {
@@ -132,7 +134,7 @@ form.addEventListener("submit", event => { void (async () => {
   } finally { submit.disabled = false; }
 })(); });
 
-app.onhostcontextchanged = context => { if (context.theme) applyDocumentTheme(context.theme); };
+app.onhostcontextchanged = () => applyHostAppearance(app.getHostContext() ?? {});
 app.ontoolresult = result => { try { render(parseKnowledgeResult(result)); } catch { /* other tool result */ } };
 app.onteardown = async () => {
   closed = true;
@@ -141,11 +143,12 @@ app.onteardown = async () => {
 };
 
 if (demo) {
-  connection.textContent = "Synthetic preview · read only";
+  connection.textContent = "Synthetic demo · read only";
   form.closest("details")!.hidden = true;
   render(demoEntries);
 } else {
   void app.connect().then(() => {
+    applyHostAppearance(app.getHostContext() ?? {});
     void refresh();
     refreshTimer = window.setInterval(() => { if (!closed && !document.hidden) void refresh(); }, 15000);
   }).catch(error => {
