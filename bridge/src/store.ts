@@ -312,6 +312,7 @@ CREATE TABLE IF NOT EXISTS campaigns (
   workspace_dir TEXT NOT NULL,
   planner_effort TEXT,
   worker_effort TEXT,
+  hypothesis_renewals INTEGER NOT NULL DEFAULT 0,
   format_retries INTEGER NOT NULL DEFAULT 0,
   last_message TEXT NOT NULL,
   created_at TEXT NOT NULL,
@@ -398,6 +399,9 @@ export class GraphStore {
       this.db.exec('ALTER TABLE campaign_jobs ADD COLUMN prompt_chars INTEGER');
     }
     const campaignColumns = this.db.prepare('PRAGMA table_info(campaigns)').all();
+    if (!campaignColumns.some(column => column.name === 'hypothesis_renewals')) {
+      this.db.exec('ALTER TABLE campaigns ADD COLUMN hypothesis_renewals INTEGER NOT NULL DEFAULT 0');
+    }
     if (!campaignColumns.some(column => column.name === 'format_retries')) {
       this.db.exec('ALTER TABLE campaigns ADD COLUMN format_retries INTEGER NOT NULL DEFAULT 0');
     }
@@ -451,13 +455,14 @@ export class GraphStore {
       if (task.status !== 'open') throw new Error('task must be open before campaign starts');
       const now = this.now();
       this.db.prepare(`INSERT INTO campaigns(task_id,status,scope_summary,planner_prompt,workspace_dir,
-        planner_effort,worker_effort,format_retries,last_message,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)
+        planner_effort,worker_effort,hypothesis_renewals,format_retries,last_message,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT(task_id) DO UPDATE SET status='running',scope_summary=excluded.scope_summary,
         planner_prompt=excluded.planner_prompt,workspace_dir=excluded.workspace_dir,
-        planner_effort=excluded.planner_effort,worker_effort=excluded.worker_effort,format_retries=0,
+        planner_effort=excluded.planner_effort,worker_effort=excluded.worker_effort,
+        hypothesis_renewals=0,format_retries=0,
         last_message=excluded.last_message,updated_at=excluded.updated_at`)
         .run(taskId, 'running', scope, prompt, workspace, input.planner_effort ?? null,
-          input.worker_effort ?? null, 0, 'Planner is managing the worker queue.', now, now);
+          input.worker_effort ?? null, 0, 0, 'Planner is managing the worker queue.', now, now);
       this.activity(taskId, 'campaign_started', 'Autonomous planner campaign started with Approve for me',
         { actor: 'BreakMyDay campaign', provenance: 'explicit campaign start' });
       return this.getCampaign(taskId)!;
@@ -482,6 +487,12 @@ export class GraphStore {
     const taskId = positiveId(taskIdInput, 'task_id');
     if (!Number.isSafeInteger(count) || count < 0 || count > 3) throw new Error('invalid campaign retry count');
     this.db.prepare('UPDATE campaigns SET format_retries=?,updated_at=? WHERE task_id=?')
+      .run(count, this.now(), taskId);
+  }
+  setCampaignHypothesisRenewals(taskIdInput: string | number, count: number): void {
+    const taskId = positiveId(taskIdInput, 'task_id');
+    if (!Number.isSafeInteger(count) || count < 0 || count > 3) throw new Error('invalid hypothesis renewal count');
+    this.db.prepare('UPDATE campaigns SET hypothesis_renewals=?,updated_at=? WHERE task_id=?')
       .run(count, this.now(), taskId);
   }
   interruptRunningCampaigns(): void {

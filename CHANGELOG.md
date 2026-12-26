@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.35 — 2026-12-25
+
+- Give the planner three distinct hypothesis renewal lenses when no bounded
+  assignment is ready. Persist the renewal count and require a concrete gate
+  for `NO_AUTHORIZED_ROUTE` before asking for new authorization or source.
+- Retry transient planner network, timeout, and rate-limit failures with
+  10/20/40-second backoff. Authentication and other terminal failures stop.
+- Remove a duplicated planner instruction paragraph from each campaign turn.
+  The normal turn contains 315 fewer static prompt characters after the new
+  packet contract is included; billed token savings have not been measured.
+- Report the installed package version in both MCP servers and verify that
+  Health matches the package manifest during the installation smoke check.
+
 ## 0.7.32 — 2026-12-05
 
 - Add a task level Lean / Balanced / Detailed context selector to the MCP App.

@@ -29,18 +29,26 @@ const candidate = z.object({
   candidate_summary: z.string().min(10).max(1200),
   evidence_path: z.string().min(1).max(1024),
 }).strict();
+const renewHypotheses = z.object({
+  decision: z.literal('RENEW_HYPOTHESES'),
+  rationale: z.string().min(10).max(1200),
+  pivot: z.string().min(10).max(300),
+}).strict();
 const noRoute = z.object({
   decision: z.literal('NO_AUTHORIZED_ROUTE'),
+  gate: z.enum(['program_stop', 'missing_authority', 'required_source_unavailable']),
   rationale: z.string().min(10).max(1200),
 }).strict();
 
-export const plannerPacketSchema = z.discriminatedUnion('decision', [nextIntents, candidate, noRoute]);
+export const plannerPacketSchema = z.discriminatedUnion('decision',
+  [nextIntents, candidate, renewHypotheses, noRoute]);
 export type PlannerPacket = z.infer<typeof plannerPacketSchema>;
 
 export const PLANNER_PACKET_INSTRUCTIONS = `Return ONLY one JSON object, with no markdown or surrounding prose. Use one of these decisions:
 NEXT_INTENTS: {"decision":"NEXT_INTENTS","rationale":"why these independent tasks matter","intents":[{"summary":"short title","parent_node_ids":["existing graph node ID"],"parent_reason":"how these prior observations or intents motivate this next step","attacker_objective":"protected effect sought","foothold":"low-privilege starting position","controlled_artifact":"input or state the actor controls","consumer":"component that reads it","protected_effect":"specific unauthorized result","completion_criterion":"finite condition that ends this worker task","falsifier":"result that closes the path","prior_difference":"how this differs from earlier attempts","worker_prompt":"exact bounded instruction to send to this worker"}],"backlog":["optional later idea"]}. Use actual numeric IDs from the supplied graph context or task graph. The first independent intents may cite the goal. After observations exist, every follow-up must cite at least one existing fact, intent, or hint that motivates the next step; explain the link in parent_reason. Compare each proposal with earlier intent footholds, consumers, completion criteria, and result limits across the graph, not just its parent fact or title. In prior_difference, name the specific prior node and the new actor, authority condition, source, or evidence that changes the test; rewording the same unresolved question is a duplicate. Never invent an ID or claim that a negative result proves an exploit path. Include only currently ready, independent intents; put dependent steps in backlog. Give enough justified intents to use available worker slots when possible, without filler.
 CANDIDATE_FOR_LEAD_REVIEW: {"decision":"CANDIDATE_FOR_LEAD_REVIEW","rationale":"why review is needed","candidate_summary":"precise observed claim and limit","evidence_path":"local original proof path"}. This never declares a finding.
-NO_AUTHORIZED_ROUTE: {"decision":"NO_AUTHORIZED_ROUTE","rationale":"specific program stop, missing authority, or unavailable required source"}. A negative screen or lack of current leads is not a campaign stop: generate a fresh set of distinct attacker-outcome hypotheses from authorized available sources, map different trust boundaries or first-party CVE mechanisms, and return bounded source-review intents. If all remaining ideas repeat already screened paths or need unavailable material, name that exact input gate in NO_AUTHORIZED_ROUTE; the campaign stays open for new material. Do not repeat a falsified path or invent filler. Do not dispatch workers yourself. The lead chat checks scope and evidence, then the bridge copies your worker_prompt values to workers without rewriting the tasks.`;
+RENEW_HYPOTHESES: {"decision":"RENEW_HYPOTHESES","rationale":"which current paths were exhausted","pivot":"a distinct attacker, feature, or trust boundary to investigate next"}. Use only when no independent bounded assignment is ready; the bridge will give you a fresh planning turn with a different lens. A negative screen or lack of current leads calls for new authorized hypotheses, not a campaign stop.
+NO_AUTHORIZED_ROUTE: {"decision":"NO_AUTHORIZED_ROUTE","gate":"required_source_unavailable","rationale":"the exact program rule, missing permission, or required unavailable source"}. Choose gate from program_stop, missing_authority, or required_source_unavailable. Use only for a concrete gate that prevents further authorized research. An exhausted hypothesis family is not such a gate. Do not repeat a falsified path or invent filler. Do not dispatch workers yourself. The bridge copies your worker_prompt values to workers without rewriting the tasks.`;
 
 export function parsePlannerPacket(snapshot: Record<string, unknown>, taskId: string): {
   packet: PlannerPacket; packet_sha256: string; job_id: string;

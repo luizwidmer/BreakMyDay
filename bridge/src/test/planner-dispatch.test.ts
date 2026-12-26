@@ -237,6 +237,14 @@ test('planner context keeps a bounded index of old decisions alongside recent re
 test('planner packet rejects prose, review candidates, and stale free-slot counts', async () => {
   assert.throws(() => parsePlannerPacket({ task_id: '1', role: 'planner', status: 'completed',
     job_id: 'p', final_summary: 'Here is my plan' }, '1'), /JSON packet/);
+  assert.throws(() => parsePlannerPacket({ task_id: '1', role: 'planner', status: 'completed',
+    job_id: 'p', final_summary: JSON.stringify({ decision: 'NO_AUTHORIZED_ROUTE',
+      rationale: 'The current synthetic lead family was exhausted.' }) }, '1'),
+  /planner packet is invalid: gate/);
+  assert.equal(parsePlannerPacket({ task_id: '1', role: 'planner', status: 'completed',
+    job_id: 'p', final_summary: JSON.stringify({ decision: 'NO_AUTHORIZED_ROUTE',
+      gate: 'required_source_unavailable', rationale: 'The required synthetic source is unavailable.' }) }, '1')
+    .packet.decision, 'NO_AUTHORIZED_ROUTE');
   const { parent_node_ids: _omitted, ...orphan } = first;
   assert.throws(() => parsePlannerPacket({ task_id: '1', role: 'planner', status: 'completed',
     job_id: 'p', final_summary: JSON.stringify({ decision: 'NEXT_INTENTS',

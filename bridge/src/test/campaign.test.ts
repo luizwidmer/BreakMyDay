@@ -92,6 +92,8 @@ test('daemon campaign dispatches planner packet, ingests worker hint, replans, a
       planner_effort: 'high', worker_effort: 'max' });
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(launches.length, 1);
+    assert.equal(launches[0].prompt, 'Find the smallest synthetic authority handoff.',
+      'stable planner instructions stay in the Codex developer message');
     assert.equal(launches[0].reasoning_effort, 'high');
     const planner1 = jobs.get('planner-1')!;
     planner1.status = 'completed';
@@ -229,6 +231,105 @@ test('nearby worker completions share one planner turn', async () => {
   }
 });
 
+test('planner renews distinct hypotheses before requesting new input', async () => {
+  const store = new GraphStore(':memory:');
+  try {
+    const meta = { actor: 'test', provenance: 'synthetic renewal fixture' };
+    const task = store.createTask({ name: 'Renewal fixture', description: 'Owned local source only',
+      goal: 'Find a synthetic authority handoff', mode: 'offline',
+      planner_model: 'gpt-6-sol', worker_model: 'gpt-6-luna', ...meta });
+    const taskId = String(task.id);
+    store.setTaskStatus({ task_id: taskId, status: 'open', reason: 'synthetic review',
+      expected_version: Number(task.version), ...meta });
+    const jobs = new Map<string, Record<string, unknown>>();
+    const launches: Array<Record<string, unknown>> = [];
+    const runtime = {
+      status: (jobId: string) => jobs.get(jobId)!,
+      cancel: (jobId: string) => jobs.get(jobId)!,
+      capacity: () => ({ max_parallel_workers: 2, active_workers: 0, available_slots: 2 }),
+      launch: async () => { throw new Error('external route not expected'); },
+      launchOpenAI: async (input: Record<string, unknown>) => {
+        launches.push(input);
+        const job = { ...input, job_id: `planner-${launches.length}`, status: 'running', task_id: taskId };
+        jobs.set(String(job.job_id), job);
+        return job;
+      },
+    };
+    const controller = new CampaignController(store, runtime, {} as PlannerDispatch);
+    controller.start({ task_id: taskId, workspace_dir: process.cwd(),
+      scope_summary: 'Only owned synthetic source files; no target requests.',
+      planner_prompt: 'Find a bounded synthetic authority handoff.' });
+    await new Promise(resolve => setImmediate(resolve));
+    for (let round = 1; round <= 4; round++) {
+      const planner = jobs.get(`planner-${round}`)!;
+      planner.status = 'completed';
+      planner.final_summary = JSON.stringify({ decision: 'RENEW_HYPOTHESES',
+        rationale: `Synthetic path family ${round} yielded no ready independent assignment.`,
+        pivot: `Inspect a distinct synthetic trust boundary ${round}.` });
+      await controller.tick();
+      if (round < 4) {
+        assert.equal(controller.status(taskId).status, 'running');
+        assert.equal(controller.status(taskId).hypothesis_renewals, round);
+        await controller.tick();
+        assert.equal(launches.length, round + 1);
+        assert.match(String(launches[round].prompt), /New lens:/);
+        assert.match(String(launches[round].prompt), /distinct synthetic trust boundary/);
+      }
+    }
+    assert.equal(controller.status(taskId).status, 'needs_input');
+    assert.equal(launches.length, 4, 'repeated empty planning does not burn unlimited turns');
+    controller.close();
+  } finally { store.close(); }
+});
+
+test('planner retries a transient network failure with backoff but stops on authentication failure', async () => {
+  const store = new GraphStore(':memory:');
+  try {
+    const meta = { actor: 'test', provenance: 'synthetic retry fixture' };
+    const task = store.createTask({ name: 'Retry fixture', description: 'Owned local source only',
+      goal: 'Review one local handoff', mode: 'offline',
+      planner_model: 'gpt-6-sol', worker_model: 'gpt-6-luna', ...meta });
+    const taskId = String(task.id);
+    store.setTaskStatus({ task_id: taskId, status: 'open', reason: 'synthetic review',
+      expected_version: Number(task.version), ...meta });
+    const jobs = new Map<string, Record<string, unknown>>();
+    let launches = 0;
+    const runtime = {
+      status: (jobId: string) => jobs.get(jobId)!,
+      cancel: (jobId: string) => jobs.get(jobId)!,
+      capacity: () => ({ max_parallel_workers: 2, active_workers: 0, available_slots: 2 }),
+      launch: async () => { throw new Error('external route not expected'); },
+      launchOpenAI: async (input: Record<string, unknown>) => {
+        const job = { ...input, job_id: `planner-${++launches}`, status: 'running', task_id: taskId };
+        jobs.set(String(job.job_id), job);
+        return job;
+      },
+    };
+    let now = 1000;
+    const controller = new CampaignController(store, runtime, {} as PlannerDispatch, () => now);
+    controller.start({ task_id: taskId, workspace_dir: process.cwd(),
+      scope_summary: 'Only owned synthetic source files; no target requests.',
+      planner_prompt: 'Review one bounded synthetic source path.' });
+    await new Promise(resolve => setImmediate(resolve));
+    const first = jobs.get('planner-1')!;
+    first.status = 'failed';
+    first.error = 'Codex provider network connection failed';
+    await controller.tick();
+    assert.equal(controller.status(taskId).status, 'running');
+    await controller.tick();
+    assert.equal(launches, 1, 'a transient failure does not trigger an immediate retry');
+    now += 10_000;
+    await controller.tick();
+    assert.equal(launches, 2);
+    const second = jobs.get('planner-2')!;
+    second.status = 'failed';
+    second.error = 'Provider authentication failed';
+    await controller.tick();
+    assert.equal(controller.status(taskId).status, 'error');
+    controller.close();
+  } finally { store.close(); }
+});
+
 test('campaign survives storage reopen as interrupted, never auto-resuming lost jobs', () => {
   const dir = mkdtempSync(join(process.cwd(), '.test-tmp-campaign-restart-'));
   const path = join(dir, 'state.sqlite');
@@ -243,10 +344,12 @@ test('campaign survives storage reopen as interrupted, never auto-resuming lost 
     store.saveCampaign({ task_id: String(task.id),
       scope_summary: 'Only the local synthetic fixture; no network requests.',
       planner_prompt: 'Choose a bounded synthetic fixture check.', workspace_dir: dir });
+    store.setCampaignHypothesisRenewals(String(task.id), 2);
     store.close();
     const reopened = new GraphStore(path);
     reopened.interruptRunningCampaigns();
     assert.equal(reopened.getCampaign(String(task.id))?.status, 'interrupted');
+    assert.equal(reopened.getCampaign(String(task.id))?.hypothesis_renewals, 2);
     assert.equal(reopened.listRunningCampaigns().length, 0);
     reopened.close();
   } finally { removeFixture(dir); }

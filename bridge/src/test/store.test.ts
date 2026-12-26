@@ -40,6 +40,28 @@ test('task creation is paused metadata with the initial exploration graph', () =
   reopened.close();
 });
 
+test('older campaign databases gain a persistent hypothesis renewal counter', () => {
+  const { path, store } = fixture();
+  const task = store.createTask({ name: 'Migration', description: 'Synthetic local source',
+    goal: 'Review a bounded source path', mode: 'offline', ...meta });
+  store.setTaskStatus({ task_id: String(task.id), status: 'open', reason: 'synthetic review',
+    expected_version: Number(task.version), ...meta });
+  store.saveCampaign({ task_id: String(task.id),
+    scope_summary: 'Only local synthetic source files; no network.',
+    planner_prompt: 'Review one bounded source path.', workspace_dir: process.cwd() });
+  store.close();
+  const oldDb = new DatabaseSync(path);
+  oldDb.exec('ALTER TABLE campaigns DROP COLUMN hypothesis_renewals');
+  oldDb.close();
+  const reopened = new GraphStore(path);
+  assert.equal(reopened.getCampaign(String(task.id))?.hypothesis_renewals, 0);
+  reopened.setCampaignHypothesisRenewals(String(task.id), 2);
+  reopened.close();
+  const persisted = new GraphStore(path);
+  assert.equal(persisted.getCampaign(String(task.id))?.hypothesis_renewals, 2);
+  persisted.close();
+});
+
 test('worker parallelism is persisted, bounded, and versioned', () => {
   const { path, store } = fixture();
   const task = store.createTask({ name: 'Parallel', description: 'Synthetic', goal: 'Independent intents',

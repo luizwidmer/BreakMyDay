@@ -26,6 +26,7 @@ export class CampaignController {
   private timer: NodeJS.Timeout | undefined;
   private ticking = false;
   private completionBatches = new Map<string, { first: number; last: number }>();
+  private plannerRetries = new Map<string, { attempts: number; nextAt: number }>();
   constructor(private readonly store: GraphStore, private readonly workers: Runtime,
     private readonly dispatch: PlannerDispatch, private readonly now: () => number = Date.now) {}
 
@@ -69,6 +70,7 @@ export class CampaignController {
     }
     const campaign = this.store.saveCampaign(input);
     this.completionBatches.delete(input.task_id);
+    this.plannerRetries.delete(input.task_id);
     queueMicrotask(() => { void this.tick(); });
     return campaign;
   }
@@ -77,6 +79,7 @@ export class CampaignController {
     const campaign = this.store.getCampaign(taskId);
     if (!campaign) throw new Error('campaign not found');
     this.completionBatches.delete(taskId);
+    this.plannerRetries.delete(taskId);
     const paused = this.store.setCampaignState(taskId, 'paused', reason);
     if (!stopRunning) return { ...paused, interrupted_jobs: 0, interruption_failures: 0 };
     let interrupted = 0;
@@ -168,6 +171,25 @@ export class CampaignController {
         `Candidate requires original-proof review: ${parsed.packet.candidate_summary.slice(0, 700)}. Evidence: ${parsed.packet.evidence_path.slice(0, 350)}`);
       return;
     }
+    if (parsed.packet.decision === 'RENEW_HYPOTHESES') {
+      this.store.setCampaignFormatRetries(taskId, 0);
+      if (Number(this.workers.capacity(taskId).active_workers) > 0) {
+        this.store.appendActivity({ task_id: taskId, kind: 'campaign_waiting_for_workers',
+          summary: `Planner will reconsider distinct paths after active workers finish: ${parsed.packet.rationale.slice(0, 700)}`,
+          actor: 'BreakMyDay campaign', provenance: `Planner job ${String(snapshot.job_id)}` });
+        return;
+      }
+      const renewals = Number(this.store.getCampaign(taskId)?.hypothesis_renewals ?? 0);
+      if (renewals >= 3) {
+        this.store.setCampaignState(taskId, 'needs_input',
+          `Three distinct hypothesis renewal rounds produced no bounded authorized assignment. New source or direction needed: ${parsed.packet.rationale.slice(0, 800)}`);
+        return;
+      }
+      this.store.setCampaignHypothesisRenewals(taskId, renewals + 1);
+      this.store.setCampaignState(taskId, 'running',
+        `Hypothesis renewal ${renewals + 1}/3: ${parsed.packet.pivot.slice(0, 260)}. Closed paths: ${parsed.packet.rationale.slice(0, 500)}`);
+      return;
+    }
     if (parsed.packet.decision === 'NO_AUTHORIZED_ROUTE') {
       this.store.setCampaignFormatRetries(taskId, 0);
       if (Number(this.workers.capacity(taskId).active_workers) > 0) {
@@ -177,7 +199,7 @@ export class CampaignController {
         return;
       }
       this.store.setCampaignState(taskId, 'needs_input',
-        `Planner needs a new authorized source or condition: ${parsed.packet.rationale.slice(0, 1000)}`);
+        `Planner needs a new authorized source or condition (${parsed.packet.gate}): ${parsed.packet.rationale.slice(0, 950)}`);
       return;
     }
     const task = this.store.getTask(taskId);
@@ -215,6 +237,8 @@ export class CampaignController {
     }
     if (!launched.some(row => row.job_id)) {
       this.store.setCampaignState(taskId, 'error', 'Planner assignments were valid, but no worker launched.');
+    } else {
+      this.store.setCampaignHypothesisRenewals(taskId, 0);
     }
   }
 
@@ -240,12 +264,31 @@ export class CampaignController {
         plannerFinished = true;
         try {
           if (status !== 'completed') {
-            this.store.setCampaignState(taskId, 'error', `Planner job ${jobId} ${status}; inspect its job status.`);
+            const error = String(snapshot.error ?? '');
+            const transient = status === 'failed' && [
+              'Codex provider request timed out', 'Codex provider network connection failed',
+              'Provider rate limit reached',
+            ].includes(error);
+            const attempts = Number(this.plannerRetries.get(taskId)?.attempts ?? 0) + 1;
+            if (transient && attempts <= 3) {
+              const delay = 10_000 * (2 ** (attempts - 1));
+              this.plannerRetries.set(taskId, { attempts, nextAt: this.now() + delay });
+              this.store.setCampaignState(taskId, 'running',
+                `Planner ${error.toLowerCase()}; retry ${attempts}/3 in ${delay / 1000}s.`);
+            } else {
+              this.plannerRetries.delete(taskId);
+              this.store.setCampaignState(taskId, 'error',
+                `Planner job ${jobId} ${status}; inspect its job status.`);
+            }
           } else if (row.task_version !== this.store.getTask(taskId).version) {
+            this.plannerRetries.delete(taskId);
             this.store.appendActivity({ task_id: taskId, kind: 'campaign_planner_stale',
               summary: `Planner job ${jobId} was discarded because task settings changed during planning`,
               actor: 'BreakMyDay campaign', provenance: 'persistent planner loop' });
-          } else await this.processPlanner(taskId, snapshot);
+          } else {
+            this.plannerRetries.delete(taskId);
+            await this.processPlanner(taskId, snapshot);
+          }
         } finally {
           // A rejected planner packet has no worker result to preserve. Do not
           // replay it on resume and strand completed workers behind the error.
@@ -274,11 +317,22 @@ export class CampaignController {
       const now = this.now();
       if (now - batch.last < 10_000 && now - batch.first < 30_000) return;
     }
+    if (this.now() < Number(this.plannerRetries.get(taskId)?.nextAt ?? 0)) return;
     this.completionBatches.delete(taskId);
     const campaign = this.store.getCampaign(taskId)!;
     const formatFeedback = Number(campaign.format_retries) > 0
       ? `\n${String(campaign.last_message)}. Correct the packet schema or graph lineage and return strict JSON.` : '';
-    const prompt = `${String(campaign.planner_prompt)}\n\nOwn the worker queue. Start with a customer-relevant attacker objective and the weakest low-privilege input-to-authority handoff. Rank distinct, feasible hypotheses; assign finite independent checks up to free slots. After a falsifier or crowded path, pivot to another boundary using graph and ledger memory. Continue until a verified candidate needs human review; use NO_AUTHORIZED_ROUTE only for a concrete authorization or source gate. Return the strict planner JSON packet.${formatFeedback}`;
+    const renewalLenses = [
+      'Compare low-privilege actors, tenants, and delegated authority at different consumers.',
+      'Compare create/update, request/queued work, revocation/retained capability, and cache-key states.',
+      'Map a different documented failure mechanism to an authorized feature and define a source-review falsifier.',
+    ];
+    const renewals = Number(campaign.hypothesis_renewals ?? 0);
+    const renewalFeedback = renewals > 0
+      ? `\n\n${String(campaign.last_message)}. New lens: ${renewalLenses[renewals - 1]}` : '';
+    // Stable planner rules and packet format already live in developer
+    // instructions. Keep recurring user turns to the brief and new feedback.
+    const prompt = `${String(campaign.planner_prompt)}${formatFeedback}${renewalFeedback}`;
     const launch = { task_id: taskId, role: 'planner' as const, prompt,
       scope_summary: String(campaign.scope_summary), workspace_dir: String(campaign.workspace_dir),
       expected_version: Number(task.version), access_mode: 'approve_for_me' as const };

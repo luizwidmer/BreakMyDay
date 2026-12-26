@@ -73,6 +73,8 @@ try {
     assert.ok(existsSync(join(pluginRoot, 'skills', skill, 'SKILL.md')), `${skill} missing`);
   }
   const health = await request('tools/call', { name: 'artex_health', arguments: {} });
+  const manifest = JSON.parse(readFileSync(join(pluginRoot, 'plugin.json'), 'utf8'));
+  assert.equal(health.structuredContent.plugin_version, manifest.version);
   assert.equal(health.structuredContent.autonomous_execution, true);
   const created = await request('tools/call', { name: 'artex_create_task', arguments: {
     name: 'Synthetic install check', description: 'Local fixture only',

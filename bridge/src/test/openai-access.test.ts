@@ -40,6 +40,8 @@ test('cybersecurity content blocks name the selected access program', () => {
   const message = safeDiagnostic('This content was flagged for possible cybersecurity risk. Confirm access_programs.cyber.');
   assert.match(message, /blocked this cybersecurity request under the selected access program/);
   assert.doesNotMatch(message, /provider or harness failed/);
+  assert.equal(safeDiagnostic('Upstream request failed: ECONNRESET'),
+    'Codex provider network connection failed');
 });
 
 test('turn usage waits for authoritative thread totals after completion', () => {

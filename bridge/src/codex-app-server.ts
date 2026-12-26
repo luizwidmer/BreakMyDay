@@ -94,6 +94,9 @@ export function safeDiagnostic(value: unknown): string {
   if (/\b429\b|rate.?limit/.test(message)) return 'Provider rate limit reached';
   if (/\b404\b|not found/.test(message)) return 'Provider endpoint or model not found';
   if (/timed? ?out|timeout/.test(message)) return 'Codex provider request timed out';
+  if (/econnreset|econnrefused|enetunreach|ehostunreach|eai_again|connection (?:reset|closed|lost|failed)|network (?:error|unavailable)/.test(message)) {
+    return 'Codex provider network connection failed';
+  }
   return 'Codex provider or harness failed';
 }
 

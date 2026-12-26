@@ -59,8 +59,11 @@ gates to the main chat, where you can ask questions or change direction.
 
 The daemon keeps campaign state across chat and desktop reconnections. If it
 crashes, jobs are interrupted for reconciliation; they do not silently restart.
-Research may also reach an input or authorization gate without finding a
-vulnerability.
+When no bounded assignment is ready, the planner gets up to three new
+hypothesis lenses before asking for more input. A specific program stop,
+missing authority, or unavailable required source still pauses dispatch.
+Transient planner network, timeout, and rate-limit failures retry after
+10, 20, then 40 seconds; authentication failures stop with an error.
 
 ## Install on Windows
 
@@ -133,7 +136,10 @@ unmeasured.
 BreakMyDay also keeps short worker outcome and reopen capsules, indexes older
 graph decisions, retrieves only relevant shared knowledge, places stable
 instructions before changing context for possible provider caching, and groups
-nearby worker completions into one planner turn.
+nearby worker completions into one planner turn. The normal planner turn now
+omits a repeated instruction paragraph; after accounting for the new renewal
+packet contract, this removes 315 static prompt characters per planner run
+compared with 0.7.33. This is a source-text comparison, not a token estimate.
 
 ## Knowledge, evidence, and scope
 

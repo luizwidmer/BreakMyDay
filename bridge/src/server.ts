@@ -17,6 +17,7 @@ import { workerResult } from './worker-result.js';
 import { PlannerDispatch } from './planner-dispatch.js';
 import { dashboardState } from './dashboard.js';
 import { CampaignController } from './campaign.js';
+import { PLUGIN_VERSION } from './version.js';
 
 const id = z.string().regex(/^[1-9]\d*$/);
 const actor = z.string().min(1).max(120);
@@ -83,14 +84,14 @@ export function createRuntimeServices(store: GraphStore, persistent = false): Ru
 }
 
 export function createMcpServer(store: GraphStore, services = createRuntimeServices(store)): McpServer {
-  const server = new McpServer({ name: 'artex-codex', version: '0.7.28' }, { capabilities: { tools: {}, resources: {} } });
+  const server = new McpServer({ name: 'artex-codex', version: PLUGIN_VERSION }, { capabilities: { tools: {}, resources: {} } });
   const { workers, plannerDispatch, campaign, preview, graphTemplate } = services;
 
   server.registerTool('artex_health', {
     title: 'BreakMyDay local state health',
     description: 'Check local graph storage, persistent planner campaigns, and Codex harness availability.',
     inputSchema: z.object({}), annotations: localRead,
-  }, async () => result({ ok: true, plugin_version: '0.7.28', storage: 'local SQLite',
+  }, async () => result({ ok: true, plugin_version: PLUGIN_VERSION, storage: 'local SQLite',
     persistent_daemon: services.persistent, ...(services.persistent ? { daemon_pid: process.pid } : {}),
     autonomous_execution: services.persistent, external_workers_available: workers.available() }));
 

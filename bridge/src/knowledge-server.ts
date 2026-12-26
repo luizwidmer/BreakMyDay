@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
 import { z } from 'zod';
+import { PLUGIN_VERSION } from './version.js';
 import type { GraphStore } from './store.js';
 
 const uri = 'ui://breakmyday/knowledge.html';
@@ -22,7 +23,7 @@ function guarded(fn: () => Record<string, unknown>) {
 
 /** A separate MCP App can open the library while an older campaign daemon runs. */
 export function createKnowledgeMcpServer(store: GraphStore, html: () => string): McpServer {
-  const server = new McpServer({ name: 'breakmyday-knowledge', version: '0.7.28' },
+  const server = new McpServer({ name: 'breakmyday-knowledge', version: PLUGIN_VERSION },
     { capabilities: { tools: {}, resources: {} } });
 
   registerAppTool(server, 'breakmyday_knowledge_library', {
