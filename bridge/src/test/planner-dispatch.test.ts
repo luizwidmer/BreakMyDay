@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { test } from 'node:test';
 import { PlannerDispatch } from '../planner-dispatch.js';
-import { parsePlannerPacket, plannerGraphContext } from '../planner-packet.js';
+import { parsePlannerPacket, plannerGraphContext, workerGraphContext } from '../planner-packet.js';
 import { GraphStore } from '../store.js';
 
 const first = {
@@ -189,6 +189,52 @@ test('planner context retains older intent question, result limit, and graph edg
     assert.match(context, /Unrelated newer source observation 27/);
     assert.match(context, /Earlier rows are compact decision memory/);
     assert.ok(context.length < 30000);
+  } finally {
+    store.close();
+    const target = resolve(dir);
+    if (!target.startsWith(resolve(process.cwd()) + sep)) throw new Error('unsafe test cleanup');
+    rmSync(target, { recursive: true, force: true });
+  }
+});
+
+test('worker receives exact parent outcome after it falls outside recent planner anchors', () => {
+  const dir = mkdtempSync(join(process.cwd(), '.test-tmp-worker-ancestry-'));
+  const store = new GraphStore(join(dir, 'state.sqlite'));
+  try {
+    const meta = { actor: 'test', provenance: 'synthetic worker ancestry fixture' };
+    const task = store.createTask({ name: 'Worker ancestry', description: 'Owned synthetic fixture',
+      goal: 'Find a bounded authority handoff', mode: 'offline', ...meta });
+    const taskId = String(task.id);
+    const goal = (store.explorationGraph(taskId).nodes as Array<{ id: string; type: string }>)
+      .find(node => node.type === 'goal')!;
+    const [prior] = store.addPlannerIntents({ task_id: taskId, goal_id: goal.id,
+      intents: [{ payload: { summary: 'Trace the first synthetic delegated reader',
+        protected_effect: 'A protected synthetic record changes' }, parent_node_ids: [goal.id] }], ...meta });
+    const hint = store.addNode({ task_id: taskId, kind: 'hint', state: 'active', payload: {
+      memory_outcome: 'The delegated reader rejects the low privilege fixture author.',
+      memory_limit: 'The alternate queued reader remains unexamined.',
+      memory_reopen: 'A first party source path reaches the queued reader.',
+      report: 'Verbose report must not be copied into worker context.',
+    }, ...meta });
+    store.addEdge({ task_id: taskId, src: String(prior.id), dst: String(hint.id), rel: 'yields', ...meta });
+    const [next] = store.addPlannerIntents({ task_id: taskId, goal_id: goal.id,
+      intents: [{ payload: { summary: 'Trace the alternate queued reader' },
+        parent_node_ids: [String(hint.id)] }], ...meta });
+    for (let i = 0; i < 170; i++) {
+      store.addNode({ task_id: taskId, kind: 'fact', state: 'confirmed',
+        payload: { summary: `Unrelated newer fixture observation ${i}` }, ...meta });
+    }
+    assert.ok(!(store.plannerAnchors(taskId).nodes as Array<{ id: string }>).some(node =>
+      node.id === String(hint.id)));
+    const anchors = store.workerAnchors(taskId, String(next.id));
+    const context = workerGraphContext(anchors, String(next.id), 2_600);
+    assert.match(context, new RegExp(`#${hint.id} hint .* parent`));
+    assert.match(context, /delegated reader rejects the low privilege fixture author/);
+    assert.match(context, /alternate queued reader remains unexamined/);
+    assert.match(context, new RegExp(`#${prior.id} intent`));
+    assert.doesNotMatch(context, /Verbose report/);
+    assert.doesNotMatch(context, /Unrelated newer fixture observation/);
+    assert.ok(context.length <= 2_600);
   } finally {
     store.close();
     const target = resolve(dir);

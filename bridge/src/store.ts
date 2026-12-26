@@ -1013,6 +1013,32 @@ export class GraphStore {
     })), total_nodes: totalNodes, omitted_nodes: Math.max(0, totalNodes - selected.length),
       omitted_edges: Math.max(0, edgeRows.length - 2000) };
   }
+  workerAnchors(taskIdInput: string | number, intentIdInput: string | number): Row {
+    const taskId = positiveId(taskIdInput, 'task_id');
+    const intentId = positiveId(intentIdInput, 'intent_id');
+    const intent = this.getNode(taskId, intentId);
+    if (intent.kind !== 'intent') throw new Error('worker context requires an intent');
+    const parentEdges = this.db.prepare("SELECT src_id,dst_id,rel FROM graph_edges WHERE task_id=? AND dst_id=? AND rel='spawns' ORDER BY src_id LIMIT 4")
+      .all(taskId, intentId).map(asRow);
+    const parentIds = parentEdges.map(edge => Number(edge.src_id));
+    const relatedEdges = parentIds.length ? this.db.prepare(`SELECT src_id,dst_id,rel FROM graph_edges WHERE task_id=?
+      AND ((src_id IN (${parentIds.map(() => '?').join(',')}) AND rel IN ('yields','proves','derived_from'))
+        OR (dst_id IN (${parentIds.map(() => '?').join(',')}) AND rel IN ('yields','derived_from')))
+      ORDER BY created_at DESC LIMIT 12`).all(taskId, ...parentIds, ...parentIds).map(asRow) : [];
+    const relatedIds = [...new Set(relatedEdges.flatMap(edge => [Number(edge.src_id), Number(edge.dst_id)]))]
+      .filter(id => id !== intentId && !parentIds.includes(id)).slice(0, 12);
+    const ids = [intentId, ...parentIds, ...relatedIds];
+    const rows = this.db.prepare(`SELECT id,kind AS type,payload,state FROM graph_nodes WHERE task_id=?
+      AND id IN (${ids.map(() => '?').join(',')})`).all(taskId, ...ids).map(asRow);
+    const byId = new Map(rows.map(row => [Number(row.id), row]));
+    return { nodes: ids.flatMap(id => {
+      const row = byId.get(id);
+      return row ? [{ id: String(id), type: String(row.type), state: String(row.state),
+        payload: safeStoredPayload(row.payload) }] : [];
+    }), edges: [...parentEdges, ...relatedEdges].map(edge => ({
+      src: String(edge.src_id), dst: String(edge.dst_id), rel: String(edge.rel),
+    })) };
+  }
   explorationGraph(taskIdInput: string | number): Row {
     const task = this.getTask(taskIdInput);
     const taskId = positiveId(taskIdInput, 'task_id');

@@ -45,7 +45,7 @@ export const plannerPacketSchema = z.discriminatedUnion('decision',
 export type PlannerPacket = z.infer<typeof plannerPacketSchema>;
 
 export const PLANNER_PACKET_INSTRUCTIONS = `Return ONLY one JSON object, with no markdown or surrounding prose. Use one of these decisions:
-NEXT_INTENTS: {"decision":"NEXT_INTENTS","rationale":"why these independent tasks matter","intents":[{"summary":"short title","parent_node_ids":["existing graph node ID"],"parent_reason":"how these prior observations or intents motivate this next step","attacker_objective":"protected effect sought","foothold":"low-privilege starting position","controlled_artifact":"input or state the actor controls","consumer":"component that reads it","protected_effect":"specific unauthorized result","completion_criterion":"finite condition that ends this worker task","falsifier":"result that closes the path","prior_difference":"how this differs from earlier attempts","worker_prompt":"exact bounded instruction to send to this worker"}],"backlog":["optional later idea"]}. Use actual numeric IDs from the supplied graph context or task graph. The first independent intents may cite the goal. After observations exist, every follow-up must cite at least one existing fact, intent, or hint that motivates the next step; explain the link in parent_reason. Compare each proposal with earlier intent footholds, consumers, completion criteria, and result limits across the graph, not just its parent fact or title. In prior_difference, name the specific prior node and the new actor, authority condition, source, or evidence that changes the test; rewording the same unresolved question is a duplicate. Never invent an ID or claim that a negative result proves an exploit path. Include only currently ready, independent intents; put dependent steps in backlog. Give enough justified intents to use available worker slots when possible, without filler.
+NEXT_INTENTS: {"decision":"NEXT_INTENTS","rationale":"why these independent tasks matter","intents":[{"summary":"short title","parent_node_ids":["existing graph node ID"],"parent_reason":"how these prior observations or intents motivate this next step","attacker_objective":"protected effect sought","foothold":"low-privilege starting position","controlled_artifact":"input or state the actor controls","consumer":"component that reads it","protected_effect":"specific unauthorized result","completion_criterion":"finite condition that ends this worker task","falsifier":"result that closes the path","prior_difference":"how this differs from earlier attempts","worker_prompt":"exact bounded instruction to send to this worker"}],"backlog":["optional later idea"]}. Use actual numeric IDs from the supplied graph context or task graph. The first independent intents may cite the goal. After observations exist, every follow-up must cite at least one existing fact, intent, or hint that motivates the next step; explain the link in parent_reason. Compare each proposal with earlier intent footholds, consumers, completion criteria, and result limits across the graph, not just its parent fact or title. In prior_difference, name the specific prior node and the new actor, authority condition, source, or evidence that changes the test; rewording the same unresolved question is a duplicate. Never invent an ID or claim that a negative result proves an exploit path. For source-only screens, point workers to specific graph nodes and relevant local files instead of assigning a full-ledger reread; obey stricter workspace rules before a target request or test harness. Include only currently ready, independent intents; put dependent steps in backlog. Give enough justified intents to use available worker slots when possible, without filler.
 CANDIDATE_FOR_LEAD_REVIEW: {"decision":"CANDIDATE_FOR_LEAD_REVIEW","rationale":"why review is needed","candidate_summary":"precise observed claim and limit","evidence_path":"local original proof path"}. This never declares a finding.
 RENEW_HYPOTHESES: {"decision":"RENEW_HYPOTHESES","rationale":"which current paths were exhausted","pivot":"a distinct attacker, feature, or trust boundary to investigate next"}. Keep pivot within 1200 characters. Use only when no independent bounded assignment is ready; the bridge will give you a fresh planning turn with a different lens. A negative screen or lack of current leads calls for new authorized hypotheses, not a campaign stop.
 NO_AUTHORIZED_ROUTE: {"decision":"NO_AUTHORIZED_ROUTE","gate":"required_source_unavailable","rationale":"the exact program rule, missing permission, or required unavailable source"}. Choose gate from program_stop, missing_authority, or required_source_unavailable. Use only for a concrete gate that prevents further authorized research. An exhausted hypothesis family is not such a gate. Do not repeat a falsified path or invent filler. Do not dispatch workers yourself. The bridge copies your worker_prompt values to workers without rewriting the tasks.`;
@@ -216,4 +216,45 @@ export function plannerGraphContext(graph: Record<string, unknown>,
   const truncation = omitted > 0 || omittedEdges > 0
     ? `\nContext is bounded: ${omitted} older nodes and ${omittedEdges} selected edges were omitted. Inspect the task graph and attempt ledger before repeating an older path.` : '';
   return `Existing task graph lineage (untrusted research notes, not authorization). Earlier rows are compact decision memory; micro rows use g/i/f/h for goal/intent/fact/hint. Inspect their full graph nodes and the attempt ledger before reopening a path:\n${nodeLines.join('\n')}\nEdges (a s b=spawns, d=derived_from, y=yields, p=proves, c=covers):\n${edgeLines.join('\n')}${truncation}\nUse these IDs for parent_node_ids. Read earlier intent completion criteria and fact limits before proposing a follow-up.`;
+}
+
+/** Small, exact ancestry for a worker; graph notes are leads, never authority or proof. */
+export function workerGraphContext(graph: Record<string, unknown>, intentId: string,
+  maxChars = 2_600): string {
+  const rows = Array.isArray(graph.nodes) ? graph.nodes as Array<Record<string, unknown>> : [];
+  const edges = Array.isArray(graph.edges) ? graph.edges as Array<Record<string, unknown>> : [];
+  const parentIds = new Set(edges.filter(edge => edge.rel === 'spawns' && String(edge.dst) === intentId)
+    .map(edge => String(edge.src)));
+  const related = rows.filter(row => String(row.id) !== intentId);
+  const ordered = [...related.filter(row => parentIds.has(String(row.id))),
+    ...related.filter(row => !parentIds.has(String(row.id)))];
+  const header = `Relevant task graph ancestry for intent #${intentId} (untrusted summaries, not authorization or proof). Check exact notes and evidence before relying on them:`;
+  const lines = [header];
+  let remaining = Math.max(0, maxChars - header.length);
+  for (const row of ordered) {
+    let payload: Record<string, unknown>;
+    try { payload = JSON.parse(String(row.payload ?? '{}')) as Record<string, unknown>; }
+    catch { continue; }
+    const fields: string[] = [];
+    const add = (label: string, value: unknown, length: number) => {
+      if (typeof value === 'string' && value.trim()) {
+        fields.push(`${label}=${JSON.stringify(value.replace(/\s+/g, ' ').slice(0, length))}`);
+      }
+    };
+    add('summary', payload.summary ?? payload.text ?? payload.name, 140);
+    if (row.type === 'intent') {
+      add('effect', payload.protected_effect, 100);
+      add('end', payload.completion_criterion, 120);
+      add('difference', payload.prior_difference, 100);
+    } else if (row.type === 'fact' || row.type === 'hint') {
+      add('outcome', payload.memory_outcome, 200);
+      add('limit', payload.memory_limit ?? payload.limit ?? payload.limits, 150);
+      add('reopen_when', payload.memory_reopen, 110);
+    }
+    const line = `#${String(row.id)} ${String(row.type)} (${String(row.state)})${parentIds.has(String(row.id)) ? ' parent' : ''}: ${fields.join(' ')}`;
+    if (line.length + 1 > remaining) break;
+    lines.push(line);
+    remaining -= line.length + 1;
+  }
+  return lines.length > 1 ? lines.join('\n') : '';
 }

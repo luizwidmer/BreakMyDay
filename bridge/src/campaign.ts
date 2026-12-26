@@ -111,8 +111,10 @@ export class CampaignController {
     const campaign = this.store.getCampaign(taskId);
     if (!campaign) return { task_id: taskId, status: 'not_started' };
     const jobs = this.store.listCampaignJobs(taskId);
+    const nextAt = campaign.status === 'running' ? this.plannerRetries.get(taskId)?.nextAt : undefined;
     return { ...campaign, active_planner_jobs: jobs.filter(row => row.role === 'planner').length,
       active_worker_jobs: jobs.filter(row => row.role === 'worker').length,
+      next_planner_at: nextAt && nextAt > this.now() ? new Date(nextAt).toISOString() : null,
       usage: this.store.campaignUsage(taskId) };
   }
 
@@ -224,11 +226,12 @@ export class CampaignController {
       const renewals = Number(this.store.getCampaign(taskId)?.hypothesis_renewals ?? 0);
       // Keep the goal active across negative screens without launching an
       // expensive new planner turn on every polling tick.
-      const delayMs = Math.min(300_000, 10_000 * 2 ** Math.min(renewals, 5));
-      this.plannerRetries.set(taskId, { attempts: 0, nextAt: this.now() + delayMs });
+      const delayMs = Math.min(3_600_000, 10_000 * 2 ** Math.min(renewals, 9));
+      const nextAt = this.now() + delayMs;
+      this.plannerRetries.set(taskId, { attempts: 0, nextAt });
       this.store.setCampaignHypothesisRenewals(taskId, renewals + 1);
       this.store.setCampaignState(taskId, 'running',
-        `Hypothesis renewal ${renewals + 1}; next plan in ${delayMs / 1000}s: ${parsed.packet.pivot.slice(0, 260)}. Closed paths: ${parsed.packet.rationale.slice(0, 500)}`);
+        `Hypothesis renewal ${renewals + 1}; next plan at ${new Date(nextAt).toISOString()}: ${parsed.packet.pivot.slice(0, 260)}. Closed paths: ${parsed.packet.rationale.slice(0, 500)}`);
       return;
     }
     if (parsed.packet.decision === 'NO_AUTHORIZED_ROUTE') {

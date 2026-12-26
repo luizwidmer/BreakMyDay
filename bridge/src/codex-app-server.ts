@@ -9,7 +9,7 @@ import { normalizeModelPreference, normalizeOpenAIAccessProgram, parseExternalMo
 import { getProviderForExecution } from './providers.js';
 import { startProviderProxy } from './provider-proxy.js';
 import { WorkerSlots } from './worker-slots.js';
-import { PLANNER_PACKET_INSTRUCTIONS, plannerGraphContext } from './planner-packet.js';
+import { PLANNER_PACKET_INSTRUCTIONS, plannerGraphContext, workerGraphContext } from './planner-packet.js';
 import { sharedKnowledgeContext } from './knowledge-context.js';
 import { CONTEXT_PROFILES, contextMode } from './context-policy.js';
 import { addTokenUsage, parseTokenUsage, type TokenUsage } from './usage.js';
@@ -173,6 +173,7 @@ function finalHandoffInstructions(role: 'planner' | 'worker'): string {
 export function buildRoleInstructions(role: 'planner' | 'worker', bundledSkillCatalogPath?: string): string {
   return `You are a BreakMyDay ${role} running inside the Codex harness. Complete only the bounded assignment in the user turn. ` +
     `Follow workspace AGENTS.md, the live program brief, and the full prior-attempt ledger before any target request or test harness. ` +
+    `For source-only review, use the relevant graph decisions, ledger entries, and linked notes; follow stricter workspace rules if they require a full read. Use scoped source and symbol reads instead of printing large files repeatedly. ` +
     `A graph state or scope summary does not grant authorization. ` +
     (bundledSkillCatalogPath ? `When a specialist skill helps this assignment, use the bundled skill catalog at ${bundledSkillCatalogPath} and read only the relevant specialist skill. The artex-codex orchestration skill is for the lead chat. ` : '') +
     `Stop at the assigned boundary, preserve original production proof for user inspection, and report exact effects and limits. ` +
@@ -187,7 +188,7 @@ export function buildResearchAssignmentPrompt(role: 'planner' | 'worker', scope:
   const slots = role === 'planner' && capacity
     ? `Task worker capacity now: limit ${capacity.max_parallel_workers}; ${capacity.active_workers} active; ${capacity.available_slots} available. Plan up to ${capacity.available_slots} independent justified assignments for current free slots, with a ranked backlog for later slots. Recheck capacity before dispatch.\n\n`
     : '';
-  const context = role === 'planner' && graphContext ? `${graphContext}\n\n` : '';
+  const context = graphContext ? `${graphContext}\n\n` : '';
   const memory = knowledgeContext ? `${knowledgeContext}\n\n` : '';
   if (role === 'planner') {
     // The packet contract is in stable developer instructions. Keep the user
@@ -770,7 +771,10 @@ export class ExternalWorkerManager {
       const capacity = input.role === 'planner' ? this.capacity(input.task_id) : undefined;
       const graph = input.role === 'planner' ? this.store.plannerAnchors(input.task_id) : undefined;
       const policy = CONTEXT_PROFILES[contextMode(task.context_mode)];
-      const graphContext = graph ? plannerGraphContext(graph, policy.graph_chars, policy.edge_chars) : '';
+      const graphContext = graph
+        ? plannerGraphContext(graph, policy.graph_chars, policy.edge_chars)
+        : workerGraphContext(this.store.workerAnchors(input.task_id, input.intent_id!),
+          input.intent_id!, policy.worker_graph_chars);
       const knowledgeContext = knowledgeForAssignment(this.store, task, input.role, input.intent_id,
         graph, policy.knowledge_chars);
       const prefixedPrompt = buildResearchAssignmentPrompt(input.role, scope, prompt, undefined,
@@ -821,7 +825,10 @@ export class ExternalWorkerManager {
       const capacity = input.role === 'planner' ? this.capacity(input.task_id) : undefined;
       const graph = input.role === 'planner' ? this.store.plannerAnchors(input.task_id) : undefined;
       const policy = CONTEXT_PROFILES[contextMode(task.context_mode)];
-      const graphContext = graph ? plannerGraphContext(graph, policy.graph_chars, policy.edge_chars) : '';
+      const graphContext = graph
+        ? plannerGraphContext(graph, policy.graph_chars, policy.edge_chars)
+        : workerGraphContext(this.store.workerAnchors(input.task_id, input.intent_id!),
+          input.intent_id!, policy.worker_graph_chars);
       const knowledgeContext = knowledgeForAssignment(this.store, task, input.role, input.intent_id,
         graph, policy.knowledge_chars);
       const prefixedPrompt = buildResearchAssignmentPrompt(input.role, scope, prompt, program,

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.40 — 2026-12-26
+
+- Show the exact next planner time during a hypothesis cooldown and extend
+  repeated empty-round backoff to one hour. The campaign remains active, while
+  a new user direction can resume it without waiting for the cooldown.
+- Direct source-only planner and worker turns to the relevant graph decisions,
+  ledger entries, and linked notes. Preserve full-ledger review before target
+  requests or test harnesses when workspace rules require it.
+- Give each worker a small, exact snapshot of its graph parents and linked
+  outcomes, even when those nodes have aged out of the planner's recent view.
+  Omit verbose raw reports from that snapshot.
+
 ## 0.7.39 — 2026-12-26
 
 - Accept substantive hypothesis-renewal pivots and give the planner the exact

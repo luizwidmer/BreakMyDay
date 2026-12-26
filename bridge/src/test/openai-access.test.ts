@@ -76,7 +76,8 @@ test('native and external assignments give role-specific safe handoffs to the le
     { max_parallel_workers: 12, active_workers: 8, available_slots: 4 },
     'Existing task graph anchors:\n#7 fact (confirmed): "First route denied"');
   const worker = buildResearchAssignmentPrompt('worker', 'Synthetic offline workspace only',
-    'Run a bounded check');
+    'Run a bounded check', undefined, undefined,
+    'Relevant task graph ancestry for intent #9:\n#7 hint (active) parent: prior source gate');
   assert.match(planner, /OpenAI access program daybreakBlue/);
   assert.match(plannerInstructions, /Return ONLY one JSON object/);
   assert.match(plannerInstructions, /NEXT_INTENTS/);
@@ -96,6 +97,7 @@ test('native and external assignments give role-specific safe handoffs to the le
   assert.match(workerInstructions, /actions taken, observed effect/);
   assert.doesNotMatch(worker, /OpenAI access program/);
   assert.doesNotMatch(worker, /Task worker capacity now/);
+  assert.match(worker, /#7 hint \(active\) parent: prior source gate/);
   for (const prompt of [planner, worker]) {
     assert.match(prompt, /Scope and permission summary: Synthetic offline workspace only/);
     assert.match(prompt, /Do not promote a lead to a finding without inspected proof/);

@@ -261,7 +261,7 @@ test('planner keeps renewing distinct hypotheses with bounded backoff', async ()
       scope_summary: 'Only owned synthetic source files; no target requests.',
       planner_prompt: 'Find a bounded synthetic authority handoff.' });
     await new Promise(resolve => setImmediate(resolve));
-    for (let round = 1; round <= 5; round++) {
+    for (let round = 1; round <= 11; round++) {
       const planner = jobs.get(`planner-${round}`)!;
       planner.status = 'completed';
       planner.final_summary = JSON.stringify({ decision: 'RENEW_HYPOTHESES',
@@ -273,7 +273,9 @@ test('planner keeps renewing distinct hypotheses with bounded backoff', async ()
       assert.equal(controller.status(taskId).hypothesis_renewals, round);
       await controller.tick();
       assert.equal(launches.length, round, 'renewal does not launch an immediate planner turn');
-      const delayMs = Math.min(300_000, 10_000 * 2 ** Math.min(round - 1, 5));
+      const delayMs = Math.min(3_600_000, 10_000 * 2 ** Math.min(round - 1, 9));
+      assert.equal(controller.status(taskId).next_planner_at, new Date(now + delayMs).toISOString());
+      assert.match(String(controller.status(taskId).last_message), /next plan at/);
       now += delayMs - 1;
       await controller.tick();
       assert.equal(launches.length, round, 'backoff holds before its deadline');
@@ -284,7 +286,7 @@ test('planner keeps renewing distinct hypotheses with bounded backoff', async ()
       assert.match(String(launches[round].prompt), /distinct synthetic trust boundary/);
     }
     assert.equal(controller.status(taskId).status, 'running', 'three renewals are not a goal stop');
-    assert.equal(launches.length, 6);
+    assert.equal(launches.length, 12);
     controller.close();
   } finally { store.close(); }
 });

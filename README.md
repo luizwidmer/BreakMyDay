@@ -67,7 +67,7 @@ cancelled. **Stop all** also interrupts a turn that starts during that pause;
 dispatch-only pause lets turns already in progress finish.
 When no bounded assignment is ready, the planner keeps rotating through
 distinct hypothesis lenses. Empty rounds back off from 10 seconds to at most
-five minutes to limit token use. A specific program stop,
+one hour, and the dashboard shows the next planner time. A specific program stop,
 missing authority, or unavailable required source still pauses dispatch.
 Transient planner network, timeout, and rate-limit failures retry after
 10, 20, then 40 seconds; authentication failures stop with an error.
@@ -147,6 +147,11 @@ nearby worker completions into one planner turn. The normal planner turn now
 omits a repeated instruction paragraph; after accounting for the new renewal
 packet contract, this removes 315 static prompt characters per planner run
 compared with 0.7.33. This is a source-text comparison, not a token estimate.
+Source-only assignments use relevant graph decisions and linked notes. Workers
+receive a short snapshot of their exact graph parents and linked outcomes,
+including older nodes outside the planner's recent window. A full attempt-ledger
+read remains required before a target request or test harness when the workspace
+instructions call for one.
 
 ## Knowledge, evidence, and scope
 
