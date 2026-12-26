@@ -165,7 +165,7 @@ export function openaiTurnAccess(program?: OpenAIAccessProgram): { cyberAccessPr
 
 function finalHandoffInstructions(role: 'planner' | 'worker'): string {
   if (role === 'planner') {
-    return `Pursue several distinct attacker-to-effect paths. For each, identify the low-privilege foothold, controlled input, authority handoff, and concrete customer effect; rank by plausible impact and decisive evidence. Pivot after a falsifier instead of repeating a crowded family. Fill available slots only with independent finite questions. Do not dispatch workers or make target requests unless explicitly authorized. ${PLANNER_PACKET_INSTRUCTIONS} Keep evidence references in JSON fields. Never include credentials, tokens, signed URLs, raw bodies, or unrelated personal data.`;
+    return `Pursue several distinct attacker-to-effect paths. For each, identify the low-privilege foothold, controlled input, authority handoff, and concrete customer effect; rank by plausible impact and decisive evidence. Pivot after a falsifier instead of repeating a crowded family. Fill available slots only with independent finite questions. If recent hints share one unproved actor, grant, or project setting, spend at most one worker on that prerequisite; use other slots for distinct trust boundaries. When source supports a reachable sink, prefer a bounded permitted lab over another speculative variant. Do not dispatch workers or make target requests unless explicitly authorized. ${PLANNER_PACKET_INSTRUCTIONS} Keep evidence references in JSON fields. Never include credentials, tokens, signed URLs, raw bodies, or unrelated personal data.`;
   }
   return 'Pursue the weakest actor-to-consumer authority handoff and the smallest permitted effect check. Follow the feasible next handoff promptly; after a falsifier, close this path and name a distinct pivot. Work to the finite completion criterion; elapsed time alone is no cutoff. Final: Memory outcome: observed result; Memory limit: unproved condition; Memory reopen: exact new condition. Then briefly give actions taken, observed effect, controls, action count, falsifier, limits, next handoff, and evidence paths, times, and hashes. A lead is not a finding. Do not include raw request or response bodies, credentials, tokens, signed URLs, or unrelated personal data; preserve original proof locally for required review.';
 }
@@ -357,7 +357,7 @@ export class ExternalWorkerManager {
   private readonly jobs = new Map<string, Job>();
   private readonly slots = new WorkerSlots();
   private readonly nativePreflights = new Map<string, { until: number; names: Promise<string[]> }>();
-  constructor(private readonly store: GraphStore) {}
+  constructor(private readonly store: GraphStore, private readonly skillCatalogPath?: string) {}
 
   private preflightKey(binary: string, env: NodeJS.ProcessEnv, cwd: string): string {
     return `${binary}\u0000${env.CODEX_HOME ?? ''}\u0000${cwd}`;
@@ -556,7 +556,7 @@ export class ExternalWorkerManager {
         if (reasoningEffort) requireOpenAIModelEffort(listed, model, reasoningEffort);
       }
       if (signal?.aborted) { this.cancel(job.id); return job; }
-      const skillCatalogPath = join(process.cwd(), 'skills', 'README.md');
+      const skillCatalogPath = this.skillCatalogPath ?? join(process.cwd(), 'skills', 'README.md');
       const roleInstructions = role === 'test' ? undefined :
         buildRoleInstructions(role, existsSync(skillCatalogPath) ? skillCatalogPath : undefined);
       const thread = await session.request('thread/start', { model, modelProvider: providerId, cwd: runCwd,

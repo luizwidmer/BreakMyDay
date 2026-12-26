@@ -86,6 +86,7 @@ test('native and external assignments give role-specific safe handoffs to the le
   assert.match(planner, /unfilled_slots_reason/);
   assert.match(planner, /#7 fact \(confirmed\)/);
   assert.match(plannerInstructions, /parent_node_ids/);
+  assert.match(plannerInstructions, /at most one worker on that prerequisite/);
   assert.ok(planner.indexOf('Task worker capacity now') < planner.indexOf('Existing task graph anchors'));
   const nextPlanner = buildResearchAssignmentPrompt('planner', 'Synthetic offline workspace only',
     'Plan a bounded check', 'daybreakBlue',

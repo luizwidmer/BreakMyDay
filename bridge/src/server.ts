@@ -72,8 +72,9 @@ export interface RuntimeServices {
   persistent: boolean;
 }
 
-export function createRuntimeServices(store: GraphStore, persistent = false): RuntimeServices {
-  const workers = new ObservedWorkers(store, new ExternalWorkerManager(store));
+export function createRuntimeServices(store: GraphStore, persistent = false,
+  skillCatalogPath?: string): RuntimeServices {
+  const workers = new ObservedWorkers(store, new ExternalWorkerManager(store, skillCatalogPath));
   const plannerDispatch = new PlannerDispatch(store, workers);
   const campaign = new CampaignController(store, workers, plannerDispatch);
   if (persistent) campaign.startPolling();

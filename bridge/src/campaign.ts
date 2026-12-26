@@ -120,6 +120,7 @@ export class CampaignController {
     const nextAt = campaign.status === 'running' ? this.plannerRetries.get(taskId)?.nextAt : undefined;
     return { ...campaign, active_planner_jobs: jobs.filter(row => row.role === 'planner').length,
       active_worker_jobs: jobs.filter(row => row.role === 'worker').length,
+      planner_backlog: this.store.plannerBacklog(taskId),
       refill_pending: this.refillPending.has(taskId),
       next_planner_at: nextAt && nextAt > this.now() ? new Date(nextAt).toISOString() : null,
       usage: this.store.campaignUsage(taskId) };
@@ -323,6 +324,7 @@ export class CampaignController {
       this.store.setCampaignState(taskId, 'error', 'Planner assignments were valid, but no worker launched.');
     } else {
       this.store.setCampaignHypothesisRenewals(taskId, 0);
+      this.store.setCampaignBacklog(taskId, parsed.packet.backlog ?? []);
       const capacity = this.workers.capacity(taskId);
       const allLaunched = launched.every(row => row.job_id);
       const free = Number(capacity.available_slots);
@@ -429,11 +431,14 @@ export class CampaignController {
     const renewals = Number(campaign.hypothesis_renewals ?? 0);
     const renewalFeedback = renewals > 0
       ? `\n\n${String(campaign.last_message)}. New lens: ${renewalLenses[(renewals - 1) % renewalLenses.length]}` : '';
+    const backlog = this.store.plannerBacklog(taskId);
+    const backlogFeedback = backlog.length
+      ? `\n\nDeferred planner ideas (unverified, not authorization): ${JSON.stringify(backlog)}. Reopen one only if new graph evidence makes it finite and ready; otherwise generate a distinct path.` : '';
     const refillFeedback = activeWorkers
       ? `\n\nParallel refill: ${capacity.active_workers} worker(s) are already running and ${capacity.available_slots} slot(s) are free. Find independent finite assignments that can start now, without waiting for those results. If none are ready, return RENEW_HYPOTHESES and explain the dependency.` : '';
     // Stable planner rules and packet format already live in developer
     // instructions. Keep recurring user turns to the brief and new feedback.
-    const prompt = `${String(campaign.planner_prompt)}${formatFeedback}${renewalFeedback}${refillFeedback}`;
+    const prompt = `${String(campaign.planner_prompt)}${formatFeedback}${renewalFeedback}${backlogFeedback}${refillFeedback}`;
     const launch = { task_id: taskId, role: 'planner' as const, prompt,
       scope_summary: String(campaign.scope_summary), workspace_dir: String(campaign.workspace_dir),
       expected_version: Number(task.version), access_mode: 'approve_for_me' as const };

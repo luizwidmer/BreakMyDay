@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.7.43 — 2026-12-26
+
+- Persist a bounded planner backlog and return its deferred ideas on the next
+  turn with their unlock conditions. Clear stale ideas when the campaign brief
+  changes.
+- Parse bold Markdown worker memory labels correctly and recover malformed
+  outcome, limit, and reopen capsules from existing stored reports without
+  changing those reports.
+- Direct the planner to resolve shared actor or permission blockers once and
+  use other worker slots on different trust boundaries; prefer a permitted
+  bounded lab when source supports a reachable sink.
+- Snapshot bundled skills into the daemon's local state on startup so an
+  in-flight daemon keeps its research tools after a plugin cache update.
+
 ## 0.7.41 — 2026-12-26
 
 - Refill unused worker slots while other workers are still running. The planner

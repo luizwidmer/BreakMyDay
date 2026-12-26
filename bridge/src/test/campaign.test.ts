@@ -101,7 +101,8 @@ test('daemon campaign dispatches planner packet, ingests worker hint, replans, a
       cacheWriteInputTokens: 0, outputTokens: 40, reasoningOutputTokens: 10 };
     planner1.final_summary = JSON.stringify({ decision: 'NEXT_INTENTS',
       rationale: 'The local synthetic fixture supplies one bounded authority handoff.',
-      intents: [intent] });
+      intents: [intent],
+      backlog: ['Check the separate queued reader after the first actor result arrives.'] });
     await controller.tick();
     assert.equal(launches.length, 2);
     assert.equal(launches[1].prompt, intent.worker_prompt);
@@ -114,6 +115,8 @@ test('daemon campaign dispatches planner packet, ingests worker hint, replans, a
     worker.final_summary = 'Synthetic fixture reader rejects the forbidden update; no protected state changed.';
     await controller.tick();
     assert.equal(launches.length, 3);
+    assert.match(String(launches[2].prompt), /Deferred planner ideas/);
+    assert.match(String(launches[2].prompt), /separate queued reader/);
     const graph = store.plannerAnchors(taskId);
     const context = plannerGraphContext(graph);
     assert.match(context, /unverified_worker_report/);

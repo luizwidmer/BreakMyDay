@@ -7,6 +7,7 @@ import { normalizeModelPreference, normalizeOpenAIAccessProgram, parseExternalMo
 import { validateProviderBaseUrl } from './providers.js';
 import { addTokenUsage, parseTokenUsage, type TokenUsage } from './usage.js';
 import { contextMode, type ContextMode } from './context-policy.js';
+import { workerMemory } from './worker-memory.js';
 
 export const NODE_STATES = {
   begin: ['open'],
@@ -314,6 +315,7 @@ CREATE TABLE IF NOT EXISTS campaigns (
   worker_effort TEXT,
   hypothesis_renewals INTEGER NOT NULL DEFAULT 0,
   format_retries INTEGER NOT NULL DEFAULT 0,
+  planner_backlog_json TEXT NOT NULL DEFAULT '[]',
   last_message TEXT NOT NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
@@ -348,6 +350,22 @@ function knowledgeQuery(value: string): string {
   const words = [...new Set((value.toLowerCase().match(/[a-z0-9]{3,}/g) ?? [])
     .filter(word => !knowledgeStopWords.has(word)))].slice(0, 32);
   return words.map(word => `"${word}"`).join(' OR ');
+}
+
+function boundedPlannerBacklog(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const items: string[] = [];
+  let chars = 0;
+  for (const raw of value.slice(0, 12)) {
+    if (typeof raw !== 'string') continue;
+    let idea: string;
+    try { idea = validateText(raw, 'planner backlog idea', 300); }
+    catch { continue; }
+    if (chars + idea.length > 1800) break;
+    items.push(idea);
+    chars += idea.length;
+  }
+  return items;
 }
 
 export class GraphStore {
@@ -405,8 +423,41 @@ export class GraphStore {
     if (!campaignColumns.some(column => column.name === 'format_retries')) {
       this.db.exec('ALTER TABLE campaigns ADD COLUMN format_retries INTEGER NOT NULL DEFAULT 0');
     }
+    if (!campaignColumns.some(column => column.name === 'planner_backlog_json')) {
+      this.db.exec("ALTER TABLE campaigns ADD COLUMN planner_backlog_json TEXT NOT NULL DEFAULT '[]'");
+    }
   }
   close(): void { this.db.close(); }
+  repairWorkerMemoryCapsules(): number {
+    return this.tx(() => {
+      const rows = this.db.prepare("SELECT id,task_id,payload FROM graph_nodes WHERE kind='hint' AND origin='worker'")
+        .all().map(asRow);
+      let repaired = 0;
+      for (const row of rows) {
+        let payload: Record<string, unknown>;
+        try { payload = JSON.parse(String(row.payload)) as Record<string, unknown>; }
+        catch { continue; }
+        if (!payload || typeof payload !== 'object' || Array.isArray(payload) ||
+            typeof payload.report !== 'string') continue;
+        const parsed = workerMemory(payload.report);
+        const outcome = String(payload.memory_outcome ?? '');
+        const limit = String(payload.memory_limit ?? '');
+        const reopen = String(payload.memory_reopen ?? '');
+        const malformed = [outcome, limit, reopen].some(value => /^\*\*Memory (?:outcome|limit|reopen)/i.test(value));
+        if (!malformed && (limit || !parsed.limit) && (reopen || !parsed.reopen)) continue;
+        let updated: string;
+        try { updated = checkedPayload({ ...payload, memory_outcome: parsed.outcome || outcome,
+          memory_limit: parsed.limit || limit, memory_reopen: parsed.reopen || reopen }); }
+        catch { continue; }
+        this.db.prepare('UPDATE graph_nodes SET payload=?,version=version+1,updated_at=? WHERE id=?')
+          .run(updated, this.now(), Number(row.id));
+        this.activity(Number(row.task_id), 'worker_memory_repaired', `Recovered worker capsule in hint ${row.id}`,
+          { actor: 'BreakMyDay migration', provenance: 'stored worker report' });
+        repaired++;
+      }
+      return repaired;
+    });
+  }
   private tx<T>(fn: () => T): T {
     this.db.exec('BEGIN IMMEDIATE');
     try { const result = fn(); this.db.exec('COMMIT'); return result; }
@@ -433,6 +484,24 @@ export class GraphStore {
     this.requireTask(taskId);
     const row = this.db.prepare('SELECT * FROM campaigns WHERE task_id=?').get(taskId);
     return row ? { ...asRow(row), task_id: String(taskId) } : null;
+  }
+  plannerBacklog(taskIdInput: string | number): string[] {
+    const campaign = this.getCampaign(taskIdInput);
+    if (!campaign) return [];
+    try { return boundedPlannerBacklog(JSON.parse(String(campaign.planner_backlog_json ?? '[]'))); }
+    catch { return []; }
+  }
+  setCampaignBacklog(taskIdInput: string | number, ideas: string[]): string[] {
+    const taskId = positiveId(taskIdInput, 'task_id');
+    const backlog = boundedPlannerBacklog(ideas);
+    return this.tx(() => {
+      if (!this.getCampaign(taskId)) throw new Error('campaign not found');
+      this.db.prepare('UPDATE campaigns SET planner_backlog_json=?,updated_at=? WHERE task_id=?')
+        .run(JSON.stringify(backlog), this.now(), taskId);
+      this.activity(taskId, 'campaign_backlog_updated', `${backlog.length} deferred planner ideas retained`,
+        { actor: 'BreakMyDay campaign', provenance: 'validated planner packet' });
+      return backlog;
+    });
   }
   listRunningCampaigns(): Row[] {
     return this.db.prepare("SELECT * FROM campaigns WHERE status='running' ORDER BY task_id")
@@ -465,6 +534,8 @@ export class GraphStore {
         planner_prompt=excluded.planner_prompt,workspace_dir=excluded.workspace_dir,
         planner_effort=excluded.planner_effort,worker_effort=excluded.worker_effort,
         hypothesis_renewals=0,format_retries=0,
+        planner_backlog_json=CASE WHEN campaigns.scope_summary=excluded.scope_summary
+          AND campaigns.planner_prompt=excluded.planner_prompt THEN campaigns.planner_backlog_json ELSE '[]' END,
         last_message=excluded.last_message,updated_at=excluded.updated_at`)
         .run(taskId, 'running', scope, prompt, workspace, input.planner_effort ?? null,
           input.worker_effort ?? null, 0, 0, 'Planner is managing the worker queue.', now, now);

@@ -6,6 +6,8 @@ import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/s
 import { daemonEndpoint, stateDatabasePath } from './daemon-endpoint.js';
 import { createMcpServer, createRuntimeServices } from './server.js';
 import { GraphStore } from './store.js';
+import { snapshotBundledSkills } from './skill-snapshot.js';
+import { PLUGIN_VERSION } from './version.js';
 
 const database = stateDatabasePath();
 const endpoint = daemonEndpoint(database);
@@ -77,7 +79,9 @@ try {
   // daemon must not mark live work from the existing owner as interrupted.
   store = new GraphStore(database);
   store.reconcileCampaignsAfterRestart();
-  services = createRuntimeServices(store, true);
+  store.repairWorkerMemoryCapsules();
+  const skillCatalog = testMode ? undefined : snapshotBundledSkills(process.cwd(), database, PLUGIN_VERSION);
+  services = createRuntimeServices(store, true, skillCatalog);
   await writeFile(endpoint.descriptorPath, JSON.stringify({
     protocol: 1, pipe: endpoint.pipe, token, pid: process.pid,
   }), { mode: 0o600 });

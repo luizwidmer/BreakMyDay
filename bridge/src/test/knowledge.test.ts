@@ -72,7 +72,35 @@ test('worker result capsules keep a bounded outcome and an exact reopen conditio
     'Additional detailed report follows.');
   assert.equal(capsule.outcome, 'Source gate denies the low-privilege actor.');
   assert.match(capsule.reopen, /first-party caller route/);
+  const markdown = workerMemory('- **Memory outcome:** The actor could not reach the build.\n' +
+    '- **Memory limit:** The project role and approval rules remain unknown.\n' +
+    '- **Memory reopen:** A first-party grant exposes the project to that actor.');
+  assert.equal(markdown.outcome, 'The actor could not reach the build.');
+  assert.match(markdown.limit, /project role and approval rules/);
+  assert.match(markdown.reopen, /first-party grant/);
   assert.ok(workerMemory('A plain legacy report.').outcome.includes('plain legacy report'));
+});
+
+test('stored Markdown worker capsules are repaired without changing their original report', () => {
+  const store = new GraphStore(':memory:');
+  try {
+    const meta = { actor: 'test', provenance: 'synthetic worker report' };
+    const task = store.createTask({ name: 'Capsule repair', description: 'Synthetic fixture',
+      goal: 'Review one authority handoff', mode: 'offline', ...meta });
+    const report = '**Memory outcome:** The first source route is denied.\n' +
+      '**Memory limit:** The caller grant remains unknown.\n' +
+      '**Memory reopen:** A first-party grant is found.';
+    const hint = store.addNode({ task_id: String(task.id), kind: 'hint', state: 'active',
+      origin: 'worker', payload: { report, memory_outcome: '**Memory outcome:** The first source route is denied.',
+        memory_limit: '', memory_reopen: '' }, ...meta });
+    assert.equal(store.repairWorkerMemoryCapsules(), 1);
+    const repaired = JSON.parse(String(store.getNode(String(task.id), String(hint.id)).payload));
+    assert.equal(repaired.report, report);
+    assert.equal(repaired.memory_outcome, 'The first source route is denied.');
+    assert.equal(repaired.memory_limit, 'The caller grant remains unknown.');
+    assert.equal(repaired.memory_reopen, 'A first-party grant is found.');
+    assert.equal(store.repairWorkerMemoryCapsules(), 0);
+  } finally { store.close(); }
 });
 
 test('planner and worker retrieve intent-specific knowledge before a long task goal', () => {

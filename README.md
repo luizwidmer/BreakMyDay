@@ -65,6 +65,8 @@ crashes, unfinished jobs are marked as interrupted with unknown outcomes; they
 do not silently restart. A paused campaign keeps collecting results from jobs
 that were already running. A planner packet started before a pause cannot
 dispatch workers after a quick resume; the next planner turn uses current input.
+The daemon preserves its bundled skill catalog locally for the lifetime of its
+version, so workers retain those instructions during a plugin update.
 If you pause while worker startup is underway, turns that have not begun are
 cancelled. **Stop all** also interrupts a turn that starts during that pause;
 dispatch-only pause lets turns already in progress finish.
@@ -146,7 +148,10 @@ unmeasured.
 BreakMyDay also keeps short worker outcome and reopen capsules, indexes older
 graph decisions, retrieves only relevant shared knowledge, places stable
 instructions before changing context for possible provider caching, and groups
-nearby worker completions into one planner turn. The normal planner turn now
+nearby worker completions into one planner turn. Deferred planner ideas carry
+their unlock conditions into the next turn, while shared missing prerequisites
+are assigned once before exploring separate trust boundaries. The normal
+planner turn now
 omits a repeated instruction paragraph; after accounting for the new renewal
 packet contract, this removes 315 static prompt characters per planner run
 compared with 0.7.33. This is a source-text comparison, not a token estimate.

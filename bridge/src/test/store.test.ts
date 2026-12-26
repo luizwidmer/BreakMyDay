@@ -52,13 +52,28 @@ test('older campaign databases gain a persistent hypothesis renewal counter', ()
   store.close();
   const oldDb = new DatabaseSync(path);
   oldDb.exec('ALTER TABLE campaigns DROP COLUMN hypothesis_renewals');
+  oldDb.exec('ALTER TABLE campaigns DROP COLUMN planner_backlog_json');
   oldDb.close();
   const reopened = new GraphStore(path);
   assert.equal(reopened.getCampaign(String(task.id))?.hypothesis_renewals, 0);
+  assert.deepEqual(reopened.plannerBacklog(String(task.id)), []);
   reopened.setCampaignHypothesisRenewals(String(task.id), 2);
+  reopened.setCampaignBacklog(String(task.id), [
+    'Trace a separate synthetic authority handoff after new caller evidence arrives.']);
   reopened.close();
   const persisted = new GraphStore(path);
   assert.equal(persisted.getCampaign(String(task.id))?.hypothesis_renewals, 2);
+  assert.match(persisted.plannerBacklog(String(task.id))[0], /separate synthetic authority/);
+  persisted.saveCampaign({ task_id: String(task.id),
+    scope_summary: 'Only local synthetic source files; no network.',
+    planner_prompt: 'Review one bounded source path.', workspace_dir: process.cwd() });
+  assert.equal(persisted.plannerBacklog(String(task.id)).length, 1,
+    'a same-brief resume keeps deferred ideas');
+  persisted.saveCampaign({ task_id: String(task.id),
+    scope_summary: 'Only local synthetic source files; no network.',
+    planner_prompt: 'Review a different bounded source path.', workspace_dir: process.cwd() });
+  assert.deepEqual(persisted.plannerBacklog(String(task.id)), [],
+    'a changed brief clears stale deferred ideas');
   persisted.close();
 });
 
