@@ -2,8 +2,8 @@
 
 ## 0.7.46 — 2026-12-26
 
-- Keep the planner focused on scheduling from bounded graph context instead of
-  doing source searches itself while worker slots sit idle.
+- Direct the planner to schedule from bounded graph context and delegate
+  finite source searches to workers while slots are available.
 - Treat a missing actor, grant, or consumer as one finite source-research
   question for a worker when an authorized source and falsifier can be named.
   Reserve hypothesis renewal for turns with no such bounded question.
