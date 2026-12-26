@@ -82,7 +82,8 @@ test('native and external assignments give role-specific safe handoffs to the le
   assert.match(plannerInstructions, /Return ONLY one JSON object/);
   assert.match(plannerInstructions, /NEXT_INTENTS/);
   assert.match(planner, /limit 12; 8 active; 4 available/);
-  assert.match(planner, /Plan up to 4 independent justified assignments/);
+  assert.match(planner, /Fill as many current slots as independent justified finite assignments allow, up to 4/);
+  assert.match(planner, /unfilled_slots_reason/);
   assert.match(planner, /#7 fact \(confirmed\)/);
   assert.match(plannerInstructions, /parent_node_ids/);
   assert.ok(planner.indexOf('Task worker capacity now') < planner.indexOf('Existing task graph anchors'));

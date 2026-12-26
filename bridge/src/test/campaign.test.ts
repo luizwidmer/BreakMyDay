@@ -231,6 +231,90 @@ test('nearby worker completions share one planner turn', async () => {
   }
 });
 
+test('partial planner batches refill free slots while workers run and stop after no-ready decision', async () => {
+  const store = new GraphStore(':memory:');
+  try {
+    const meta = { actor: 'test', provenance: 'synthetic parallel refill fixture' };
+    const task = store.createTask({ name: 'Parallel refill', description: 'Owned synthetic files',
+      goal: 'Review independent local fixture boundaries', mode: 'offline',
+      planner_model: 'gpt-6-sol', worker_model: 'gpt-6-luna', ...meta });
+    const taskId = String(task.id);
+    store.setTaskStatus({ task_id: taskId, status: 'open', reason: 'synthetic review',
+      expected_version: Number(task.version), ...meta });
+    const jobs = new Map<string, Record<string, unknown>>();
+    const launches: Array<Record<string, unknown>> = [];
+    let limit = 3;
+    let now = 100_000;
+    const runtime = {
+      status: (jobId: string) => jobs.get(jobId)!,
+      cancel: (jobId: string) => jobs.get(jobId)!,
+      capacity: () => { const active = [...jobs.values()].filter(job => job.role === 'worker'
+        && !['completed','failed','cancelled'].includes(String(job.status))).length;
+        return { max_parallel_workers: limit, active_workers: active, available_slots: limit - active }; },
+      launch: async () => { throw new Error('external route not expected'); },
+      launchOpenAI: async (input: Record<string, unknown>) => {
+        launches.push(input);
+        const job = { ...input, job_id: `${String(input.role)}-${launches.length}`,
+          status: 'running', task_id: taskId };
+        jobs.set(String(job.job_id), job);
+        return job;
+      },
+    };
+    const dispatch = new PlannerDispatch(store, runtime as unknown as ConstructorParameters<typeof PlannerDispatch>[1]);
+    const controller = new CampaignController(store, runtime, dispatch, () => now);
+    controller.start({ task_id: taskId, workspace_dir: process.cwd(),
+      scope_summary: 'Only owned synthetic files; no network or production requests.',
+      planner_prompt: 'Fill the slots with distinct finite local fixture checks.' });
+    await new Promise(resolve => setImmediate(resolve));
+    const planner1 = jobs.get('planner-1')!;
+    planner1.status = 'completed';
+    planner1.final_summary = JSON.stringify({ decision: 'NEXT_INTENTS',
+      rationale: 'The first local fixture boundary is ready to inspect.', intents: [intent] });
+    await controller.tick();
+    assert.equal(controller.status(taskId).refill_pending, true);
+    assert.equal(launches.length, 2);
+    await controller.tick();
+    assert.equal(launches.length, 3, 'planner refills while the first worker remains active');
+    assert.match(String(launches[2].prompt), /Parallel refill: 1 worker\(s\) are already running and 2 slot\(s\) are free/);
+    const planner2 = jobs.get('planner-3')!;
+    planner2.status = 'completed';
+    planner2.final_summary = JSON.stringify({ decision: 'NEXT_INTENTS',
+      rationale: 'A second local fixture boundary is ready and independent.',
+      intents: [{ ...intent, summary: 'Trace another synthetic authority handoff',
+        worker_prompt: 'Inspect the second local synthetic fixture and return one finite verdict.' }],
+      unfilled_slots_reason: 'The third boundary depends on a worker result that has not arrived.' });
+    await controller.tick();
+    assert.equal(launches.length, 4);
+    assert.equal(controller.status(taskId).refill_pending, false);
+    await controller.tick();
+    assert.equal(launches.length, 4, 'no-ready decision prevents planner polling churn');
+    limit = 4;
+    store.setTaskParallelism({ task_id: taskId, max_parallel_workers: limit,
+      expected_version: Number(store.getTask(taskId).version), ...meta });
+    await controller.tick();
+    assert.equal(launches.length, 5, 'raising the limit triggers a new fill pass');
+    assert.match(String(launches[4].prompt), /2 worker\(s\) are already running and 2 slot\(s\) are free/);
+    const planner3 = jobs.get('planner-5')!;
+    const worker1 = jobs.get('worker-2')!;
+    worker1.status = 'completed';
+    worker1.final_summary = 'First synthetic fixture path was denied; a distinct path remains.';
+    await controller.tick();
+    assert.equal(launches.length, 5, 'worker evidence waits for the in-flight planner');
+    planner3.status = 'completed';
+    planner3.final_summary = JSON.stringify({ decision: 'RENEW_HYPOTHESES',
+      rationale: 'The remaining fixture boundaries need a result from one of the active workers.',
+      pivot: 'Check a distinct delegated fixture reader after the active results arrive.' });
+    await controller.tick();
+    await controller.tick();
+    assert.equal(launches.length, 5, 'no-ready refill waits for worker progress');
+    now += 11_000;
+    await controller.tick();
+    assert.equal(launches.length, 6, 'worker evidence arriving during planning is reconsidered');
+    assert.equal(controller.status(taskId).status, 'running');
+    controller.close();
+  } finally { store.close(); }
+});
+
 test('planner keeps renewing distinct hypotheses with bounded backoff', async () => {
   const store = new GraphStore(':memory:');
   try {

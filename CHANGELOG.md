@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.41 — 2026-12-26
+
+- Refill unused worker slots while other workers are still running. The planner
+  keeps proposing independent finite assignments until the slots are filled or
+  it states why no more ready work exists; dependent ideas remain in backlog.
+- Replan when the task worker limit rises during an active campaign, without
+  waiting for a worker to finish. A no-ready decision then waits for new worker
+  evidence instead of polling the planner repeatedly.
+- Preserve worker results that arrive during an in-flight planner turn and
+  reconsider them after the short completion batch window.
+
 ## 0.7.40 — 2026-12-26
 
 - Show the exact next planner time during a hypothesis cooldown and extend

@@ -48,7 +48,10 @@ gates to the main chat, where you can ask questions or change direction.
    workspace, and stop conditions. New tasks start paused.
 2. **The planner owns the queue.** It sees available worker slots and bounded
    graph history, proposes independent attacker outcome paths, and links each
-   new intent to earlier observations.
+   new intent to earlier observations. If a packet leaves slots free, it makes
+   another fill pass while current workers run, unless the planner names the
+   dependency that prevents more work now. Raising the worker limit also
+   triggers a fill pass.
 3. **Workers finish finite questions.** Each Codex worker follows its assignment
    to a result or explicit stop condition. The daemon ingests the result and
    asks the planner for the next justified step without requiring the main chat

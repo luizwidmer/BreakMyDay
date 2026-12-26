@@ -27,6 +27,8 @@ export class CampaignController {
   private ticking = false;
   private completionBatches = new Map<string, { first: number; last: number }>();
   private plannerRetries = new Map<string, { attempts: number; nextAt: number }>();
+  private refillPending = new Set<string>();
+  private plannedWorkerLimits = new Map<string, number>();
   private activeDispatches = new Map<string, AbortController>();
   constructor(private readonly store: GraphStore, private readonly workers: Runtime,
     private readonly dispatch: PlannerDispatch, private readonly now: () => number = Date.now) {}
@@ -75,6 +77,8 @@ export class CampaignController {
     const campaign = this.store.saveCampaign(input);
     this.completionBatches.delete(input.task_id);
     this.plannerRetries.delete(input.task_id);
+    this.refillPending.delete(input.task_id);
+    this.plannedWorkerLimits.delete(input.task_id);
     queueMicrotask(() => { void this.tick(); });
     return campaign;
   }
@@ -84,6 +88,8 @@ export class CampaignController {
     if (!campaign) throw new Error('campaign not found');
     this.completionBatches.delete(taskId);
     this.plannerRetries.delete(taskId);
+    this.refillPending.delete(taskId);
+    this.plannedWorkerLimits.delete(taskId);
     const paused = this.store.setCampaignState(taskId, 'paused', reason);
     this.activeDispatches.get(taskId)?.abort(stopRunning ? 'stop_all' : 'dispatch_only');
     this.store.invalidatePendingCampaignPlanners(taskId);
@@ -114,6 +120,7 @@ export class CampaignController {
     const nextAt = campaign.status === 'running' ? this.plannerRetries.get(taskId)?.nextAt : undefined;
     return { ...campaign, active_planner_jobs: jobs.filter(row => row.role === 'planner').length,
       active_worker_jobs: jobs.filter(row => row.role === 'worker').length,
+      refill_pending: this.refillPending.has(taskId),
       next_planner_at: nextAt && nextAt > this.now() ? new Date(nextAt).toISOString() : null,
       usage: this.store.campaignUsage(taskId) };
   }
@@ -210,14 +217,18 @@ export class CampaignController {
       return;
     }
     if (parsed.packet.decision === 'CANDIDATE_FOR_LEAD_REVIEW') {
+      this.refillPending.delete(taskId);
       this.store.setCampaignFormatRetries(taskId, 0);
       this.store.setCampaignState(taskId, 'review',
         `Candidate requires original-proof review: ${parsed.packet.candidate_summary.slice(0, 700)}. Evidence: ${parsed.packet.evidence_path.slice(0, 350)}`);
       return;
     }
     if (parsed.packet.decision === 'RENEW_HYPOTHESES') {
+      this.refillPending.delete(taskId);
       this.store.setCampaignFormatRetries(taskId, 0);
       if (Number(this.workers.capacity(taskId).active_workers) > 0) {
+        this.store.setCampaignState(taskId, 'running',
+          `No further independent assignment is ready while workers run: ${parsed.packet.rationale.slice(0, 700)}`);
         this.store.appendActivity({ task_id: taskId, kind: 'campaign_waiting_for_workers',
           summary: `Planner will reconsider distinct paths after active workers finish: ${parsed.packet.rationale.slice(0, 700)}`,
           actor: 'BreakMyDay campaign', provenance: `Planner job ${String(snapshot.job_id)}` });
@@ -235,8 +246,11 @@ export class CampaignController {
       return;
     }
     if (parsed.packet.decision === 'NO_AUTHORIZED_ROUTE') {
+      this.refillPending.delete(taskId);
       this.store.setCampaignFormatRetries(taskId, 0);
       if (Number(this.workers.capacity(taskId).active_workers) > 0) {
+        this.store.setCampaignState(taskId, 'running',
+          `No further authorized assignment is ready while workers run: ${parsed.packet.rationale.slice(0, 700)}`);
         this.store.appendActivity({ task_id: taskId, kind: 'campaign_waiting_for_workers',
           summary: `Planner has no new independent route yet; waiting for active workers. ${parsed.packet.rationale.slice(0, 900)}`,
           actor: 'BreakMyDay campaign', provenance: `Planner job ${String(snapshot.job_id)}` });
@@ -305,9 +319,24 @@ export class CampaignController {
         summary: `Planner job ${String(snapshot.job_id)} stopped dispatch after pause`,
         actor: 'BreakMyDay campaign', provenance: 'planner dispatch pause' });
     } else if (!launched.some(row => row.job_id)) {
+      this.refillPending.delete(taskId);
       this.store.setCampaignState(taskId, 'error', 'Planner assignments were valid, but no worker launched.');
     } else {
       this.store.setCampaignHypothesisRenewals(taskId, 0);
+      const capacity = this.workers.capacity(taskId);
+      const allLaunched = launched.every(row => row.job_id);
+      const free = Number(capacity.available_slots);
+      if (allLaunched && free > 0 && !parsed.packet.unfilled_slots_reason) {
+        this.refillPending.add(taskId);
+        this.store.setCampaignState(taskId, 'running',
+          `${free} worker slot(s) free; planner is checking for independent ready assignments.`);
+      } else {
+        this.refillPending.delete(taskId);
+        if (free > 0 && parsed.packet.unfilled_slots_reason) {
+          this.store.setCampaignState(taskId, 'running',
+            `${free} worker slot(s) free; no further independent assignment is ready: ${parsed.packet.unfilled_slots_reason.slice(0, 650)}`);
+        }
+      }
     }
   }
 
@@ -366,25 +395,26 @@ export class CampaignController {
       }
       if (this.store.getCampaign(taskId)?.status !== 'running') return;
     }
+    if (workerFinished) {
+      const now = this.now();
+      const batch = this.completionBatches.get(taskId);
+      this.completionBatches.set(taskId, { first: batch?.first ?? now, last: now });
+    }
     const pending = this.store.listCampaignJobs(taskId);
     if (pending.some(row => row.role === 'planner')) return;
     const capacity = this.workers.capacity(taskId);
     if (Number(capacity.available_slots) < 1) return;
     // Coalesce near-simultaneous worker completions into one high-effort planner
     // turn. A long-running sibling cannot hold the queue indefinitely.
-    if (plannerFinished) { this.completionBatches.delete(taskId); return; }
+    if (plannerFinished) return;
     const activeWorkers = pending.some(row => row.role === 'worker');
-    if (workerFinished && activeWorkers) {
-      const now = this.now();
-      const batch = this.completionBatches.get(taskId);
-      this.completionBatches.set(taskId, { first: batch?.first ?? now, last: now });
-      return;
-    }
     if (activeWorkers) {
       const batch = this.completionBatches.get(taskId);
-      if (!batch) return; // Fewer justified intents than slots is not a retry trigger.
+      const limitRaised = Number(capacity.max_parallel_workers) >
+        (this.plannedWorkerLimits.get(taskId) ?? Number(capacity.max_parallel_workers));
+      if (!batch && !this.refillPending.has(taskId) && !limitRaised) return;
       const now = this.now();
-      if (now - batch.last < 10_000 && now - batch.first < 30_000) return;
+      if (batch && now - batch.last < 10_000 && now - batch.first < 30_000) return;
     }
     if (this.now() < Number(this.plannerRetries.get(taskId)?.nextAt ?? 0)) return;
     this.completionBatches.delete(taskId);
@@ -399,9 +429,11 @@ export class CampaignController {
     const renewals = Number(campaign.hypothesis_renewals ?? 0);
     const renewalFeedback = renewals > 0
       ? `\n\n${String(campaign.last_message)}. New lens: ${renewalLenses[(renewals - 1) % renewalLenses.length]}` : '';
+    const refillFeedback = activeWorkers
+      ? `\n\nParallel refill: ${capacity.active_workers} worker(s) are already running and ${capacity.available_slots} slot(s) are free. Find independent finite assignments that can start now, without waiting for those results. If none are ready, return RENEW_HYPOTHESES and explain the dependency.` : '';
     // Stable planner rules and packet format already live in developer
     // instructions. Keep recurring user turns to the brief and new feedback.
-    const prompt = `${String(campaign.planner_prompt)}${formatFeedback}${renewalFeedback}`;
+    const prompt = `${String(campaign.planner_prompt)}${formatFeedback}${renewalFeedback}${refillFeedback}`;
     const launch = { task_id: taskId, role: 'planner' as const, prompt,
       scope_summary: String(campaign.scope_summary), workspace_dir: String(campaign.workspace_dir),
       expected_version: Number(task.version), access_mode: 'approve_for_me' as const };
@@ -414,6 +446,7 @@ export class CampaignController {
     this.store.trackCampaignJob({ task_id: taskId, job_id: jobId, role: 'planner',
       task_version: Number(task.version),
       prompt_chars: Number.isSafeInteger(snapshot.prompt_chars) ? Number(snapshot.prompt_chars) : undefined });
+    this.plannedWorkerLimits.set(taskId, Number(capacity.max_parallel_workers));
     if (this.store.getCampaign(taskId)?.status !== 'running') this.workers.cancel(jobId);
     this.store.appendActivity({ task_id: taskId, kind: 'campaign_planner_started',
       summary: `Planner job ${jobId} is managing available worker slots`,

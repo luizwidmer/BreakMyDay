@@ -186,7 +186,7 @@ export function buildResearchAssignmentPrompt(role: 'planner' | 'worker', scope:
   graphContext = '', knowledgeContext = ''): string {
   const program = openaiProgram ? ` with OpenAI access program ${openaiProgram}` : '';
   const slots = role === 'planner' && capacity
-    ? `Task worker capacity now: limit ${capacity.max_parallel_workers}; ${capacity.active_workers} active; ${capacity.available_slots} available. Plan up to ${capacity.available_slots} independent justified assignments for current free slots, with a ranked backlog for later slots. Recheck capacity before dispatch.\n\n`
+    ? `Task worker capacity now: limit ${capacity.max_parallel_workers}; ${capacity.active_workers} active; ${capacity.available_slots} available. Fill as many current slots as independent justified finite assignments allow, up to ${capacity.available_slots}. Generate distinct ready hypotheses before leaving slots unused; never add filler. If fewer are ready, include unfilled_slots_reason explaining the blocker. Put dependent ideas in the ranked backlog for later slots. Recheck capacity before dispatch.\n\n`
     : '';
   const context = graphContext ? `${graphContext}\n\n` : '';
   const memory = knowledgeContext ? `${knowledgeContext}\n\n` : '';
