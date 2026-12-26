@@ -222,14 +222,13 @@ export class CampaignController {
         return;
       }
       const renewals = Number(this.store.getCampaign(taskId)?.hypothesis_renewals ?? 0);
-      if (renewals >= 3) {
-        this.store.setCampaignState(taskId, 'needs_input',
-          `Three distinct hypothesis renewal rounds produced no bounded authorized assignment. New source or direction needed: ${parsed.packet.rationale.slice(0, 800)}`);
-        return;
-      }
+      // Keep the goal active across negative screens without launching an
+      // expensive new planner turn on every polling tick.
+      const delayMs = Math.min(300_000, 10_000 * 2 ** Math.min(renewals, 5));
+      this.plannerRetries.set(taskId, { attempts: 0, nextAt: this.now() + delayMs });
       this.store.setCampaignHypothesisRenewals(taskId, renewals + 1);
       this.store.setCampaignState(taskId, 'running',
-        `Hypothesis renewal ${renewals + 1}/3: ${parsed.packet.pivot.slice(0, 260)}. Closed paths: ${parsed.packet.rationale.slice(0, 500)}`);
+        `Hypothesis renewal ${renewals + 1}; next plan in ${delayMs / 1000}s: ${parsed.packet.pivot.slice(0, 260)}. Closed paths: ${parsed.packet.rationale.slice(0, 500)}`);
       return;
     }
     if (parsed.packet.decision === 'NO_AUTHORIZED_ROUTE') {
@@ -396,7 +395,7 @@ export class CampaignController {
     ];
     const renewals = Number(campaign.hypothesis_renewals ?? 0);
     const renewalFeedback = renewals > 0
-      ? `\n\n${String(campaign.last_message)}. New lens: ${renewalLenses[renewals - 1]}` : '';
+      ? `\n\n${String(campaign.last_message)}. New lens: ${renewalLenses[(renewals - 1) % renewalLenses.length]}` : '';
     // Stable planner rules and packet format already live in developer
     // instructions. Keep recurring user turns to the brief and new feedback.
     const prompt = `${String(campaign.planner_prompt)}${formatFeedback}${renewalFeedback}`;

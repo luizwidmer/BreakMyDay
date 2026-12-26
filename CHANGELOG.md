@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.39 — 2026-12-26
+
+- Accept substantive hypothesis-renewal pivots and give the planner the exact
+  character limit when a packet field is too long. A 506-character pivot no
+  longer exhausts format retries and stops the campaign.
+- Keep renewing distinct hypotheses after three negative planning rounds.
+  Back off repeated empty rounds from 10 seconds to at most five minutes to
+  limit idle token use while the task stays active.
+
 ## 0.7.38 — 2026-12-26
 
 - Carry pause signals through planner dispatch and Codex worker startup. A turn

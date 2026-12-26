@@ -294,3 +294,15 @@ test('planner packet rejects prose, review candidates, and stale free-slot count
     rmSync(target, { recursive: true, force: true });
   }
 });
+
+test('planner accepts a substantive renewal pivot and reports safe length feedback', () => {
+  const pivot = 'Inspect a distinct synthetic source boundary and independent actor route. '.repeat(8).slice(0, 506);
+  const base = { decision: 'RENEW_HYPOTHESES',
+    rationale: 'The previous synthetic path has no protected effect or independent actor.', pivot };
+  const snapshot = { task_id: '1', role: 'planner', status: 'completed', job_id: 'p',
+    final_summary: JSON.stringify(base) };
+  assert.equal(parsePlannerPacket(snapshot, '1').packet.decision, 'RENEW_HYPOTHESES');
+  assert.throws(() => parsePlannerPacket({ ...snapshot,
+    final_summary: JSON.stringify({ ...base, pivot: 'x'.repeat(1201) }) }, '1'),
+  /planner packet is invalid: pivot \(maximum 1200 characters\)/);
+});

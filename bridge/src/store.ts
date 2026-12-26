@@ -496,7 +496,7 @@ export class GraphStore {
   }
   setCampaignHypothesisRenewals(taskIdInput: string | number, count: number): void {
     const taskId = positiveId(taskIdInput, 'task_id');
-    if (!Number.isSafeInteger(count) || count < 0 || count > 3) throw new Error('invalid hypothesis renewal count');
+    if (!Number.isSafeInteger(count) || count < 0) throw new Error('invalid hypothesis renewal count');
     this.db.prepare('UPDATE campaigns SET hypothesis_renewals=?,updated_at=? WHERE task_id=?')
       .run(count, this.now(), taskId);
   }

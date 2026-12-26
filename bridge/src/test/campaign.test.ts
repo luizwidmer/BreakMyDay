@@ -231,7 +231,7 @@ test('nearby worker completions share one planner turn', async () => {
   }
 });
 
-test('planner renews distinct hypotheses before requesting new input', async () => {
+test('planner keeps renewing distinct hypotheses with bounded backoff', async () => {
   const store = new GraphStore(':memory:');
   try {
     const meta = { actor: 'test', provenance: 'synthetic renewal fixture' };
@@ -255,29 +255,36 @@ test('planner renews distinct hypotheses before requesting new input', async () 
         return job;
       },
     };
-    const controller = new CampaignController(store, runtime, {} as PlannerDispatch);
+    let now = 1000;
+    const controller = new CampaignController(store, runtime, {} as PlannerDispatch, () => now);
     controller.start({ task_id: taskId, workspace_dir: process.cwd(),
       scope_summary: 'Only owned synthetic source files; no target requests.',
       planner_prompt: 'Find a bounded synthetic authority handoff.' });
     await new Promise(resolve => setImmediate(resolve));
-    for (let round = 1; round <= 4; round++) {
+    for (let round = 1; round <= 5; round++) {
       const planner = jobs.get(`planner-${round}`)!;
       planner.status = 'completed';
       planner.final_summary = JSON.stringify({ decision: 'RENEW_HYPOTHESES',
         rationale: `Synthetic path family ${round} yielded no ready independent assignment.`,
         pivot: `Inspect a distinct synthetic trust boundary ${round}.` });
       await controller.tick();
-      if (round < 4) {
-        assert.equal(controller.status(taskId).status, 'running');
-        assert.equal(controller.status(taskId).hypothesis_renewals, round);
-        await controller.tick();
-        assert.equal(launches.length, round + 1);
-        assert.match(String(launches[round].prompt), /New lens:/);
-        assert.match(String(launches[round].prompt), /distinct synthetic trust boundary/);
-      }
+      assert.equal(controller.status(taskId).status, 'running',
+        `round ${round}: ${String(controller.status(taskId).last_message)}`);
+      assert.equal(controller.status(taskId).hypothesis_renewals, round);
+      await controller.tick();
+      assert.equal(launches.length, round, 'renewal does not launch an immediate planner turn');
+      const delayMs = Math.min(300_000, 10_000 * 2 ** Math.min(round - 1, 5));
+      now += delayMs - 1;
+      await controller.tick();
+      assert.equal(launches.length, round, 'backoff holds before its deadline');
+      now += 1;
+      await controller.tick();
+      assert.equal(launches.length, round + 1);
+      assert.match(String(launches[round].prompt), /New lens:/);
+      assert.match(String(launches[round].prompt), /distinct synthetic trust boundary/);
     }
-    assert.equal(controller.status(taskId).status, 'needs_input');
-    assert.equal(launches.length, 4, 'repeated empty planning does not burn unlimited turns');
+    assert.equal(controller.status(taskId).status, 'running', 'three renewals are not a goal stop');
+    assert.equal(launches.length, 6);
     controller.close();
   } finally { store.close(); }
 });

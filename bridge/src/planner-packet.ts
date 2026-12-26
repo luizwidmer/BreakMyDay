@@ -32,7 +32,7 @@ const candidate = z.object({
 const renewHypotheses = z.object({
   decision: z.literal('RENEW_HYPOTHESES'),
   rationale: z.string().min(10).max(1200),
-  pivot: z.string().min(10).max(300),
+  pivot: z.string().min(10).max(1200),
 }).strict();
 const noRoute = z.object({
   decision: z.literal('NO_AUTHORIZED_ROUTE'),
@@ -47,7 +47,7 @@ export type PlannerPacket = z.infer<typeof plannerPacketSchema>;
 export const PLANNER_PACKET_INSTRUCTIONS = `Return ONLY one JSON object, with no markdown or surrounding prose. Use one of these decisions:
 NEXT_INTENTS: {"decision":"NEXT_INTENTS","rationale":"why these independent tasks matter","intents":[{"summary":"short title","parent_node_ids":["existing graph node ID"],"parent_reason":"how these prior observations or intents motivate this next step","attacker_objective":"protected effect sought","foothold":"low-privilege starting position","controlled_artifact":"input or state the actor controls","consumer":"component that reads it","protected_effect":"specific unauthorized result","completion_criterion":"finite condition that ends this worker task","falsifier":"result that closes the path","prior_difference":"how this differs from earlier attempts","worker_prompt":"exact bounded instruction to send to this worker"}],"backlog":["optional later idea"]}. Use actual numeric IDs from the supplied graph context or task graph. The first independent intents may cite the goal. After observations exist, every follow-up must cite at least one existing fact, intent, or hint that motivates the next step; explain the link in parent_reason. Compare each proposal with earlier intent footholds, consumers, completion criteria, and result limits across the graph, not just its parent fact or title. In prior_difference, name the specific prior node and the new actor, authority condition, source, or evidence that changes the test; rewording the same unresolved question is a duplicate. Never invent an ID or claim that a negative result proves an exploit path. Include only currently ready, independent intents; put dependent steps in backlog. Give enough justified intents to use available worker slots when possible, without filler.
 CANDIDATE_FOR_LEAD_REVIEW: {"decision":"CANDIDATE_FOR_LEAD_REVIEW","rationale":"why review is needed","candidate_summary":"precise observed claim and limit","evidence_path":"local original proof path"}. This never declares a finding.
-RENEW_HYPOTHESES: {"decision":"RENEW_HYPOTHESES","rationale":"which current paths were exhausted","pivot":"a distinct attacker, feature, or trust boundary to investigate next"}. Use only when no independent bounded assignment is ready; the bridge will give you a fresh planning turn with a different lens. A negative screen or lack of current leads calls for new authorized hypotheses, not a campaign stop.
+RENEW_HYPOTHESES: {"decision":"RENEW_HYPOTHESES","rationale":"which current paths were exhausted","pivot":"a distinct attacker, feature, or trust boundary to investigate next"}. Keep pivot within 1200 characters. Use only when no independent bounded assignment is ready; the bridge will give you a fresh planning turn with a different lens. A negative screen or lack of current leads calls for new authorized hypotheses, not a campaign stop.
 NO_AUTHORIZED_ROUTE: {"decision":"NO_AUTHORIZED_ROUTE","gate":"required_source_unavailable","rationale":"the exact program rule, missing permission, or required unavailable source"}. Choose gate from program_stop, missing_authority, or required_source_unavailable. Use only for a concrete gate that prevents further authorized research. An exhausted hypothesis family is not such a gate. Do not repeat a falsified path or invent filler. Do not dispatch workers yourself. The bridge copies your worker_prompt values to workers without rewriting the tasks.`;
 
 export function parsePlannerPacket(snapshot: Record<string, unknown>, taskId: string): {
@@ -72,7 +72,12 @@ export function parsePlannerPacket(snapshot: Record<string, unknown>, taskId: st
     const unexpected = issue?.code === 'unrecognized_keys'
       ? issue.keys.filter(key => /^[a-z][a-z0-9_]{0,59}$/i.test(key)).slice(0, 8)
       : [];
-    const detail = unexpected.length ? ` (unexpected keys: ${unexpected.join(', ')})` : '';
+    const bound = issue?.code === 'too_big'
+      ? ` (maximum ${issue.maximum}${issue.origin === 'string' ? ' characters' : ' items'})`
+      : issue?.code === 'too_small'
+        ? ` (minimum ${issue.minimum}${issue.origin === 'string' ? ' characters' : ' items'})`
+        : '';
+    const detail = unexpected.length ? ` (unexpected keys: ${unexpected.join(', ')})` : bound;
     throw new Error(`planner packet is invalid: ${path}${detail}`);
   }
   if (parsed.data.decision === 'NEXT_INTENTS') {
