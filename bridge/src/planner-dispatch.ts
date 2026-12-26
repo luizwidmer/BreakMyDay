@@ -22,7 +22,8 @@ export class PlannerDispatch {
   }
 
   async apply(input: { task_id: string; job_id: string; expected_version: number;
-    packet_sha256: string; worker_reasoning_effort?: ReasoningEffort }): Promise<Record<string, unknown>> {
+    packet_sha256: string; worker_reasoning_effort?: ReasoningEffort;
+    signal?: AbortSignal }): Promise<Record<string, unknown>> {
     const key = `${input.task_id}:${input.job_id}`;
     const earlier = this.applied.get(key);
     if (earlier) {
@@ -36,6 +37,7 @@ export class PlannerDispatch {
       if (task.status !== 'open' || task.version !== input.expected_version) {
         throw new Error('task must be open at the expected version before planner dispatch');
       }
+      if (input.signal?.aborted) throw new Error('campaign dispatch paused');
       const snapshot = this.runtime.status(input.job_id);
       const parsed = parsePlannerPacket(snapshot, input.task_id);
       if (parsed.packet_sha256 !== input.packet_sha256) throw new Error('planner packet hash changed');
@@ -80,11 +82,12 @@ export class PlannerDispatch {
         worker_prompt: intents[i].worker_prompt }));
 
       const launched = await Promise.all(created.map(async row => {
+        if (input.signal?.aborted) return { intent_id: row.intent_id, job_id: '', status: 'skipped' };
         try {
           const assignment = { task_id: input.task_id, intent_id: row.intent_id,
             role: 'worker' as const, prompt: row.worker_prompt, scope_summary: scope,
             workspace_dir: workspace, expected_version: input.expected_version,
-            access_mode: 'approve_for_me' as const };
+            access_mode: 'approve_for_me' as const, signal: input.signal };
           const job = external
             ? await this.runtime.launch(assignment)
             : await this.runtime.launchOpenAI({ ...assignment,
@@ -97,7 +100,7 @@ export class PlannerDispatch {
         }
       }));
       this.store.appendActivity({ task_id: input.task_id, kind: 'planner_packet_applied',
-        summary: `Planner packet ${parsed.packet_sha256.slice(0, 16)} created ${created.length} intents and launched ${launched.filter(x => x.status !== 'failed').length} workers`,
+        summary: `Planner packet ${parsed.packet_sha256.slice(0, 16)} created ${created.length} intents and launched ${launched.filter(x => x.job_id).length} workers`,
         actor: 'BreakMyDay relay', provenance });
       const response = { task_id: input.task_id, planner_job_id: input.job_id,
         packet_sha256: parsed.packet_sha256,

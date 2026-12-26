@@ -13,6 +13,7 @@ import { PLANNER_PACKET_INSTRUCTIONS, plannerGraphContext } from './planner-pack
 import { sharedKnowledgeContext } from './knowledge-context.js';
 import { CONTEXT_PROFILES, contextMode } from './context-policy.js';
 import { addTokenUsage, parseTokenUsage, type TokenUsage } from './usage.js';
+import { PLUGIN_VERSION } from './version.js';
 
 type JobStatus = 'starting' | 'running' | 'waiting_approval' | 'completed' | 'failed' | 'cancelled';
 type AccessMode = 'approve_for_me' | 'full_access';
@@ -332,7 +333,7 @@ async function nativeMcpDisableOverrides(binary: string, env: NodeJS.ProcessEnv,
         '-c', `model_provider=${tomlString('openai')}`], env,
       () => undefined, message => session?.reject(message.id as number | string, 'Unsupported preflight request'),
       () => undefined);
-    await session.request('initialize', { clientInfo: { name: 'artex-codex-preflight', version: '0.7.8' },
+    await session.request('initialize', { clientInfo: { name: 'artex-codex-preflight', version: PLUGIN_VERSION },
       capabilities: { experimentalApi: true, requestAttestation: false } });
     session.notify('initialized');
     const servers = configuredMcpServers(await session.request('config/read', { cwd, includeLayers: false }));
@@ -398,7 +399,7 @@ export class ExternalWorkerManager {
           '-c', `model_provider=${tomlString('openai')}`, ...mcpOverrides], env,
         () => undefined, message => session?.reject(message.id as number | string, 'Unsupported capability request'),
         () => undefined);
-      await session.request('initialize', { clientInfo: { name: 'artex-codex', version: '0.7.8' },
+      await session.request('initialize', { clientInfo: { name: 'artex-codex', version: PLUGIN_VERSION },
         capabilities: { experimentalApi: true, requestAttestation: false } });
       session.notify('initialized');
       try { await verifyNativeMcpDisabled(session, process.cwd()); }
@@ -463,7 +464,8 @@ export class ExternalWorkerManager {
   private async start(profileId: string | null, model: string, prompt: string, cwd: string,
     role: Job['role'], accessMode: AccessMode, taskId?: string, intentId?: string,
     openaiProgram?: OpenAIAccessProgram, reasoningEffort?: ReasoningEffort,
-    scopeSummary?: string): Promise<Job> {
+    scopeSummary?: string, signal?: AbortSignal): Promise<Job> {
+    if (signal?.aborted) throw new Error('campaign dispatch paused');
     const nativeOpenAI = profileId === null;
     if (nativeOpenAI && !openaiProgram) throw new Error('OpenAI access program must be explicit');
     const binary = codexBinary();
@@ -484,6 +486,11 @@ export class ExternalWorkerManager {
       if (profile) proxy = await startProviderProxy({ upstream_base_url: profile.base_url,
         api_key: profile.api_key, model, max_requests: role === 'test' ? 4 : undefined });
     } catch (error) { if (codexHome) removeIsolatedHome(codexHome); throw error; }
+    if (signal?.aborted) {
+      await proxy?.close();
+      if (codexHome) removeIsolatedHome(codexHome);
+      throw new Error('campaign dispatch paused');
+    }
     const id = randomUUID();
     const providerId = nativeOpenAI ? 'openai' : `artex_${randomBytes(6).toString('hex')}`;
     const env = isolatedCodexEnvironment(nativeOpenAI ? authenticatedCodexHome() : codexHome!);
@@ -536,9 +543,10 @@ export class ExternalWorkerManager {
         } });
     job.session = session;
     try {
-      await session.request('initialize', { clientInfo: { name: 'artex-codex', title: 'BreakMyDay', version: '0.7.8' },
+      await session.request('initialize', { clientInfo: { name: 'artex-codex', title: 'BreakMyDay', version: PLUGIN_VERSION },
         capabilities: { experimentalApi: nativeOpenAI, requestAttestation: false } });
       session.notify('initialized');
+      if (signal?.aborted) { this.cancel(job.id); return job; }
       if (nativeOpenAI) {
         try { await verifyNativeMcpDisabled(session, cwd); }
         catch (error) { this.nativePreflights.delete(this.preflightKey(binary, env, cwd)); throw error; }
@@ -546,6 +554,7 @@ export class ExternalWorkerManager {
         requireOpenAIModelProgram(listed, model, openaiProgram!);
         if (reasoningEffort) requireOpenAIModelEffort(listed, model, reasoningEffort);
       }
+      if (signal?.aborted) { this.cancel(job.id); return job; }
       const skillCatalogPath = join(process.cwd(), 'skills', 'README.md');
       const roleInstructions = role === 'test' ? undefined :
         buildRoleInstructions(role, existsSync(skillCatalogPath) ? skillCatalogPath : undefined);
@@ -572,6 +581,7 @@ export class ExternalWorkerManager {
           job.sandbox !== expectedSandbox) {
         throw new Error('Codex did not confirm the requested worker access mode');
       }
+      if (signal?.aborted) { this.cancel(job.id); return job; }
       const turn = await session.request('turn/start', { threadId: job.thread_id,
         input: [{ type: 'text', text: prompt }],
         ...(reasoningEffort ? { effort: reasoningEffort } : {}),
@@ -587,6 +597,7 @@ export class ExternalWorkerManager {
         if (reported === openaiProgram) job.access_program = openaiProgram;
         job.access_program_request_accepted = true;
       }
+      if (signal?.aborted && signal.reason === 'stop_all') { this.cancel(job.id); return job; }
       if (!['completed', 'failed', 'cancelled'].includes(job.status)) this.update(job, 'running', 'Codex turn started');
       return job;
     } catch (error) {
@@ -721,7 +732,8 @@ export class ExternalWorkerManager {
 
   async launch(input: { task_id: string; intent_id?: string; role: 'planner' | 'worker';
     prompt: string; scope_summary: string; workspace_dir: string; expected_version: number;
-    access_mode?: AccessMode }): Promise<Record<string, unknown>> {
+    access_mode?: AccessMode; signal?: AbortSignal }): Promise<Record<string, unknown>> {
+    if (input.signal?.aborted) throw new Error('campaign dispatch paused');
     const task = this.store.getTask(input.task_id);
     if (task.status !== 'open' || task.version !== input.expected_version) {
       throw new Error('task must be open at the expected version before dispatch');
@@ -765,13 +777,15 @@ export class ExternalWorkerManager {
         capacity, graphContext, knowledgeContext);
       return this.snapshot(await this.start(parsed.profile_id, parsed.model, prefixedPrompt,
         input.workspace_dir, input.role, accessMode, input.task_id, input.intent_id,
-        undefined, undefined, scope));
+        undefined, undefined, scope, input.signal));
     } finally { release(); }
   }
 
   async launchOpenAI(input: { task_id: string; intent_id?: string; role: 'planner' | 'worker';
     prompt: string; scope_summary: string; workspace_dir: string; expected_version: number;
-    access_mode?: AccessMode; reasoning_effort?: ReasoningEffort }): Promise<Record<string, unknown>> {
+    access_mode?: AccessMode; reasoning_effort?: ReasoningEffort;
+    signal?: AbortSignal }): Promise<Record<string, unknown>> {
+    if (input.signal?.aborted) throw new Error('campaign dispatch paused');
     const task = this.store.getTask(input.task_id);
     if (task.status !== 'open' || task.version !== input.expected_version) {
       throw new Error('task must be open at the expected version before dispatch');
@@ -814,7 +828,7 @@ export class ExternalWorkerManager {
         capacity, graphContext, knowledgeContext);
       return this.snapshot(await this.start(null, model, prefixedPrompt,
         input.workspace_dir, input.role, accessMode, input.task_id, input.intent_id, program,
-        input.reasoning_effort, scope));
+        input.reasoning_effort, scope, input.signal));
     } finally { release(); }
   }
 

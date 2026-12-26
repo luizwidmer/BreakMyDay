@@ -477,3 +477,103 @@ test('quick resume discards a planner packet started before the pause', async ()
     controller.close();
   } finally { store.close(); }
 });
+
+test('pause during worker startup prevents a new turn from beginning', async () => {
+  const store = new GraphStore(':memory:');
+  try {
+    const meta = { actor: 'test', provenance: 'synthetic dispatch pause fixture' };
+    const task = store.createTask({ name: 'Dispatch pause', description: 'Owned local source',
+      goal: 'Review one finite source path', mode: 'offline',
+      planner_model: 'gpt-6-sol', worker_model: 'gpt-6-luna', ...meta });
+    const taskId = String(task.id);
+    store.setTaskStatus({ task_id: taskId, status: 'open', reason: 'synthetic fixture',
+      expected_version: Number(task.version), ...meta });
+    store.saveCampaign({ task_id: taskId,
+      scope_summary: 'Only owned synthetic source; no network.',
+      planner_prompt: 'Review one finite local source question.', workspace_dir: process.cwd() });
+    const plannerJob = { job_id: 'dispatch-planner', task_id: taskId, role: 'planner',
+      status: 'completed', scope_summary: 'Only owned synthetic source; no network.',
+      workspace_dir: process.cwd(), final_summary: JSON.stringify({ decision: 'NEXT_INTENTS',
+        rationale: 'One bounded local authority path remains.', intents: [intent] }) };
+    store.trackCampaignJob({ task_id: taskId, job_id: plannerJob.job_id, role: 'planner',
+      task_version: Number(store.getTask(taskId).version) });
+    let signal: AbortSignal | undefined;
+    let announceLaunch!: () => void;
+    let releaseLaunch!: () => void;
+    let beganTurn = false;
+    const launchStarted = new Promise<void>(resolve => { announceLaunch = resolve; });
+    const launchGate = new Promise<void>(resolve => { releaseLaunch = resolve; });
+    const runtime = { status: () => plannerJob,
+      capacity: () => ({ active_workers: 0, available_slots: 3 }),
+      cancel: () => plannerJob,
+      launchOpenAI: async (input: { signal?: AbortSignal }) => {
+        signal = input.signal;
+        announceLaunch();
+        await launchGate;
+        if (input.signal?.aborted) throw new Error('dispatch paused before the turn');
+        beganTurn = true;
+        return { job_id: 'unexpected-worker', task_id: taskId, role: 'worker', status: 'running' };
+      } };
+    const dispatch = new PlannerDispatch(store, runtime as never);
+    const controller = new CampaignController(store, runtime as never, dispatch);
+    const tick = controller.tick();
+    await launchStarted;
+    controller.pause(taskId, 'Stop all synthetic work.', true);
+    assert.equal(signal?.aborted, true);
+    releaseLaunch();
+    await tick;
+    assert.equal(beganTurn, false);
+    assert.equal(store.getCampaign(taskId)?.status, 'paused');
+    assert.equal(store.listCampaignJobs(taskId).length, 0);
+    const nodes = store.explorationGraph(taskId).nodes as Array<{ type: string; state: string }>;
+    assert.equal(nodes.find(node => node.type === 'intent')?.state, 'stopped');
+    assert.equal(store.listActivity(taskId).filter(row => row.kind === 'campaign_planner_stale').length, 1);
+    controller.close();
+  } finally { store.close(); }
+});
+
+test('dispatch-only pause keeps a turn that had already begun', async () => {
+  const store = new GraphStore(':memory:');
+  try {
+    const meta = { actor: 'test', provenance: 'synthetic in-flight worker fixture' };
+    const task = store.createTask({ name: 'In-flight worker', description: 'Owned local source',
+      goal: 'Review one finite source path', mode: 'offline',
+      planner_model: 'gpt-6-sol', worker_model: 'gpt-6-luna', ...meta });
+    const taskId = String(task.id);
+    store.setTaskStatus({ task_id: taskId, status: 'open', reason: 'synthetic fixture',
+      expected_version: Number(task.version), ...meta });
+    store.saveCampaign({ task_id: taskId,
+      scope_summary: 'Only owned synthetic source; no network.',
+      planner_prompt: 'Review one finite local source question.', workspace_dir: process.cwd() });
+    const plannerJob = { job_id: 'in-flight-planner', task_id: taskId, role: 'planner',
+      status: 'completed', scope_summary: 'Only owned synthetic source; no network.',
+      workspace_dir: process.cwd(), final_summary: JSON.stringify({ decision: 'NEXT_INTENTS',
+        rationale: 'One bounded local path remains.', intents: [intent] }) };
+    store.trackCampaignJob({ task_id: taskId, job_id: plannerJob.job_id, role: 'planner',
+      task_version: Number(store.getTask(taskId).version) });
+    let announceLaunch!: () => void;
+    let releaseLaunch!: () => void;
+    const launchStarted = new Promise<void>(resolve => { announceLaunch = resolve; });
+    const launchGate = new Promise<void>(resolve => { releaseLaunch = resolve; });
+    const cancelled: string[] = [];
+    let workerJob: Record<string, unknown> | undefined;
+    const runtime = { status: (jobId: string) => jobId === 'already-running-worker' ? workerJob! : plannerJob,
+      capacity: () => ({ active_workers: 0, available_slots: 3 }),
+      cancel: (jobId: string) => { cancelled.push(jobId); return { status: 'cancelled' }; },
+      launchOpenAI: async (input: { intent_id: string }) => { announceLaunch(); await launchGate;
+        workerJob = { job_id: 'already-running-worker', task_id: taskId,
+          role: 'worker', intent_id: input.intent_id, status: 'running' };
+        return workerJob; } };
+    const dispatch = new PlannerDispatch(store, runtime as never);
+    const controller = new CampaignController(store, runtime as never, dispatch);
+    const tick = controller.tick();
+    await launchStarted;
+    controller.pause(taskId, 'Pause new dispatch; let existing work finish.');
+    releaseLaunch();
+    await tick;
+    assert.deepEqual(cancelled, []);
+    assert.equal(store.getCampaign(taskId)?.status, 'paused');
+    assert.equal(store.listCampaignJobs(taskId).filter(row => row.role === 'worker').length, 1);
+    controller.close();
+  } finally { store.close(); }
+});

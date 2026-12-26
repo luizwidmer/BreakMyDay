@@ -62,6 +62,9 @@ crashes, unfinished jobs are marked as interrupted with unknown outcomes; they
 do not silently restart. A paused campaign keeps collecting results from jobs
 that were already running. A planner packet started before a pause cannot
 dispatch workers after a quick resume; the next planner turn uses current input.
+If you pause while worker startup is underway, turns that have not begun are
+cancelled. **Stop all** also interrupts a turn that starts during that pause;
+dispatch-only pause lets turns already in progress finish.
 When no bounded assignment is ready, the planner gets up to three new
 hypothesis lenses before asking for more input. A specific program stop,
 missing authority, or unavailable required source still pauses dispatch.

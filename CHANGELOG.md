@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.38 — 2026-12-26
+
+- Carry pause signals through planner dispatch and Codex worker startup. A turn
+  that has not begun is cancelled; Stop all also interrupts a turn that starts
+  during the pause. Dispatch-only pause preserves turns already in progress.
+- Report the current plugin version in Codex app-server handshakes.
+
 ## 0.7.37 — 2026-12-25
 
 - Reconcile unfinished planner and worker jobs after a daemon restart even
