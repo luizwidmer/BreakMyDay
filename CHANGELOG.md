@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.46 — 2026-12-26
+
+- Keep the planner focused on scheduling from bounded graph context instead of
+  doing source searches itself while worker slots sit idle.
+- Treat a missing actor, grant, or consumer as one finite source-research
+  question for a worker when an authorized source and falsifier can be named.
+  Reserve hypothesis renewal for turns with no such bounded question.
+- Check the bridge and package versions agree during the build, so the health
+  endpoint cannot silently report an older runtime after an update.
+
 ## 0.7.43 — 2026-12-26
 
 - Persist a bounded planner backlog and return its deferred ideas on the next

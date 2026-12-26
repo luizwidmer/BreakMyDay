@@ -67,6 +67,13 @@ $manifest = Join-Path $pluginRoot 'plugin.json'
 $mcpConfig = Join-Path $pluginRoot 'mcp.json'
 $pluginMeta = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
 $serverMeta = Get-Content -LiteralPath $mcpConfig -Raw | ConvertFrom-Json
+$versionSource = Get-Content -LiteralPath (Join-Path $bridgeRoot 'src/version.ts') -Raw
+if ($versionSource -notmatch "PLUGIN_VERSION\s*=\s*'([^']+)'") {
+    throw 'Bridge plugin version is missing'
+}
+if ($Matches[1] -ne $pluginMeta.version) {
+    throw "Bridge version $($Matches[1]) does not match plugin manifest version $($pluginMeta.version)"
+}
 if ($pluginMeta.name -ne 'artex-codex') { throw 'Unexpected plugin name' }
 if ($serverMeta.mcpServers.'artex-graph'.type -ne 'stdio') { throw 'Missing local MCP server' }
 if ($serverMeta.mcpServers.'breakmyday-knowledge'.type -ne 'stdio') { throw 'Missing Knowledge MCP server' }

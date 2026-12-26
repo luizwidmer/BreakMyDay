@@ -87,6 +87,10 @@ test('native and external assignments give role-specific safe handoffs to the le
   assert.match(planner, /#7 fact \(confirmed\)/);
   assert.match(plannerInstructions, /parent_node_ids/);
   assert.match(plannerInstructions, /at most one worker on that prerequisite/);
+  assert.match(plannerInstructions, /Do not perform new source searches or lab work yourself/);
+  assert.match(plannerInstructions, /unproved actor, grant, or consumer can be the subject of one bounded source-research assignment/);
+  assert.match(plannerInstructions, /A missing proof of a proposed link is not by itself a reason to leave the worker slot idle/);
+  assert.match(plannerInstructions, /cannot state a finite authorized source-research question for a worker/);
   assert.ok(planner.indexOf('Task worker capacity now') < planner.indexOf('Existing task graph anchors'));
   const nextPlanner = buildResearchAssignmentPrompt('planner', 'Synthetic offline workspace only',
     'Plan a bounded check', 'daybreakBlue',

@@ -70,9 +70,12 @@ version, so workers retain those instructions during a plugin update.
 If you pause while worker startup is underway, turns that have not begun are
 cancelled. **Stop all** also interrupts a turn that starts during that pause;
 dispatch-only pause lets turns already in progress finish.
-When no bounded assignment is ready, the planner keeps rotating through
-distinct hypothesis lenses. Empty rounds back off from 10 seconds to at most
-one hour, and the dashboard shows the next planner time. A specific program stop,
+An unproved actor, grant, or consumer can become one bounded worker source
+question with a falsifier; the planner does not spend a full turn searching
+source while worker slots wait. When no bounded assignment is ready, it keeps
+rotating through distinct hypothesis lenses. Empty rounds back off from
+10 seconds to at most one hour, and the dashboard shows the next planner time.
+A specific program stop,
 missing authority, or unavailable required source still pauses dispatch.
 Transient planner network, timeout, and rate-limit failures retry after
 10, 20, then 40 seconds; authentication failures stop with an error.

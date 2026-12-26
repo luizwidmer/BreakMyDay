@@ -3,6 +3,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { join, resolve, sep } from 'node:path';
 import { test } from 'node:test';
 import { snapshotBundledSkills } from '../skill-snapshot.js';
+import { PLUGIN_VERSION } from '../version.js';
 
 test('daemon skill snapshot remains readable after the plugin cache is removed', () => {
   const dir = mkdtempSync(join(process.cwd(), '.test-tmp-skill-snapshot-'));
@@ -11,7 +12,7 @@ test('daemon skill snapshot remains readable after the plugin cache is removed',
     mkdirSync(join(source, 'research'), { recursive: true });
     writeFileSync(join(source, 'README.md'), 'Bundled research catalog');
     writeFileSync(join(source, 'research', 'SKILL.md'), 'Bounded local test skill');
-    const catalog = snapshotBundledSkills(join(dir, 'plugin'), join(dir, 'state', 'state.sqlite'), '0.7.43');
+    const catalog = snapshotBundledSkills(join(dir, 'plugin'), join(dir, 'state', 'state.sqlite'), PLUGIN_VERSION);
     if (!resolve(source).startsWith(resolve(dir) + sep)) throw new Error('unsafe fixture cleanup');
     rmSync(source, { recursive: true });
     assert.equal(readFileSync(catalog, 'utf8'), 'Bundled research catalog');
