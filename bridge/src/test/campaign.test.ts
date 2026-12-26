@@ -347,10 +347,133 @@ test('campaign survives storage reopen as interrupted, never auto-resuming lost 
     store.setCampaignHypothesisRenewals(String(task.id), 2);
     store.close();
     const reopened = new GraphStore(path);
-    reopened.interruptRunningCampaigns();
+    reopened.reconcileCampaignsAfterRestart();
     assert.equal(reopened.getCampaign(String(task.id))?.status, 'interrupted');
     assert.equal(reopened.getCampaign(String(task.id))?.hypothesis_renewals, 2);
     assert.equal(reopened.listRunningCampaigns().length, 0);
     reopened.close();
   } finally { removeFixture(dir); }
+});
+
+test('daemon restart reconciles unfinished jobs in a paused campaign', () => {
+  const dir = mkdtempSync(join(process.cwd(), '.test-tmp-campaign-paused-restart-'));
+  const path = join(dir, 'state.sqlite');
+  try {
+    const store = new GraphStore(path);
+    const meta = { actor: 'test', provenance: 'synthetic paused restart fixture' };
+    const task = store.createTask({ name: 'Paused restart', description: 'Only synthetic source',
+      goal: 'Review one bounded local path', mode: 'offline',
+      planner_model: 'gpt-6-sol', worker_model: 'gpt-6-luna', ...meta });
+    const taskId = String(task.id);
+    store.setTaskStatus({ task_id: taskId, status: 'open', reason: 'synthetic test',
+      expected_version: Number(task.version), ...meta });
+    const intent = store.addNode({ task_id: taskId, kind: 'intent', state: 'running',
+      payload: { summary: 'Trace an owned local fixture path' }, ...meta });
+    store.saveCampaign({ task_id: taskId,
+      scope_summary: 'Only an owned synthetic source fixture; no network.',
+      planner_prompt: 'Review one bounded source path.', workspace_dir: dir });
+    store.trackCampaignJob({ task_id: taskId, job_id: 'lost-worker', role: 'worker',
+      intent_id: String(intent.id) });
+    store.setCampaignState(taskId, 'paused', 'Dispatch paused while the worker finishes.');
+    store.close();
+
+    const reopened = new GraphStore(path);
+    reopened.reconcileCampaignsAfterRestart();
+    assert.equal(reopened.getCampaign(taskId)?.status, 'paused');
+    assert.equal(reopened.listCampaignJobs(taskId).length, 0);
+    assert.equal(reopened.getNode(taskId, String(intent.id)).state, 'stopped');
+    assert.match(String(reopened.getCampaign(taskId)?.last_message), /outcomes are unknown/i);
+    const interrupted = reopened.listActivity(taskId).filter(row => row.kind === 'campaign_job_interrupted');
+    assert.equal(interrupted.length, 1);
+    reopened.reconcileCampaignsAfterRestart();
+    assert.equal(reopened.listActivity(taskId).filter(row => row.kind === 'campaign_job_interrupted').length, 1,
+      'repeated startup does not duplicate interruption records');
+    reopened.close();
+  } finally { removeFixture(dir); }
+});
+
+test('paused dispatch collects worker outcomes without applying a late planner packet', async () => {
+  const store = new GraphStore(':memory:');
+  try {
+    const meta = { actor: 'test', provenance: 'synthetic paused settlement fixture' };
+    const task = store.createTask({ name: 'Paused settlement', description: 'Owned local source',
+      goal: 'Review a bounded source question', mode: 'offline', ...meta });
+    const taskId = String(task.id);
+    store.setTaskStatus({ task_id: taskId, status: 'open', reason: 'synthetic review',
+      expected_version: Number(task.version), ...meta });
+    const finishedIntent = store.addNode({ task_id: taskId, kind: 'intent', state: 'running',
+      payload: { summary: 'Trace a local fixture reader' }, ...meta });
+    const missingIntent = store.addNode({ task_id: taskId, kind: 'intent', state: 'running',
+      payload: { summary: 'Trace another local fixture reader' }, ...meta });
+    store.saveCampaign({ task_id: taskId,
+      scope_summary: 'Only owned synthetic source files; no network.',
+      planner_prompt: 'Review one bounded source path.', workspace_dir: process.cwd() });
+    store.trackCampaignJob({ task_id: taskId, job_id: 'finished-worker', role: 'worker',
+      intent_id: String(finishedIntent.id) });
+    store.trackCampaignJob({ task_id: taskId, job_id: 'missing-worker', role: 'worker',
+      intent_id: String(missingIntent.id) });
+    store.trackCampaignJob({ task_id: taskId, job_id: 'late-planner', role: 'planner' });
+    store.setCampaignState(taskId, 'paused', 'Dispatch paused; existing jobs may finish.');
+    const runtime = { status: (jobId: string) => {
+      if (jobId === 'missing-worker') throw new Error('No in-memory Codex job');
+      return { task_id: taskId, job_id: jobId,
+        role: jobId === 'late-planner' ? 'planner' : 'worker',
+        intent_id: jobId === 'finished-worker' ? String(finishedIntent.id) : undefined,
+        status: 'completed', final_summary: 'The synthetic reader denied the protected write.' };
+    } };
+    const controller = new CampaignController(store, runtime as never, {} as PlannerDispatch);
+    await controller.tick();
+    assert.equal(store.getCampaign(taskId)?.status, 'paused');
+    assert.equal(store.listCampaignJobs(taskId).length, 0);
+    assert.equal(store.getNode(taskId, String(missingIntent.id)).state, 'stopped');
+    assert.equal((store.explorationGraph(taskId).nodes as Array<{ type: string }>)
+      .filter(node => node.type === 'hint').length, 1);
+    assert.equal(store.listActivity(taskId).filter(row => row.kind === 'campaign_planner_held').length, 1);
+    assert.match(String(store.getCampaign(taskId)?.last_message), /outcome unknown/i);
+    controller.close();
+  } finally { store.close(); }
+});
+
+test('quick resume discards a planner packet started before the pause', async () => {
+  const store = new GraphStore(':memory:');
+  try {
+    const meta = { actor: 'test', provenance: 'synthetic quick resume fixture' };
+    const task = store.createTask({ name: 'Quick resume', description: 'Owned local source',
+      goal: 'Review a bounded source question', mode: 'offline',
+      planner_model: 'gpt-6-sol', worker_model: 'gpt-6-luna', ...meta });
+    const taskId = String(task.id);
+    store.setTaskStatus({ task_id: taskId, status: 'open', reason: 'synthetic fixture',
+      expected_version: Number(task.version), ...meta });
+    const campaign = { task_id: taskId, scope_summary: 'Only owned synthetic source; no network.',
+      planner_prompt: 'Review one finite local source question.', workspace_dir: process.cwd() };
+    store.saveCampaign(campaign);
+    const oldJob: Record<string, unknown> = { job_id: 'old-planner', task_id: taskId,
+      role: 'planner', status: 'running' };
+    store.trackCampaignJob({ task_id: taskId, job_id: 'old-planner', role: 'planner',
+      task_version: Number(store.getTask(taskId).version) });
+    let launched = 0;
+    const runtime = {
+      status: () => oldJob,
+      capacity: () => ({ active_workers: 0, available_slots: 3 }),
+      launchOpenAI: async () => { launched++;
+        return { job_id: 'fresh-planner', task_id: taskId, role: 'planner', status: 'running' }; },
+    };
+    const dispatch = { apply: async () => { throw new Error('stale planner packet was applied'); } };
+    const controller = new CampaignController(store, runtime as never, dispatch as never);
+    controller.pause(taskId, 'Dispatch paused for a human change.');
+    assert.equal(store.listCampaignJobs(taskId)[0].task_version, null);
+    controller.start(campaign);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(launched, 0, 'the old planner still occupies the queue until it finishes');
+    oldJob.status = 'completed';
+    oldJob.final_summary = JSON.stringify({ decision: 'NEXT_INTENTS',
+      rationale: 'This packet was created before the pause.', intents: [intent] });
+    await controller.tick();
+    assert.equal(launched, 0, 'the old packet cannot launch a worker after resume');
+    assert.equal(store.listCampaignJobs(taskId).length, 0);
+    assert.equal(store.listActivity(taskId).filter(row => row.kind === 'campaign_planner_stale').length, 1);
+    await controller.tick();
+    assert.equal(launched, 1, 'a fresh planner turn starts on the next tick');
+    controller.close();
+  } finally { store.close(); }
 });

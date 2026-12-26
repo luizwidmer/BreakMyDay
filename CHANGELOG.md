@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.37 — 2026-12-25
+
+- Reconcile unfinished planner and worker jobs after a daemon restart even
+  when dispatch was paused. Mark unknown worker outcomes clearly, stop their
+  intents, and clear stale active-job counts without resuming research.
+- Claim the daemon pipe before touching campaign state. A losing startup
+  process can no longer interrupt work owned by an existing daemon.
+- Collect completed worker results while dispatch is paused or in review.
+  Late planner packets are noted but not applied. A quick resume also discards
+  the old planner packet and starts a fresh plan when that job ends.
+
 ## 0.7.35 — 2026-12-25
 
 - Give the planner three distinct hypothesis renewal lenses when no bounded

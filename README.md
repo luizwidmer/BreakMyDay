@@ -58,7 +58,10 @@ gates to the main chat, where you can ask questions or change direction.
    you a digest when asked. A planner report alone does not establish a finding.
 
 The daemon keeps campaign state across chat and desktop reconnections. If it
-crashes, jobs are interrupted for reconciliation; they do not silently restart.
+crashes, unfinished jobs are marked as interrupted with unknown outcomes; they
+do not silently restart. A paused campaign keeps collecting results from jobs
+that were already running. A planner packet started before a pause cannot
+dispatch workers after a quick resume; the next planner turn uses current input.
 When no bounded assignment is ready, the planner gets up to three new
 hypothesis lenses before asking for more input. A specific program stop,
 missing authority, or unavailable required source still pauses dispatch.

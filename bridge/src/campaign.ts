@@ -68,6 +68,9 @@ export class CampaignController {
         }
       }
     }
+    if (previous && previous.status !== 'running') {
+      this.store.invalidatePendingCampaignPlanners(input.task_id, 'campaign resume');
+    }
     const campaign = this.store.saveCampaign(input);
     this.completionBatches.delete(input.task_id);
     this.plannerRetries.delete(input.task_id);
@@ -81,6 +84,7 @@ export class CampaignController {
     this.completionBatches.delete(taskId);
     this.plannerRetries.delete(taskId);
     const paused = this.store.setCampaignState(taskId, 'paused', reason);
+    this.store.invalidatePendingCampaignPlanners(taskId);
     if (!stopRunning) return { ...paused, interrupted_jobs: 0, interruption_failures: 0 };
     let interrupted = 0;
     let failures = 0;
@@ -122,7 +126,43 @@ export class CampaignController {
           this.store.setCampaignState(taskId, 'error', `Planner queue stopped: ${message.slice(0, 900)}`);
         }
       }
+      for (const campaign of this.store.listNonrunningCampaignsWithJobs()) {
+        const taskId = String(campaign.task_id);
+        try { this.settleNonrunningJobs(taskId); }
+        catch (error) {
+          const message = error instanceof Error ? error.message : 'unknown job settlement error';
+          this.store.appendActivity({ task_id: taskId, kind: 'campaign_settlement_failed',
+            summary: `Could not collect a completed job while dispatch is paused: ${message.slice(0, 500)}`,
+            actor: 'BreakMyDay campaign', provenance: 'nonrunning job settlement' });
+        }
+      }
     } finally { this.ticking = false; }
+  }
+
+  private settleNonrunningJobs(taskId: string): void {
+    for (const row of this.store.listCampaignJobs(taskId)) {
+      const jobId = String(row.job_id);
+      let snapshot: Snapshot;
+      try { snapshot = this.workers.status(jobId); }
+      catch {
+        if (this.store.markCampaignJobUnrecoverable(taskId, jobId,
+          'Codex job missing during paused dispatch')) {
+          const campaign = this.store.getCampaign(taskId)!;
+          const notice = `Codex job ${jobId.slice(0, 80)} could not be recovered; outcome unknown. Inspect local artifacts. `;
+          this.store.setCampaignState(taskId, String(campaign.status),
+            notice + String(campaign.last_message ?? '').slice(0, 1200 - notice.length));
+        }
+        continue;
+      }
+      const status = String(snapshot.status);
+      if (!['completed', 'failed', 'cancelled'].includes(status)) continue;
+      this.store.recordCampaignUsage(jobId, snapshot.usage);
+      if (row.role === 'worker') this.ingestWorker(taskId, snapshot);
+      else this.store.appendActivity({ task_id: taskId, kind: 'campaign_planner_held',
+        summary: `Planner job ${jobId} ended while dispatch was paused; its packet was not applied. Resume starts a fresh planner turn.`,
+        actor: 'BreakMyDay campaign', provenance: 'nonrunning job settlement' });
+      this.store.markCampaignJobHandled(jobId);
+    }
   }
 
   private ingestWorker(taskId: string, snapshot: Snapshot): void {

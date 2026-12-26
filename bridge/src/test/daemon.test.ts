@@ -6,6 +6,7 @@ import { join, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import { test } from 'node:test';
 import { daemonEndpoint } from '../daemon-endpoint.js';
+import { GraphStore } from '../store.js';
 import { stopTestDaemon } from './daemon-helper.js';
 
 function client(database: string) {
@@ -92,6 +93,65 @@ test('daemon keeps graph state and its process across MCP client restarts', { ti
     await first?.close();
     await second?.close();
     if (existsSync(daemonEndpoint(database).descriptorPath)) await stopTestDaemon(database);
-    rmSync(target, { recursive: true, force: true });
+    rmSync(target, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
+test('losing daemon leaves live jobs alone; the next owner reconciles them', { timeout: 30000 }, async () => {
+  const dir = mkdtempSync(join(process.cwd(), '.test-tmp-daemon-race-'));
+  const target = resolve(dir);
+  if (!target.startsWith(resolve(process.cwd()) + sep)) throw new Error('unsafe daemon test directory');
+  const database = join(dir, 'state.sqlite');
+  let first: ReturnType<typeof client> | undefined;
+  let second: ReturnType<typeof client> | undefined;
+  try {
+    first = client(database);
+    await first.request('initialize', { protocolVersion: '2025-11-25', capabilities: {},
+      clientInfo: { name: 'daemon-race-test', version: '1' } });
+    first.notify('notifications/initialized');
+    const store = new GraphStore(database);
+    const meta = { actor: 'test', provenance: 'synthetic daemon race fixture' };
+    const task = store.createTask({ name: 'Race fixture', description: 'Owned local source only',
+      goal: 'Review one synthetic boundary', mode: 'offline', ...meta });
+    const taskId = String(task.id);
+    store.setTaskStatus({ task_id: taskId, status: 'open', reason: 'synthetic fixture',
+      expected_version: Number(task.version), ...meta });
+    const intent = store.addNode({ task_id: taskId, kind: 'intent', state: 'running',
+      payload: { summary: 'Inspect a local synthetic route' }, ...meta });
+    store.saveCampaign({ task_id: taskId,
+      scope_summary: 'Only an owned local synthetic fixture; no network.',
+      planner_prompt: 'Review a bounded synthetic source path.', workspace_dir: dir });
+    store.trackCampaignJob({ task_id: taskId, job_id: 'live-worker', role: 'worker',
+      intent_id: String(intent.id) });
+    store.setCampaignState(taskId, 'paused', 'Dispatch paused; synthetic worker still active.');
+
+    const duplicate = spawn(process.execPath, [join(process.cwd(), 'dist', 'daemon.js')], {
+      cwd: process.cwd(), env: { ...process.env, ARTEX_STATE_DB: database, ARTEX_DAEMON_TEST_MODE: '1' },
+      stdio: 'ignore',
+    });
+    const [exitCode] = await once(duplicate, 'exit');
+    assert.equal(exitCode, 1, 'a second daemon cannot claim the same pipe');
+    assert.equal(store.listCampaignJobs(taskId).length, 1,
+      'the losing daemon must not reconcile the owner\'s live worker');
+    assert.equal(store.getNode(taskId, String(intent.id)).state, 'running');
+    store.close();
+
+    await first.close();
+    first = undefined;
+    await stopTestDaemon(database);
+    second = client(database);
+    await second.request('initialize', { protocolVersion: '2025-11-25', capabilities: {},
+      clientInfo: { name: 'daemon-race-test', version: '2' } });
+    second.notify('notifications/initialized');
+    const restarted = new GraphStore(database);
+    assert.equal(restarted.getCampaign(taskId)?.status, 'paused');
+    assert.equal(restarted.listCampaignJobs(taskId).length, 0);
+    assert.equal(restarted.getNode(taskId, String(intent.id)).state, 'stopped');
+    restarted.close();
+  } finally {
+    await first?.close();
+    await second?.close();
+    if (existsSync(daemonEndpoint(database).descriptorPath)) await stopTestDaemon(database);
+    rmSync(target, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });

@@ -438,6 +438,11 @@ export class GraphStore {
     return this.db.prepare("SELECT * FROM campaigns WHERE status='running' ORDER BY task_id")
       .all().map(row => ({ ...row, task_id: String(row.task_id) }));
   }
+  listNonrunningCampaignsWithJobs(): Row[] {
+    return this.db.prepare(`SELECT c.* FROM campaigns c WHERE c.status<>'running'
+      AND EXISTS (SELECT 1 FROM campaign_jobs j WHERE j.task_id=c.task_id AND j.handled=0)
+      ORDER BY c.task_id`).all().map(row => ({ ...row, task_id: String(row.task_id) }));
+  }
   saveCampaign(input: { task_id: string; scope_summary: string; planner_prompt: string;
     workspace_dir: string; planner_effort?: string; worker_effort?: string }): Row {
     const taskId = positiveId(input.task_id, 'task_id');
@@ -495,11 +500,65 @@ export class GraphStore {
     this.db.prepare('UPDATE campaigns SET hypothesis_renewals=?,updated_at=? WHERE task_id=?')
       .run(count, this.now(), taskId);
   }
-  interruptRunningCampaigns(): void {
-    for (const campaign of this.listRunningCampaigns()) {
-      this.setCampaignState(String(campaign.task_id), 'interrupted',
-        'Daemon restarted; inspect interrupted jobs before resuming this campaign.');
+  reconcileCampaignsAfterRestart(): void {
+    const campaigns = this.db.prepare(`SELECT task_id,status,last_message FROM campaigns
+      WHERE status='running' OR task_id IN (SELECT task_id FROM campaign_jobs WHERE handled=0)`)
+      .all().map(asRow);
+    for (const campaign of campaigns) {
+      const taskId = Number(campaign.task_id);
+      const pending = this.listCampaignJobs(taskId);
+      for (const job of pending) this.markCampaignJobUnrecoverable(taskId, String(job.job_id),
+        'daemon restart reconciliation');
+      if (campaign.status === 'running') {
+        this.setCampaignState(String(taskId), 'interrupted',
+          `Daemon restarted; ${pending.length} unfinished job(s) could not be recovered. Inspect local artifacts before resuming.`);
+      } else if (pending.length) {
+        const notice = `Daemon restarted; ${pending.length} unfinished job(s) could not be recovered. Outcomes are unknown; inspect local artifacts. `;
+        this.setCampaignState(String(taskId), String(campaign.status),
+          notice + String(campaign.last_message ?? '').slice(0, 1200 - notice.length));
+      }
     }
+  }
+  markCampaignJobUnrecoverable(taskIdInput: string | number, jobIdInput: string,
+    provenance: string): boolean {
+    const taskId = positiveId(taskIdInput, 'task_id');
+    const jobId = validateText(jobIdInput, 'campaign job id', 128);
+    const meta = { actor: 'BreakMyDay daemon', provenance: validateText(provenance, 'provenance', 512) };
+    return this.tx(() => {
+      const job = this.db.prepare('SELECT role,intent_id FROM campaign_jobs WHERE task_id=? AND job_id=? AND handled=0')
+        .get(taskId, jobId) as Row | undefined;
+      if (!job) return false;
+      this.db.prepare('UPDATE campaign_jobs SET handled=1 WHERE job_id=? AND task_id=?')
+        .run(jobId, taskId);
+      if (job.role === 'worker' && job.intent_id != null) {
+        const intent = this.db.prepare('SELECT id,kind,state FROM graph_nodes WHERE id=? AND task_id=?')
+          .get(Number(job.intent_id), taskId) as Row | undefined;
+        if (intent?.kind === 'intent' && intent.state === 'running') {
+          this.db.prepare(`UPDATE graph_nodes SET state='stopped',version=version+1,
+            actor=?,provenance=?,updated_at=? WHERE id=? AND task_id=?`)
+            .run(meta.actor, meta.provenance, this.now(), Number(intent.id), taskId);
+          this.activity(taskId, 'node_updated',
+            `intent node ${String(intent.id)}: running -> stopped`, meta);
+        }
+      }
+      this.activity(taskId, 'campaign_job_interrupted',
+        `${String(job.role)} job ${jobId.slice(0, 100)} could not be recovered; outcome unknown`, meta);
+      return true;
+    });
+  }
+  invalidatePendingCampaignPlanners(taskIdInput: string | number,
+    provenance = 'dispatch pause'): number {
+    const taskId = positiveId(taskIdInput, 'task_id');
+    const source = validateText(provenance, 'provenance', 512);
+    return this.tx(() => {
+      const changed = Number(this.db.prepare(`UPDATE campaign_jobs SET task_version=NULL
+        WHERE task_id=? AND role='planner' AND handled=0 AND task_version IS NOT NULL`)
+        .run(taskId).changes);
+      if (changed) this.activity(taskId, 'campaign_planner_invalidated',
+        `${changed} pending planner packet(s) invalidated; resume requires a fresh plan`,
+        { actor: 'BreakMyDay campaign', provenance: source });
+      return changed;
+    });
   }
   trackCampaignJob(input: { task_id: string; job_id: string; role: 'planner' | 'worker';
     intent_id?: string; task_version?: number; prompt_chars?: number }): void {
