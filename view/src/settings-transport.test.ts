@@ -90,7 +90,8 @@ test("campaign controls route through MCP with separate planner and worker effor
     if (name === "artex_campaign_status") return tool({ task_id: "7", status: "running",
       scope_summary: "Only a synthetic local fixture", planner_prompt: "Find one finite handoff",
       workspace_dir: "C:/fixture", planner_effort: "high", worker_effort: "max",
-      last_message: "Planner is managing the worker queue.",
+      last_message: "Waiting for new evidence.", waiting_for_evidence: true,
+      next_planner_at: "2026-12-27T17:00:00.000Z",
       usage: { measured_jobs: 1, unmeasured_jobs: 2,
         total: { inputTokens: 80, cachedInputTokens: 20, outputTokens: 30 },
         prompt_chars: { total: 2800, measured_jobs: 2 } } });
@@ -102,6 +103,8 @@ test("campaign controls route through MCP with separate planner and worker effor
   const status = await transport.getCampaign!("7");
   await transport.pauseCampaign!("7", "Synthetic pause", true);
   assert.equal(status?.status, "running");
+    assert.equal(status?.waiting_for_evidence, true);
+    assert.equal(status?.next_planner_at, "2026-12-27T17:00:00.000Z");
   assert.equal(status?.usage?.measured_jobs, 1);
   assert.equal(status?.usage?.prompt_chars.total, 2800);
   assert.deepEqual(calls.map(call => call.name), ["artex_start_campaign", "artex_campaign_status",

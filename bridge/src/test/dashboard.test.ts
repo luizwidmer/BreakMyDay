@@ -25,6 +25,32 @@ test('dashboard identifies a running planner even before it creates an intent', 
   }
 });
 
+test('dashboard distinguishes evidence wait from an active planner', () => {
+  const dir = mkdtempSync(join(process.cwd(), '.test-tmp-dashboard-wait-'));
+  const store = new GraphStore(join(dir, 'state.sqlite'));
+  try {
+    const meta = { actor: 'test', provenance: 'synthetic waiting fixture' };
+    const task = store.createTask({ name: 'Waiting campaign', description: 'Local only',
+      goal: 'Trace one boundary', mode: 'offline', ...meta });
+    store.setTaskStatus({ task_id: String(task.id), status: 'open',
+      expected_version: Number(task.version), reason: 'synthetic review', ...meta });
+    store.saveCampaign({ task_id: String(task.id), workspace_dir: process.cwd(),
+      scope_summary: 'Only synthetic local source; no target requests.',
+      planner_prompt: 'Seek one finite synthetic source question.' });
+    store.setCampaignRenewal(String(task.id), 2, store.graphRevision(String(task.id)),
+      Date.now() + 3_600_000, 'Waiting for new evidence while the goal stays open.', true);
+    const row = dashboardState(store).tasks[0];
+    assert.equal(row?.campaign_status, 'running');
+    assert.equal(row?.campaign_waiting_for_evidence, true);
+    assert.equal(row?.planner_running, false);
+  } finally {
+    store.close();
+    const target = resolve(dir);
+    if (!target.startsWith(resolve(process.cwd()) + sep)) throw new Error('unsafe dashboard test cleanup');
+    rmSync(target, { recursive: true, force: true });
+  }
+});
+
 test('dashboard keeps the reviewed next step and clears planner review attention', () => {
   const dir = mkdtempSync(join(process.cwd(), '.test-tmp-dashboard-'));
   const path = join(dir, 'state.sqlite');

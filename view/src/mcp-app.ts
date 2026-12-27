@@ -378,7 +378,8 @@ function dashboardTask(value: unknown): DashboardTask | null {
     plannerRunning: row.planner_running === true,
     plannerAttention: row.planner_attention === "review" || row.planner_attention === "failed"
       ? row.planner_attention : null,
-    campaignStatus: String(row.campaign_status ?? "not_started"),
+    campaignStatus: row.campaign_waiting_for_evidence === true
+      ? "waiting_for_evidence" : String(row.campaign_status ?? "not_started"),
     campaignMessage: String(row.campaign_message ?? "").slice(0, 1200),
     usage: { measuredJobs: number(usage.measured_jobs), unmeasuredJobs: number(usage.unmeasured_jobs),
       input: number(usageTotal.inputTokens), cached: number(usageTotal.cachedInputTokens),

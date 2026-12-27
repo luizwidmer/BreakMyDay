@@ -135,7 +135,9 @@ function campaign(value: unknown): CampaignSettings | null {
   const usage = object(raw.usage);
   const total = object(usage.total);
   const prompt = object(usage.prompt_chars);
-  return { status: string(raw.status), scope_summary: string(raw.scope_summary),
+  return { status: string(raw.status), waiting_for_evidence: raw.waiting_for_evidence === true,
+    next_planner_at: raw.next_planner_at ? string(raw.next_planner_at) : null,
+    scope_summary: string(raw.scope_summary),
     planner_prompt: string(raw.planner_prompt), workspace_dir: string(raw.workspace_dir),
     planner_effort: string(raw.planner_effort), worker_effort: string(raw.worker_effort),
     last_message: string(raw.last_message),

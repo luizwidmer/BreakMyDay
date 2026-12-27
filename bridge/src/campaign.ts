@@ -117,11 +117,15 @@ export class CampaignController {
     const campaign = this.store.getCampaign(taskId);
     if (!campaign) return { task_id: taskId, status: 'not_started' };
     const jobs = this.store.listCampaignJobs(taskId);
-    const nextAt = campaign.status === 'running' ? this.plannerRetries.get(taskId)?.nextAt : undefined;
+    const nextAt = campaign.status === 'running'
+      ? Math.max(Number(campaign.next_planner_at_ms ?? 0), this.plannerRetries.get(taskId)?.nextAt ?? 0)
+      : 0;
     return { ...campaign, active_planner_jobs: jobs.filter(row => row.role === 'planner').length,
       active_worker_jobs: jobs.filter(row => row.role === 'worker').length,
       planner_backlog: this.store.plannerBacklog(taskId),
       refill_pending: this.refillPending.has(taskId),
+      waiting_for_evidence: campaign.status === 'running' &&
+        Number(campaign.hypothesis_renewals) >= 2 && Number(campaign.next_planner_at_ms ?? 0) > this.now(),
       next_planner_at: nextAt && nextAt > this.now() ? new Date(nextAt).toISOString() : null,
       usage: this.store.campaignUsage(taskId) };
   }
@@ -235,15 +239,20 @@ export class CampaignController {
           actor: 'BreakMyDay campaign', provenance: `Planner job ${String(snapshot.job_id)}` });
         return;
       }
-      const renewals = Number(this.store.getCampaign(taskId)?.hypothesis_renewals ?? 0);
-      // Keep the goal active across negative screens without launching an
-      // expensive new planner turn on every polling tick.
-      const delayMs = Math.min(3_600_000, 10_000 * 2 ** Math.min(renewals, 9));
+      const campaign = this.store.getCampaign(taskId)!;
+      const revision = this.store.graphRevision(taskId);
+      const renewals = campaign.renewal_graph_revision === revision
+        ? Number(campaign.hypothesis_renewals ?? 0) : 0;
+      const count = renewals + 1;
+      // One fresh-lens retry is useful. Without a graph change, further high
+      // effort turns are spaced out while the goal stays open.
+      const waiting = count >= 2;
+      const delayMs = waiting ? 3_600_000 : 10_000;
       const nextAt = this.now() + delayMs;
-      this.plannerRetries.set(taskId, { attempts: 0, nextAt });
-      this.store.setCampaignHypothesisRenewals(taskId, renewals + 1);
-      this.store.setCampaignState(taskId, 'running',
-        `Hypothesis renewal ${renewals + 1}; next plan at ${new Date(nextAt).toISOString()}: ${parsed.packet.pivot.slice(0, 260)}. Closed paths: ${parsed.packet.rationale.slice(0, 500)}`);
+      const message = waiting
+        ? `Waiting for new evidence; the goal remains open. No distinct authorized worker task is ready from the unchanged graph. New graph evidence wakes the planner immediately; otherwise the next hypothesis review is ${new Date(nextAt).toISOString()}. Missing conditions: ${parsed.packet.rationale.slice(0, 500)}. Next lens: ${parsed.packet.pivot.slice(0, 230)}`
+        : `Hypothesis renewal ${count}; next plan at ${new Date(nextAt).toISOString()}: ${parsed.packet.pivot.slice(0, 260)}. Closed paths: ${parsed.packet.rationale.slice(0, 500)}`;
+      this.store.setCampaignRenewal(taskId, count, revision, nextAt, message, waiting);
       return;
     }
     if (parsed.packet.decision === 'NO_AUTHORIZED_ROUTE') {
@@ -420,7 +429,14 @@ export class CampaignController {
     }
     if (this.now() < Number(this.plannerRetries.get(taskId)?.nextAt ?? 0)) return;
     this.completionBatches.delete(taskId);
-    const campaign = this.store.getCampaign(taskId)!;
+    let campaign = this.store.getCampaign(taskId)!;
+    const persistedNextAt = Number(campaign.next_planner_at_ms ?? 0);
+    if (persistedNextAt > 0) {
+      const changed = String(campaign.renewal_graph_revision ?? '') !== this.store.graphRevision(taskId);
+      if (!changed && this.now() < persistedNextAt) return;
+      this.store.clearCampaignRenewalGate(taskId, changed);
+      campaign = this.store.getCampaign(taskId)!;
+    }
     const formatFeedback = Number(campaign.format_retries) > 0
       ? `\n${String(campaign.last_message)}. Correct the packet schema or graph lineage and return strict JSON.` : '';
     const renewalLenses = [

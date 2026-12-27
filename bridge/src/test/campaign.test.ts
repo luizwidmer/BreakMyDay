@@ -318,7 +318,7 @@ test('partial planner batches refill free slots while workers run and stop after
   } finally { store.close(); }
 });
 
-test('planner keeps renewing distinct hypotheses with bounded backoff', async () => {
+test('unchanged graph waits after one renewal and wakes for new evidence or periodic review', async () => {
   const store = new GraphStore(':memory:');
   try {
     const meta = { actor: 'test', provenance: 'synthetic renewal fixture' };
@@ -348,34 +348,87 @@ test('planner keeps renewing distinct hypotheses with bounded backoff', async ()
       scope_summary: 'Only owned synthetic source files; no target requests.',
       planner_prompt: 'Find a bounded synthetic authority handoff.' });
     await new Promise(resolve => setImmediate(resolve));
-    for (let round = 1; round <= 11; round++) {
+    const renew = async (round: number) => {
       const planner = jobs.get(`planner-${round}`)!;
       planner.status = 'completed';
       planner.final_summary = JSON.stringify({ decision: 'RENEW_HYPOTHESES',
         rationale: `Synthetic path family ${round} yielded no ready independent assignment.`,
         pivot: `Inspect a distinct synthetic trust boundary ${round}.` });
       await controller.tick();
-      assert.equal(controller.status(taskId).status, 'running',
-        `round ${round}: ${String(controller.status(taskId).last_message)}`);
-      assert.equal(controller.status(taskId).hypothesis_renewals, round);
-      await controller.tick();
-      assert.equal(launches.length, round, 'renewal does not launch an immediate planner turn');
-      const delayMs = Math.min(3_600_000, 10_000 * 2 ** Math.min(round - 1, 9));
-      assert.equal(controller.status(taskId).next_planner_at, new Date(now + delayMs).toISOString());
-      assert.match(String(controller.status(taskId).last_message), /next plan at/);
-      now += delayMs - 1;
-      await controller.tick();
-      assert.equal(launches.length, round, 'backoff holds before its deadline');
-      now += 1;
-      await controller.tick();
-      assert.equal(launches.length, round + 1);
-      assert.match(String(launches[round].prompt), /New lens:/);
-      assert.match(String(launches[round].prompt), /distinct synthetic trust boundary/);
-    }
-    assert.equal(controller.status(taskId).status, 'running', 'three renewals are not a goal stop');
-    assert.equal(launches.length, 12);
+    };
+    await renew(1);
+    assert.equal(controller.status(taskId).status, 'running');
+    assert.equal(controller.status(taskId).hypothesis_renewals, 1);
+    assert.equal(controller.status(taskId).waiting_for_evidence, false);
+    assert.equal(controller.status(taskId).next_planner_at, new Date(now + 10_000).toISOString());
+    await controller.tick();
+    assert.equal(launches.length, 1);
+    now += 10_000;
+    await controller.tick();
+    assert.equal(launches.length, 2);
+    assert.match(String(launches[1].prompt), /New lens:/);
+
+    await renew(2);
+    assert.equal(controller.status(taskId).hypothesis_renewals, 2);
+    assert.equal(controller.status(taskId).waiting_for_evidence, true);
+    assert.match(String(controller.status(taskId).last_message), /Waiting for new evidence/);
+    assert.equal(controller.status(taskId).next_planner_at, new Date(now + 3_600_000).toISOString());
+    now += 60_000;
+    await controller.tick();
+    assert.equal(launches.length, 2, 'unchanged graph does not consume another planner turn');
+
+    store.addNode({ task_id: taskId, kind: 'fact', state: 'confirmed',
+      payload: { summary: 'New synthetic source evidence appeared' }, ...meta });
+    await controller.tick();
+    assert.equal(launches.length, 3, 'new graph evidence wakes the planner immediately');
+    assert.equal(controller.status(taskId).hypothesis_renewals, 0);
+    assert.equal(controller.status(taskId).waiting_for_evidence, false);
+
+    await renew(3);
+    now += 10_000;
+    await controller.tick();
+    await renew(4);
+    assert.equal(controller.status(taskId).waiting_for_evidence, true);
+    now += 3_600_000 - 1;
+    await controller.tick();
+    assert.equal(launches.length, 4);
+    now += 1;
+    await controller.tick();
+    assert.equal(launches.length, 5, 'periodic review keeps the goal active');
     controller.close();
   } finally { store.close(); }
+});
+
+test('renewal wait survives a daemon restart without marking the campaign interrupted', () => {
+  const dir = mkdtempSync(join(process.cwd(), '.test-tmp-campaign-wait-'));
+  const path = join(dir, 'state.sqlite');
+  const store = new GraphStore(path);
+  let taskId = '';
+  try {
+    const meta = { actor: 'test', provenance: 'synthetic persistent wait fixture' };
+    const task = store.createTask({ name: 'Waiting fixture', description: 'Owned local source',
+      goal: 'Check one synthetic authority handoff', mode: 'offline',
+      planner_model: 'gpt-6-sol', worker_model: 'gpt-6-luna', ...meta });
+    taskId = String(task.id);
+    store.setTaskStatus({ task_id: taskId, status: 'open', reason: 'synthetic review',
+      expected_version: Number(task.version), ...meta });
+    store.saveCampaign({ task_id: taskId, workspace_dir: process.cwd(),
+      scope_summary: 'Only owned synthetic source files; no target requests.',
+      planner_prompt: 'Find a bounded synthetic authority handoff.' });
+    store.setCampaignRenewal(taskId, 2, store.graphRevision(taskId), Date.now() + 3_600_000,
+      'Waiting for new synthetic evidence while the goal stays open.', true);
+  } finally { store.close(); }
+  try {
+    const reopened = new GraphStore(path);
+    try {
+      reopened.reconcileCampaignsAfterRestart();
+      const campaign = reopened.getCampaign(taskId)!;
+      assert.equal(campaign.status, 'running');
+      assert.equal(campaign.hypothesis_renewals, 2);
+      assert.ok(Number(campaign.next_planner_at_ms) > Date.now());
+      assert.equal(campaign.renewal_graph_revision, reopened.graphRevision(taskId));
+    } finally { reopened.close(); }
+  } finally { removeFixture(dir); }
 });
 
 test('planner retries a transient network failure with backoff but stops on authentication failure', async () => {

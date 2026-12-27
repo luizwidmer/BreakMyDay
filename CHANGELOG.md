@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.48 — 2026-12-27
+
+- Stop repeated high-effort planner turns when the graph has not changed and
+  no independent worker assignment is ready. After one fresh-lens retry, keep
+  the goal open in an evidence wait with an hourly hypothesis review.
+- Wake the planner immediately when graph evidence changes. Persist the wait
+  across daemon restarts, and show it separately from an active planner in the
+  dashboard and Settings.
+
 ## 0.7.47 — 2026-12-27
 
 - Accept a planner's simple graph ID forms (decimal number, decimal string, or

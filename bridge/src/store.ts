@@ -314,6 +314,8 @@ CREATE TABLE IF NOT EXISTS campaigns (
   planner_effort TEXT,
   worker_effort TEXT,
   hypothesis_renewals INTEGER NOT NULL DEFAULT 0,
+  renewal_graph_revision TEXT,
+  next_planner_at_ms INTEGER,
   format_retries INTEGER NOT NULL DEFAULT 0,
   planner_backlog_json TEXT NOT NULL DEFAULT '[]',
   last_message TEXT NOT NULL,
@@ -426,6 +428,12 @@ export class GraphStore {
     if (!campaignColumns.some(column => column.name === 'planner_backlog_json')) {
       this.db.exec("ALTER TABLE campaigns ADD COLUMN planner_backlog_json TEXT NOT NULL DEFAULT '[]'");
     }
+    if (!campaignColumns.some(column => column.name === 'renewal_graph_revision')) {
+      this.db.exec('ALTER TABLE campaigns ADD COLUMN renewal_graph_revision TEXT');
+    }
+    if (!campaignColumns.some(column => column.name === 'next_planner_at_ms')) {
+      this.db.exec('ALTER TABLE campaigns ADD COLUMN next_planner_at_ms INTEGER');
+    }
   }
   close(): void { this.db.close(); }
   repairWorkerMemoryCapsules(): number {
@@ -485,6 +493,13 @@ export class GraphStore {
     const row = this.db.prepare('SELECT * FROM campaigns WHERE task_id=?').get(taskId);
     return row ? { ...asRow(row), task_id: String(taskId) } : null;
   }
+  graphRevision(taskIdInput: string | number): string {
+    const taskId = positiveId(taskIdInput, 'task_id');
+    this.requireTask(taskId);
+    const row = asRow(this.db.prepare(`SELECT COALESCE(MAX(id),0) AS last_id,
+      COALESCE(SUM(version),0) AS version_sum FROM graph_nodes WHERE task_id=?`).get(taskId));
+    return `${String(row.last_id)}:${String(row.version_sum)}`;
+  }
   plannerBacklog(taskIdInput: string | number): string[] {
     const campaign = this.getCampaign(taskIdInput);
     if (!campaign) return [];
@@ -533,7 +548,7 @@ export class GraphStore {
         ON CONFLICT(task_id) DO UPDATE SET status='running',scope_summary=excluded.scope_summary,
         planner_prompt=excluded.planner_prompt,workspace_dir=excluded.workspace_dir,
         planner_effort=excluded.planner_effort,worker_effort=excluded.worker_effort,
-        hypothesis_renewals=0,format_retries=0,
+        hypothesis_renewals=0,renewal_graph_revision=NULL,next_planner_at_ms=NULL,format_retries=0,
         planner_backlog_json=CASE WHEN campaigns.scope_summary=excluded.scope_summary
           AND campaigns.planner_prompt=excluded.planner_prompt THEN campaigns.planner_backlog_json ELSE '[]' END,
         last_message=excluded.last_message,updated_at=excluded.updated_at`)
@@ -568,11 +583,37 @@ export class GraphStore {
   setCampaignHypothesisRenewals(taskIdInput: string | number, count: number): void {
     const taskId = positiveId(taskIdInput, 'task_id');
     if (!Number.isSafeInteger(count) || count < 0) throw new Error('invalid hypothesis renewal count');
-    this.db.prepare('UPDATE campaigns SET hypothesis_renewals=?,updated_at=? WHERE task_id=?')
-      .run(count, this.now(), taskId);
+    this.db.prepare(`UPDATE campaigns SET hypothesis_renewals=?,
+      renewal_graph_revision=CASE WHEN ?=0 THEN NULL ELSE renewal_graph_revision END,
+      next_planner_at_ms=CASE WHEN ?=0 THEN NULL ELSE next_planner_at_ms END,
+      updated_at=? WHERE task_id=?`).run(count, count, count, this.now(), taskId);
+  }
+  setCampaignRenewal(taskIdInput: string | number, count: number, revision: string,
+    nextAt: number, message: string, waiting: boolean): Row {
+    const taskId = positiveId(taskIdInput, 'task_id');
+    if (!Number.isSafeInteger(count) || count < 1) throw new Error('invalid hypothesis renewal count');
+    if (!/^\d+:\d+$/.test(revision)) throw new Error('invalid graph revision');
+    if (!Number.isSafeInteger(nextAt) || nextAt < 1) throw new Error('invalid next planner time');
+    const safe = validateText(message, 'campaign message', 1200);
+    return this.tx(() => {
+      if (!this.getCampaign(taskId)) throw new Error('campaign not found');
+      this.db.prepare(`UPDATE campaigns SET status='running',hypothesis_renewals=?,
+        renewal_graph_revision=?,next_planner_at_ms=?,last_message=?,updated_at=? WHERE task_id=?`)
+        .run(count, revision, nextAt, safe, this.now(), taskId);
+      this.activity(taskId, waiting ? 'campaign_waiting_for_evidence' : 'campaign_running',
+        safe, { actor: 'BreakMyDay campaign', provenance: 'persistent planner loop' });
+      return this.getCampaign(taskId)!;
+    });
+  }
+  clearCampaignRenewalGate(taskIdInput: string | number, newEvidence: boolean): void {
+    const taskId = positiveId(taskIdInput, 'task_id');
+    this.db.prepare(`UPDATE campaigns SET next_planner_at_ms=NULL,
+      hypothesis_renewals=CASE WHEN ? THEN 0 ELSE hypothesis_renewals END,
+      renewal_graph_revision=CASE WHEN ? THEN NULL ELSE renewal_graph_revision END,
+      updated_at=? WHERE task_id=?`).run(newEvidence ? 1 : 0, newEvidence ? 1 : 0, this.now(), taskId);
   }
   reconcileCampaignsAfterRestart(): void {
-    const campaigns = this.db.prepare(`SELECT task_id,status,last_message FROM campaigns
+    const campaigns = this.db.prepare(`SELECT task_id,status,last_message,next_planner_at_ms FROM campaigns
       WHERE status='running' OR task_id IN (SELECT task_id FROM campaign_jobs WHERE handled=0)`)
       .all().map(asRow);
     for (const campaign of campaigns) {
@@ -580,6 +621,12 @@ export class GraphStore {
       const pending = this.listCampaignJobs(taskId);
       for (const job of pending) this.markCampaignJobUnrecoverable(taskId, String(job.job_id),
         'daemon restart reconciliation');
+      if (campaign.status === 'running' && !pending.length &&
+          Number(campaign.next_planner_at_ms ?? 0) > 0) {
+        // A renewal wait has no in-memory Codex job to lose. Keep its persisted
+        // wake time across daemon restarts.
+        continue;
+      }
       if (campaign.status === 'running') {
         this.setCampaignState(String(taskId), 'interrupted',
           `Daemon restarted; ${pending.length} unfinished job(s) could not be recovered. Inspect local artifacts before resuming.`);

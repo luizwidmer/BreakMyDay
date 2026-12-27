@@ -90,6 +90,8 @@ export interface SettingsState {
 
 export interface CampaignSettings {
   status: string;
+  waiting_for_evidence?: boolean;
+  next_planner_at?: string | null;
   scope_summary: string;
   planner_prompt: string;
   workspace_dir: string;
@@ -1090,7 +1092,8 @@ export class SettingsPanel {
     const campaign = this.state?.campaign;
     const activeJobs = this.state?.jobs.filter(job =>
       ["queued", "starting", "running", "waiting_approval"].includes(job.status)).length ?? 0;
-    const label = campaign?.status === "running" ? "Planner is managing the queue"
+    const label = campaign?.waiting_for_evidence ? "Waiting for new evidence; goal remains open"
+      : campaign?.status === "running" ? "Planner is managing the queue"
       : campaign?.status === "review" ? "Candidate needs human proof review"
       : campaign?.status === "needs_input" ? "Planner needs a new authorized source or condition"
       : campaign?.status === "interrupted" ? "Daemon restarted; inspect old jobs before resuming"

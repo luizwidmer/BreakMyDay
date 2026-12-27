@@ -19,8 +19,12 @@ export function dashboardState(store: GraphStore, workers?: ObservedWorkers): Re
         else if (latestPlanner.status === 'failed') plannerAttention = 'failed';
       }
     } } catch { /* A disconnected worker harness must not hide persistent tasks. */ }
+    const waitingForEvidence = campaign?.status === 'running' &&
+      Number(campaign.hypothesis_renewals ?? 0) >= 2 &&
+      Number(campaign.next_planner_at_ms ?? 0) > Date.now();
     return { ...task, planner_running: plannerRunning, planner_attention: plannerAttention,
       campaign_status: campaign?.status ?? 'not_started',
+      campaign_waiting_for_evidence: waitingForEvidence,
       campaign_message: campaign?.last_message ?? null,
       campaign_updated_at: campaign?.updated_at ?? null,
       campaign_usage: campaign ? store.campaignUsage(String(task.id)) : null };
