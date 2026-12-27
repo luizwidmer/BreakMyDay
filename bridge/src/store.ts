@@ -613,7 +613,7 @@ export class GraphStore {
       updated_at=? WHERE task_id=?`).run(newEvidence ? 1 : 0, newEvidence ? 1 : 0, this.now(), taskId);
   }
   reconcileCampaignsAfterRestart(): void {
-    const campaigns = this.db.prepare(`SELECT task_id,status,last_message,next_planner_at_ms FROM campaigns
+    const campaigns = this.db.prepare(`SELECT task_id,status,last_message,next_planner_at_ms,hypothesis_renewals FROM campaigns
       WHERE status='running' OR task_id IN (SELECT task_id FROM campaign_jobs WHERE handled=0)`)
       .all().map(asRow);
     for (const campaign of campaigns) {
@@ -623,8 +623,13 @@ export class GraphStore {
         'daemon restart reconciliation');
       if (campaign.status === 'running' && !pending.length &&
           Number(campaign.next_planner_at_ms ?? 0) > 0) {
-        // A renewal wait has no in-memory Codex job to lose. Keep its persisted
-        // wake time across daemon restarts.
+        // Old versions parked empty campaigns for an hour. Surface that stale
+        // state as an input gate; only the new single short retry survives.
+        if (Number(campaign.hypothesis_renewals ?? 0) >= 2) {
+          this.clearCampaignRenewalGate(String(taskId), false);
+          this.setCampaignState(String(taskId), 'needs_input',
+            `Previous planner turns produced no worker assignment. Review the missing source or authorization: ${String(campaign.last_message ?? '').slice(0, 850)}`);
+        }
         continue;
       }
       if (campaign.status === 'running') {

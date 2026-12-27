@@ -22,6 +22,62 @@ const first = {
   worker_prompt: 'Read only the local fixture and return one bounded source verdict.',
 };
 
+const firstScout = {
+  summary: 'Check a new synthetic authority boundary',
+  parent_node_ids: ['2'],
+  parent_reason: 'The root goal leaves this separate local consumer untested.',
+  attacker_outcome: 'Change a protected synthetic record',
+  trust_boundary_question: 'Can a restricted fixture author control input read by a privileged consumer?',
+  source_boundary: 'Inspect the two local fixture modules and their direct call sites only.',
+  completion_criterion: 'Return a source-backed yes or no for this handoff and stop.',
+  falsifier: 'The consumer accepts only trusted actor-bound values.',
+  prior_difference: 'The earlier node checked a separate direct-write route.',
+  worker_prompt: 'Inspect the two synthetic fixture modules; report whether the author reaches the reader.',
+};
+
+test('frontier scouts dispatch exact bounded worker prompts without an invented exploit path', async () => {
+  const store = new GraphStore(':memory:');
+  try {
+    const meta = { actor: 'test', provenance: 'synthetic frontier dispatch fixture' };
+    const task = store.createTask({ name: 'Frontier fixture', description: 'Owned synthetic fixture',
+      goal: 'Check a synthetic authority handoff', mode: 'offline',
+      planner_model: 'gpt-6-sol', worker_model: 'gpt-6-luna', ...meta });
+    const taskId = String(task.id);
+    const opened = store.setTaskStatus({ task_id: taskId, status: 'open',
+      reason: 'authorized synthetic review', expected_version: Number(task.version), ...meta });
+    const goal = (store.explorationGraph(taskId).nodes as Array<{ id: string; type: string }>)
+      .find(node => node.type === 'goal')!;
+    const packet = { decision: 'FRONTIER_SCOUTS', rationale: 'An unknown handoff has a finite source question.',
+      scouts: [{ ...firstScout, parent_node_ids: [goal.id] }] };
+    const raw = JSON.stringify(packet);
+    const snapshot = { task_id: taskId, role: 'planner', status: 'completed', job_id: 'frontier-plan',
+      final_summary: raw, scope_summary: 'Synthetic offline source review only; no target requests.',
+      workspace_dir: process.cwd() };
+    const launches: Array<Record<string, unknown>> = [];
+    const runtime = {
+      status: () => snapshot,
+      capacity: () => ({ max_parallel_workers: 2, active_workers: 0, available_slots: 2 }),
+      launch: async () => { throw new Error('external route not expected'); },
+      launchOpenAI: async (input: Record<string, unknown>) => {
+        launches.push(input);
+        return { job_id: 'frontier-worker', status: 'running' };
+      },
+    } as unknown as ConstructorParameters<typeof PlannerDispatch>[1];
+    const dispatch = new PlannerDispatch(store, runtime);
+    const reviewed = dispatch.inspect(taskId, 'frontier-plan');
+    const applied = await dispatch.apply({ task_id: taskId, job_id: 'frontier-plan',
+      expected_version: Number(opened.version), packet_sha256: String(reviewed.packet_sha256) });
+    assert.equal((applied.created_intents as unknown[]).length, 1);
+    assert.deepEqual(launches.map(x => x.prompt), [packet.scouts[0].worker_prompt]);
+    const node = (store.explorationGraph(taskId).nodes as Array<{ type: string; origin: string; payload: string }>)
+      .find(item => item.type === 'intent' && item.origin === 'planner')!;
+    const payload = JSON.parse(node.payload);
+    assert.equal(payload.intent_phase, 'frontier');
+    assert.equal(payload.source_boundary, packet.scouts[0].source_boundary);
+    assert.equal(payload.protected_effect, undefined);
+  } finally { store.close(); }
+});
+
 test('planner packet owns graph intents and exact worker prompts after lead gate', async () => {
   const dir = mkdtempSync(join(process.cwd(), '.test-tmp-planner-packet-'));
   const store = new GraphStore(join(dir, 'state.sqlite'));

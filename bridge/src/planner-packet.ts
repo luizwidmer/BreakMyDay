@@ -31,6 +31,27 @@ const nextIntents = z.object({
   backlog: z.array(z.string().min(10).max(300)).optional(),
   unfilled_slots_reason: z.string().min(10).max(700).optional(),
 }).strict();
+// Frontier work resolves a missing link before the planner can name a full
+// attacker path. It still needs a finite source boundary and a falsifier.
+const frontierScout = z.object({
+  summary: z.string().min(10).max(160),
+  parent_node_ids: z.array(parentNodeId).min(1).max(4),
+  parent_reason: z.string().min(10).max(500),
+  attacker_outcome: z.string().min(10).max(500),
+  trust_boundary_question: z.string().min(10).max(700),
+  source_boundary: z.string().min(10).max(700),
+  completion_criterion: z.string().min(10).max(700),
+  falsifier: z.string().min(10).max(700),
+  prior_difference: z.string().min(10).max(700),
+  worker_prompt: z.string().min(20).max(4000),
+}).strict();
+const frontierScouts = z.object({
+  decision: z.literal('FRONTIER_SCOUTS'),
+  rationale: z.string().min(10).max(1200),
+  scouts: z.array(frontierScout).min(1),
+  backlog: z.array(z.string().min(10).max(300)).optional(),
+  unfilled_slots_reason: z.string().min(10).max(700).optional(),
+}).strict();
 const candidate = z.object({
   decision: z.literal('CANDIDATE_FOR_LEAD_REVIEW'),
   rationale: z.string().min(10).max(1200),
@@ -49,14 +70,15 @@ const noRoute = z.object({
 }).strict();
 
 export const plannerPacketSchema = z.discriminatedUnion('decision',
-  [nextIntents, candidate, renewHypotheses, noRoute]);
+  [nextIntents, frontierScouts, candidate, renewHypotheses, noRoute]);
 export type PlannerPacket = z.infer<typeof plannerPacketSchema>;
 
 export const PLANNER_PACKET_INSTRUCTIONS = `Return ONLY one JSON object, with no markdown or surrounding prose. Use one of these decisions:
 NEXT_INTENTS: {"decision":"NEXT_INTENTS","rationale":"why these independent tasks matter","intents":[{"summary":"short title","parent_node_ids":["existing graph node ID"],"parent_reason":"how these prior observations or intents motivate this next step","attacker_objective":"protected effect sought","foothold":"low-privilege starting position","controlled_artifact":"input or state the actor controls","consumer":"component that reads it","protected_effect":"specific unauthorized result","completion_criterion":"finite condition that ends this worker task","falsifier":"result that closes the path","prior_difference":"how this differs from earlier attempts","worker_prompt":"exact bounded instruction to send to this worker"}],"backlog":["optional later idea"]}. Use actual numeric IDs from the supplied graph context or task graph. The first independent intents may cite the goal. After observations exist, every follow-up must cite at least one existing fact, intent, or hint that motivates the next step; explain the link in parent_reason. Compare each proposal with earlier intent footholds, consumers, completion criteria, and result limits across the graph, not just its parent fact or title. In prior_difference, name the specific prior node and the new actor, authority condition, source, or evidence that changes the test; rewording the same unresolved question is a duplicate. Never invent an ID or claim that a negative result proves an exploit path. For source-only screens, point workers to specific graph nodes and relevant local files instead of assigning a full-ledger reread; obey stricter workspace rules before a target request or test harness. Include only currently ready, independent intents; put dependent steps in backlog with the exact evidence or worker result that would unlock them. Do not open multiple downstream variants behind the same unproved authority edge. Give enough justified intents to use available worker slots when possible, without filler. If fewer than the available slots are ready, include unfilled_slots_reason (10-700 characters) naming why the others cannot start now; omit it when all ready slots are used.
- For parent_node_ids, use the existing graph's decimal node IDs as strings, without a # prefix or node title. A source-research intent may test whether a proposed actor, grant, project setting, or consumer exists. State unknown fields as hypotheses to verify, name a specific authorized source or feature to inspect, and give a finite search boundary and falsifier. Do not claim the proposed handoff is observed. A missing proof of a proposed link is not by itself a reason to leave the worker slot idle.
+ FRONTIER_SCOUTS: {"decision":"FRONTIER_SCOUTS","rationale":"why these source questions matter","scouts":[{"summary":"short title","parent_node_ids":["existing graph node ID"],"parent_reason":"why an earlier observation motivates this question","attacker_outcome":"protected effect the attacker seeks, not an observed effect","trust_boundary_question":"which low-privilege actor, controlled artifact, consumer or authority handoff needs checking","source_boundary":"specific authorized local files or passive first-party source and finite search limit","completion_criterion":"finite condition that ends this scout","falsifier":"result that closes this hypothesis in the named source","prior_difference":"exact prior node and genuinely new condition or source","worker_prompt":"exact bounded source instruction to send to this worker"}],"backlog":["optional later idea"]}. Use this when an attacker path has an unproved link but there is a distinct, finite source question to assign. The scout is an intent in the graph and uses a worker slot. Unknowns may be explicit questions; do not fill them with invented facts. Do not reassign an already screened source boundary without new evidence. Give independent scouts enough to fill justified free slots. Include unfilled_slots_reason when fewer than the free slots are justified.
+ For parent_node_ids, use the existing graph's decimal node IDs as strings, without a # prefix or node title. A source-research intent or scout may test whether a proposed actor, grant, project setting, or consumer exists. State unknown fields as hypotheses to verify, name a specific authorized source or feature to inspect, and give a finite search boundary and falsifier. Do not claim the proposed handoff is observed. A missing proof of a proposed link is not by itself a reason to leave the worker slot idle.
  CANDIDATE_FOR_LEAD_REVIEW: {"decision":"CANDIDATE_FOR_LEAD_REVIEW","rationale":"why review is needed","candidate_summary":"precise observed claim and limit","evidence_path":"local original proof path"}. This never declares a finding.
- RENEW_HYPOTHESES: {"decision":"RENEW_HYPOTHESES","rationale":"which current paths were exhausted","pivot":"a distinct attacker, feature, or trust boundary to investigate next"}. Keep pivot within 1200 characters. Use only when you cannot state a finite authorized source-research question for a worker, including a question that tests a missing prerequisite; the bridge will give you a fresh planning turn with a different lens. A negative screen or lack of current leads calls for new authorized hypotheses, not a campaign stop.
+ RENEW_HYPOTHESES: {"decision":"RENEW_HYPOTHESES","rationale":"which current paths were exhausted","pivot":"a distinct attacker, feature, or trust boundary to investigate next"}. Use only while other workers are active and their results may unlock the next question. With zero active workers, choose NEXT_INTENTS, FRONTIER_SCOUTS, or NO_AUTHORIZED_ROUTE instead; the bridge will not park an empty campaign in a periodic wait.
 NO_AUTHORIZED_ROUTE: {"decision":"NO_AUTHORIZED_ROUTE","gate":"required_source_unavailable","rationale":"the exact program rule, missing permission, or required unavailable source"}. Choose gate from program_stop, missing_authority, or required_source_unavailable. Use only for a concrete gate that prevents further authorized research. An exhausted hypothesis family is not such a gate. Do not repeat a falsified path or invent filler. Do not dispatch workers yourself. The bridge copies your worker_prompt values to workers without rewriting the tasks.`;
 
 export function parsePlannerPacket(snapshot: Record<string, unknown>, taskId: string): {
@@ -91,10 +113,11 @@ export function parsePlannerPacket(snapshot: Record<string, unknown>, taskId: st
     const detail = unexpected.length ? ` (unexpected keys: ${unexpected.join(', ')})` : bound || parentIdHint;
     throw new Error(`planner packet is invalid: ${path}${detail}`);
   }
-  if (parsed.data.decision === 'NEXT_INTENTS') {
-    const summaries = parsed.data.intents.map(row => row.summary.toLowerCase());
+  if (parsed.data.decision === 'NEXT_INTENTS' || parsed.data.decision === 'FRONTIER_SCOUTS') {
+    const rows = parsed.data.decision === 'NEXT_INTENTS' ? parsed.data.intents : parsed.data.scouts;
+    const summaries = rows.map(row => row.summary.toLowerCase());
     if (new Set(summaries).size !== summaries.length) throw new Error('planner packet repeats an intent');
-    for (const row of parsed.data.intents) {
+    for (const row of rows) {
       if (new Set(row.parent_node_ids).size !== row.parent_node_ids.length) {
         throw new Error('planner packet repeats a parent node');
       }
@@ -149,10 +172,15 @@ export function plannerGraphContext(graph: Record<string, unknown>,
           add('controlled_artifact', payload.controlled_artifact, 100);
           add('consumer', payload.consumer, 100);
           add('protected_effect', payload.protected_effect, 130);
+          add('attacker_outcome', payload.attacker_outcome, 130);
+          add('trust_boundary_question', payload.trust_boundary_question, 160);
+          add('source_boundary', payload.source_boundary, 140);
           add('completion_criterion', payload.completion_criterion, 180);
           add('prior_difference', payload.prior_difference, 130);
         } else {
-          add('effect', payload.protected_effect, 95);
+          add('effect', payload.protected_effect ?? payload.attacker_outcome, 95);
+          add('question', payload.trust_boundary_question, 95);
+          add('source', payload.source_boundary, 90);
           add('end', payload.completion_criterion, 110);
           add('difference', payload.prior_difference, 90);
         }

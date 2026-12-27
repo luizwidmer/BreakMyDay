@@ -70,14 +70,13 @@ version, so workers retain those instructions during a plugin update.
 If you pause while worker startup is underway, turns that have not begun are
 cancelled. **Stop all** also interrupts a turn that starts during that pause;
 dispatch-only pause lets turns already in progress finish.
-An unproved actor, grant, or consumer can become one bounded worker source
-question with a falsifier. The planner can keep other slots for distinct
-paths. When no bounded assignment is ready, it tries one fresh hypothesis lens.
-If the graph stays unchanged, the goal remains open in an evidence wait.
-A new graph observation wakes the planner immediately; otherwise it reviews
-the hypotheses again after one hour. The dashboard distinguishes this wait
-from an active planner. A specific program stop, missing authority, or
-unavailable required source still pauses dispatch.
+An unproved actor, grant, or consumer can become a **frontier scout**: a worker
+gets a specific source boundary, one trust-boundary question, and a falsifier.
+The planner can use other slots for independent questions. If it sends no
+worker assignment, it gets one fresh hypothesis turn. A second empty decision
+surfaces the exact missing source or authorization as an input gate; the
+campaign does not sit in a periodic wait with zero workers. A specific program
+stop or missing authority also pauses dispatch.
 Transient planner network, timeout, and rate-limit failures retry after
 10, 20, then 40 seconds; authentication failures stop with an error.
 
@@ -155,10 +154,9 @@ instructions before changing context for possible provider caching, and groups
 nearby worker completions into one planner turn. Deferred planner ideas carry
 their unlock conditions into the next turn, while shared missing prerequisites
 are assigned once before exploring separate trust boundaries. The normal
-planner turn now
-omits a repeated instruction paragraph; after accounting for the new renewal
-packet contract, this removes 315 static prompt characters per planner run
-compared with 0.7.33. This is a source-text comparison, not a token estimate.
+planner turn keeps packet instructions in stable role guidance instead of
+repeating them in the changing assignment. The planner assigns source checks
+to workers rather than running them in its own turn.
 Source-only assignments use relevant graph decisions and linked notes. Workers
 receive a short snapshot of their exact graph parents and linked outcomes,
 including older nodes outside the planner's recent window. A full attempt-ledger

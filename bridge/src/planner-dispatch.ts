@@ -41,10 +41,12 @@ export class PlannerDispatch {
       const snapshot = this.runtime.status(input.job_id);
       const parsed = parsePlannerPacket(snapshot, input.task_id);
       if (parsed.packet_sha256 !== input.packet_sha256) throw new Error('planner packet hash changed');
-      if (parsed.packet.decision !== 'NEXT_INTENTS') {
+      if (parsed.packet.decision !== 'NEXT_INTENTS' && parsed.packet.decision !== 'FRONTIER_SCOUTS') {
         throw new Error('planner decision requires lead review or a new authorized route; no worker dispatch');
       }
-      const intents = parsed.packet.intents;
+      const frontier = parsed.packet.decision === 'FRONTIER_SCOUTS';
+      const intents = parsed.packet.decision === 'FRONTIER_SCOUTS'
+        ? parsed.packet.scouts : parsed.packet.intents;
       const capacity = this.runtime.capacity(input.task_id);
       if (intents.length > Number(capacity.available_slots)) {
         throw new Error('planner packet exceeds current free worker slots; request a fresh planner decision');
@@ -66,9 +68,18 @@ export class PlannerDispatch {
         parent_node_ids: row.parent_node_ids,
         payload: {
           summary: row.summary, parent_node_ids: row.parent_node_ids,
-          parent_reason: row.parent_reason, attacker_objective: row.attacker_objective,
-          foothold: row.foothold, controlled_artifact: row.controlled_artifact,
-          consumer: row.consumer, protected_effect: row.protected_effect,
+          parent_reason: row.parent_reason, intent_phase: frontier ? 'frontier' : 'path',
+          ...(frontier ? {
+            attacker_outcome: 'attacker_outcome' in row ? row.attacker_outcome : undefined,
+            trust_boundary_question: 'trust_boundary_question' in row ? row.trust_boundary_question : undefined,
+            source_boundary: 'source_boundary' in row ? row.source_boundary : undefined,
+          } : {
+            attacker_objective: 'attacker_objective' in row ? row.attacker_objective : undefined,
+            foothold: 'foothold' in row ? row.foothold : undefined,
+            controlled_artifact: 'controlled_artifact' in row ? row.controlled_artifact : undefined,
+            consumer: 'consumer' in row ? row.consumer : undefined,
+            protected_effect: 'protected_effect' in row ? row.protected_effect : undefined,
+          }),
           completion_criterion: row.completion_criterion, falsifier: row.falsifier,
           prior_difference: row.prior_difference,
           worker_assignment_sha256: createHash('sha256').update(row.worker_prompt).digest('hex'),

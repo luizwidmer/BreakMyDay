@@ -318,7 +318,7 @@ test('partial planner batches refill free slots while workers run and stop after
   } finally { store.close(); }
 });
 
-test('unchanged graph waits after one renewal and wakes for new evidence or periodic review', async () => {
+test('empty renewals get one frontier retry then surface a visible input gate', async () => {
   const store = new GraphStore(':memory:');
   try {
     const meta = { actor: 'test', provenance: 'synthetic renewal fixture' };
@@ -369,37 +369,18 @@ test('unchanged graph waits after one renewal and wakes for new evidence or peri
     assert.match(String(launches[1].prompt), /New lens:/);
 
     await renew(2);
-    assert.equal(controller.status(taskId).hypothesis_renewals, 2);
-    assert.equal(controller.status(taskId).waiting_for_evidence, true);
-    assert.match(String(controller.status(taskId).last_message), /Waiting for new evidence/);
-    assert.equal(controller.status(taskId).next_planner_at, new Date(now + 3_600_000).toISOString());
-    now += 60_000;
-    await controller.tick();
-    assert.equal(launches.length, 2, 'unchanged graph does not consume another planner turn');
-
-    store.addNode({ task_id: taskId, kind: 'fact', state: 'confirmed',
-      payload: { summary: 'New synthetic source evidence appeared' }, ...meta });
-    await controller.tick();
-    assert.equal(launches.length, 3, 'new graph evidence wakes the planner immediately');
-    assert.equal(controller.status(taskId).hypothesis_renewals, 0);
+    assert.equal(controller.status(taskId).status, 'needs_input');
     assert.equal(controller.status(taskId).waiting_for_evidence, false);
-
-    await renew(3);
-    now += 10_000;
+    assert.match(String(controller.status(taskId).last_message), /No bounded worker assignment/);
+    assert.equal(controller.status(taskId).next_planner_at, null);
+    now += 3_600_000;
     await controller.tick();
-    await renew(4);
-    assert.equal(controller.status(taskId).waiting_for_evidence, true);
-    now += 3_600_000 - 1;
-    await controller.tick();
-    assert.equal(launches.length, 4);
-    now += 1;
-    await controller.tick();
-    assert.equal(launches.length, 5, 'periodic review keeps the goal active');
+    assert.equal(launches.length, 2, 'no idle periodic planner loop follows the input gate');
     controller.close();
   } finally { store.close(); }
 });
 
-test('renewal wait survives a daemon restart without marking the campaign interrupted', () => {
+test('short frontier retry survives a daemon restart without marking the campaign interrupted', () => {
   const dir = mkdtempSync(join(process.cwd(), '.test-tmp-campaign-wait-'));
   const path = join(dir, 'state.sqlite');
   const store = new GraphStore(path);
@@ -415,8 +396,8 @@ test('renewal wait survives a daemon restart without marking the campaign interr
     store.saveCampaign({ task_id: taskId, workspace_dir: process.cwd(),
       scope_summary: 'Only owned synthetic source files; no target requests.',
       planner_prompt: 'Find a bounded synthetic authority handoff.' });
-    store.setCampaignRenewal(taskId, 2, store.graphRevision(taskId), Date.now() + 3_600_000,
-      'Waiting for new synthetic evidence while the goal stays open.', true);
+    store.setCampaignRenewal(taskId, 1, store.graphRevision(taskId), Date.now() + 10_000,
+      'One more frontier planning turn while the goal stays open.', false);
   } finally { store.close(); }
   try {
     const reopened = new GraphStore(path);
@@ -424,11 +405,33 @@ test('renewal wait survives a daemon restart without marking the campaign interr
       reopened.reconcileCampaignsAfterRestart();
       const campaign = reopened.getCampaign(taskId)!;
       assert.equal(campaign.status, 'running');
-      assert.equal(campaign.hypothesis_renewals, 2);
+      assert.equal(campaign.hypothesis_renewals, 1);
       assert.ok(Number(campaign.next_planner_at_ms) > Date.now());
       assert.equal(campaign.renewal_graph_revision, reopened.graphRevision(taskId));
     } finally { reopened.close(); }
   } finally { removeFixture(dir); }
+});
+
+test('upgrade converts an old empty evidence wait into a visible input gate', () => {
+  const store = new GraphStore(':memory:');
+  try {
+    const meta = { actor: 'test', provenance: 'synthetic old wait fixture' };
+    const task = store.createTask({ name: 'Old wait fixture', description: 'Owned local source',
+      goal: 'Check a synthetic authority handoff', mode: 'offline', ...meta });
+    const taskId = String(task.id);
+    store.setTaskStatus({ task_id: taskId, status: 'open', reason: 'synthetic review',
+      expected_version: Number(task.version), ...meta });
+    store.saveCampaign({ task_id: taskId, workspace_dir: process.cwd(),
+      scope_summary: 'Only owned synthetic source files; no target requests.',
+      planner_prompt: 'Find a bounded synthetic authority handoff.' });
+    store.setCampaignRenewal(taskId, 2, store.graphRevision(taskId), Date.now() + 3_600_000,
+      'Waiting for new synthetic evidence while the goal stays open.', true);
+    store.reconcileCampaignsAfterRestart();
+    const campaign = store.getCampaign(taskId)!;
+    assert.equal(campaign.status, 'needs_input');
+    assert.equal(campaign.next_planner_at_ms, null);
+    assert.match(String(campaign.last_message), /Previous planner turns produced no worker assignment/);
+  } finally { store.close(); }
 });
 
 test('planner retries a transient network failure with backoff but stops on authentication failure', async () => {

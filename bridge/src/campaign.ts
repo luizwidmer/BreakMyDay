@@ -244,15 +244,17 @@ export class CampaignController {
       const renewals = campaign.renewal_graph_revision === revision
         ? Number(campaign.hypothesis_renewals ?? 0) : 0;
       const count = renewals + 1;
-      // One fresh-lens retry is useful. Without a graph change, further high
-      // effort turns are spaced out while the goal stays open.
-      const waiting = count >= 2;
-      const delayMs = waiting ? 3_600_000 : 10_000;
-      const nextAt = this.now() + delayMs;
-      const message = waiting
-        ? `Waiting for new evidence; the goal remains open. No distinct authorized worker task is ready from the unchanged graph. New graph evidence wakes the planner immediately; otherwise the next hypothesis review is ${new Date(nextAt).toISOString()}. Missing conditions: ${parsed.packet.rationale.slice(0, 500)}. Next lens: ${parsed.packet.pivot.slice(0, 230)}`
-        : `Hypothesis renewal ${count}; next plan at ${new Date(nextAt).toISOString()}: ${parsed.packet.pivot.slice(0, 260)}. Closed paths: ${parsed.packet.rationale.slice(0, 500)}`;
-      this.store.setCampaignRenewal(taskId, count, revision, nextAt, message, waiting);
+      if (count >= 2) {
+        this.store.setCampaignState(taskId, 'needs_input',
+          `No bounded worker assignment after a fresh hypothesis turn. A new authorized source or scope decision is needed: ${parsed.packet.rationale.slice(0, 500)}. Proposed pivot: ${parsed.packet.pivot.slice(0, 260)}`);
+        this.store.appendActivity({ task_id: taskId, kind: 'campaign_frontier_exhausted',
+          summary: `Planner produced no worker assignment twice from the unchanged graph. ${parsed.packet.rationale.slice(0, 700)}`,
+          actor: 'BreakMyDay campaign', provenance: `Planner job ${String(snapshot.job_id)}` });
+        return;
+      }
+      const nextAt = this.now() + 10_000;
+      const message = `No worker assigned. One fresh frontier planning turn at ${new Date(nextAt).toISOString()}; choose bounded FRONTIER_SCOUTS or state the exact missing source. Pivot: ${parsed.packet.pivot.slice(0, 260)}. Closed paths: ${parsed.packet.rationale.slice(0, 500)}`;
+      this.store.setCampaignRenewal(taskId, count, revision, nextAt, message, false);
       return;
     }
     if (parsed.packet.decision === 'NO_AUTHORIZED_ROUTE') {
@@ -451,7 +453,7 @@ export class CampaignController {
     const backlogFeedback = backlog.length
       ? `\n\nDeferred planner ideas (unverified, not authorization): ${JSON.stringify(backlog)}. Reopen one only if new graph evidence makes it finite and ready; otherwise generate a distinct path.` : '';
     const refillFeedback = activeWorkers
-      ? `\n\nParallel refill: ${capacity.active_workers} worker(s) are already running and ${capacity.available_slots} slot(s) are free. Find independent finite assignments that can start now, without waiting for those results. If none are ready, return RENEW_HYPOTHESES and explain the dependency.` : '';
+      ? `\n\nParallel refill: ${capacity.active_workers} worker(s) are already running and ${capacity.available_slots} slot(s) are free. Find independent finite assignments or bounded FRONTIER_SCOUTS that can start now, without waiting for those results. If none are ready, return RENEW_HYPOTHESES and explain the dependency.` : '';
     // Stable planner rules and packet format already live in developer
     // instructions. Keep recurring user turns to the brief and new feedback.
     const prompt = `${String(campaign.planner_prompt)}${formatFeedback}${renewalFeedback}${backlogFeedback}${refillFeedback}`;

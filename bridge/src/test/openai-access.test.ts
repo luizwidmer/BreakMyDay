@@ -81,16 +81,17 @@ test('native and external assignments give role-specific safe handoffs to the le
   assert.match(planner, /OpenAI access program daybreakBlue/);
   assert.match(plannerInstructions, /Return ONLY one JSON object/);
   assert.match(plannerInstructions, /NEXT_INTENTS/);
+  assert.match(plannerInstructions, /FRONTIER_SCOUTS/);
   assert.match(planner, /limit 12; 8 active; 4 available/);
   assert.match(planner, /Fill as many current slots as independent justified finite assignments allow, up to 4/);
   assert.match(planner, /unfilled_slots_reason/);
   assert.match(planner, /#7 fact \(confirmed\)/);
   assert.match(plannerInstructions, /parent_node_ids/);
   assert.match(plannerInstructions, /at most one worker on that prerequisite/);
-  assert.match(plannerInstructions, /Do not perform new source searches or lab work yourself/);
-  assert.match(plannerInstructions, /unproved actor, grant, or consumer can be the subject of one bounded source-research assignment/);
+  assert.match(plannerInstructions, /do not run shell searches, new source reviews, or labs yourself/);
+  assert.match(plannerInstructions, /scout need not presuppose an already-proven exploit chain/);
   assert.match(plannerInstructions, /A missing proof of a proposed link is not by itself a reason to leave the worker slot idle/);
-  assert.match(plannerInstructions, /cannot state a finite authorized source-research question for a worker/);
+  assert.match(plannerInstructions, /bridge will not park an empty campaign in a periodic wait/);
   assert.ok(planner.indexOf('Task worker capacity now') < planner.indexOf('Existing task graph anchors'));
   const nextPlanner = buildResearchAssignmentPrompt('planner', 'Synthetic offline workspace only',
     'Plan a bounded check', 'daybreakBlue',
