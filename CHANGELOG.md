@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.47 — 2026-12-27
+
+- Accept a planner's simple graph ID forms (decimal number, decimal string, or
+  # prefixed decimal string) while still checking that the ID exists before
+  dispatch. Preserve the exact packet hash.
+- Tell the planner the required parent ID format when a value cannot be
+  normalized, so format retries can correct the field without exposing its
+  contents.
+
 ## 0.7.46 — 2026-12-26
 
 - Direct the planner to schedule from bounded graph context and delegate

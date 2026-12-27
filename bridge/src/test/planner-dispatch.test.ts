@@ -352,3 +352,24 @@ test('planner accepts a substantive renewal pivot and reports safe length feedba
     final_summary: JSON.stringify({ ...base, pivot: 'x'.repeat(1201) }) }, '1'),
   /planner packet is invalid: pivot \(maximum 1200 characters\)/);
 });
+
+test('planner normalizes simple graph ID notation and gives actionable safe feedback', () => {
+  const base = { decision: 'NEXT_INTENTS',
+    rationale: 'A bounded synthetic source question can test one proposed handoff.',
+    intents: [first] };
+  for (const supplied of ['#2', ' 2 ', 2]) {
+    const raw = JSON.stringify({ ...base, intents: [{ ...first, parent_node_ids: [supplied] }] });
+    const parsed = parsePlannerPacket({ task_id: '1', role: 'planner', status: 'completed',
+      job_id: 'p', final_summary: raw }, '1');
+    assert.equal(parsed.packet.decision, 'NEXT_INTENTS');
+    if (parsed.packet.decision === 'NEXT_INTENTS') {
+      assert.deepEqual(parsed.packet.intents[0].parent_node_ids, ['2']);
+    }
+    assert.equal(parsed.packet_sha256, createHash('sha256').update(raw).digest('hex'));
+  }
+  const invalid = JSON.stringify({ ...base,
+    intents: [{ ...first, parent_node_ids: ['new source node'] }] });
+  assert.throws(() => parsePlannerPacket({ task_id: '1', role: 'planner',
+    status: 'completed', job_id: 'p', final_summary: invalid }, '1'),
+  /intents\.0\.parent_node_ids\.0 \(expected an existing graph node ID containing digits only\)/);
+});
