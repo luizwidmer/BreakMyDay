@@ -6,9 +6,11 @@ import { createRoot, type Root } from "react-dom/client";
 import { activityDemo, cappedExplorationDemo, coverageDemo, coverageFoldDemo, explorationDemo, foldedDigestDemo } from "./demo-fixtures.ts";
 import { parseActivityResult, type ActivityEntry } from "./activity-data.ts";
 import { parseKnowledgeResult, type KnowledgeEntry } from "./knowledge-data.ts";
+import { dashboardVisualState } from "./dashboard-state.ts";
+import { liveRefreshDelay } from "./live-refresh.ts";
 import { FOLD_STEP, assetKindLabel, foldCoverageGraph } from "./coverage-fold.ts";
 import { findingLineage } from "./finding-lineage.ts";
-import { parseGraphResult, type DisplayNode, type GraphKind, type GraphSnapshot } from "./graph-data.ts";
+import { graphPayload, parseGraphResult, type DisplayNode, type GraphKind, type GraphSnapshot } from "./graph-data.ts";
 import { ExplorationGraph } from "./upstream-exploration-graph.tsx";
 import { SettingsPanel } from "./settings.ts";
 import { setupNavigation } from "./navigation.ts";
@@ -100,15 +102,16 @@ type ViewMode = GraphKind | "findings" | "activity";
 let activeTab: ViewMode | "settings" | "dashboard" | "knowledge" = "dashboard";
 let graph: Core | null = null;
 let flowRoot: Root | null = null;
+let explorationInput: { snapshot: GraphSnapshot; nodes: TaskNode[]; edges: TaskEdge[] } | null = null;
 let lineageRoot: Root | null = null;
 let fitExploration: (() => void) | null = null;
 let snapshot: GraphSnapshot | null = null;
+let liveGraphRead: { taskId: string; view: ViewMode; signature: string } | null = null;
 let pending = false;
 let queuedMode: ViewMode | null = null;
 let activityEntries: ActivityEntry[] = [];
 let foldTaskId = "";
 const foldExpanded = new Map<string, number>();
-const LIVE_REFRESH_MS = 2500;
 let liveTimer: number | undefined;
 let liveRunning = false;
 let liveClosed = false;
@@ -159,8 +162,9 @@ function iconUri(kind: string): string {
 }
 
 function statusText(data: GraphSnapshot): string {
-  const status = data.paused === true || data.taskStatus.toLowerCase() === "paused"
-    ? "Paused"
+  const status = data.paused === true || data.taskStatus.toLowerCase() === "paused" || data.campaignStatus === "paused"
+    ? data.runningIntents > 0 ? `Dispatch paused · ${data.runningIntents} worker${data.runningIntents === 1 ? "" : "s"} finishing`
+      : "Paused"
     : data.taskStatus === "unknown" ? "State unknown" : data.taskStatus;
   if (offlineMode && !previewMode) return `${data.source} · ${status} · ${readOnlyLabel}`;
   return demoMode ? `${readOnlyLabel} · ${status}` : `${data.source} · ${status} · graph read only · live`;
@@ -430,6 +434,7 @@ function dashboardButton(label: string, task: DashboardTask, view: ViewMode | "s
 function renderDashboard(): void {
   const query = dashboardSearch.value.trim().toLowerCase();
   const items = dashboardItems.filter(item => !query || [item.name, item.goal, item.mode, item.status,
+    dashboardVisualState(item).label,
     item.id, item.checkpointSummary, item.campaignStatus, item.campaignMessage]
     .some(value => value.toLowerCase().includes(query)));
   const focused = document.activeElement;
@@ -484,7 +489,8 @@ function renderDashboard(): void {
   for (const task of items) {
     const card = document.createElement("article");
     card.className = "dashboard-card";
-    card.dataset.status = task.status;
+    const visualState = dashboardVisualState(task);
+    card.dataset.status = visualState.tone;
     card.dataset.taskId = task.id;
     const head = document.createElement("div");
     head.className = "dashboard-card-head";
@@ -492,7 +498,7 @@ function renderDashboard(): void {
     title.textContent = task.name;
     const status = document.createElement("span");
     status.className = "dashboard-card-status";
-    status.textContent = task.status;
+    status.textContent = visualState.label;
     head.append(title, status);
     const goal = document.createElement("p");
     goal.className = "dashboard-card-goal";
@@ -765,11 +771,17 @@ function renderExploration(data: GraphSnapshot): void {
     graphElement.replaceChildren();
     flowRoot = createRoot(graphElement);
   }
-  const nodes = toTaskNodes(data.nodes);
-  const edges: TaskEdge[] = data.edges.map((edge) => ({ src: edge.source, dst: edge.target, rel: edge.label }));
+  if (explorationInput?.snapshot !== data) {
+    explorationInput = {
+      snapshot: data,
+      nodes: toTaskNodes(data.nodes),
+      edges: data.edges.map((edge) => ({ src: edge.source, dst: edge.target, rel: edge.label })),
+    };
+  }
   flowRoot.render(React.createElement(ExplorationGraph, {
     key: data.taskId,
-    nodes, edges, className: "h-full", searchQuery: searchElement.value,
+    nodes: explorationInput.nodes, edges: explorationInput.edges,
+    className: "h-full", searchQuery: searchElement.value,
     onReady: (fitView: () => void) => { fitExploration = fitView; },
   }));
 }
@@ -853,7 +865,7 @@ function renderFindings(data: GraphSnapshot): void {
   }
   findingsList.replaceChildren();
   stateElement.textContent = statusText(data);
-  stateElement.classList.toggle("paused", data.paused === true || data.taskStatus.toLowerCase() === "paused");
+  stateElement.classList.toggle("paused", data.paused === true || data.taskStatus.toLowerCase() === "paused" || data.campaignStatus === "paused");
   stateElement.classList.remove("error");
   const findings = data.nodes.filter((node) => node.kind === "finding");
   findingsCount.textContent = `Showing ${findings.length} finding ${findings.length === 1 ? "node" : "nodes"}`
@@ -1010,7 +1022,7 @@ function draw(data: GraphSnapshot): void {
   mode = data.kind;
   graphArea.classList.toggle("coverage-mode", data.kind === "coverage");
   stateElement.textContent = statusText(data);
-  stateElement.classList.toggle("paused", data.paused === true || data.taskStatus.toLowerCase() === "paused");
+  stateElement.classList.toggle("paused", data.paused === true || data.taskStatus.toLowerCase() === "paused" || data.campaignStatus === "paused");
   stateElement.classList.remove("error");
   truncationElement.hidden = !data.truncated;
   if (data.truncated) {
@@ -1315,8 +1327,19 @@ async function refreshLive(): Promise<void> {
       result = await app.callServerTool({ name: selectedMode === "coverage"
         ? "artex_coverage_graph" : "artex_exploration_graph", arguments: { task_id: requestedTaskId } });
     }
-    const parsed = parseGraphResult(result, selectedMode, requestedTaskId);
+    const payload = graphPayload(result);
     if (document.hidden || pending || activeTab !== requestedView || taskId !== requestedTaskId) return;
+    if (liveGraphRead?.taskId === requestedTaskId && liveGraphRead.view === requestedView &&
+        liveGraphRead.signature === payload.signature) {
+      if (liveFailures && snapshot?.taskId === requestedTaskId) {
+        stateElement.textContent = statusText(snapshot);
+        stateElement.classList.remove("error");
+      }
+      liveFailures = 0;
+      return;
+    }
+    const parsed = parseGraphResult(payload.raw, selectedMode, requestedTaskId);
+    liveGraphRead = { taskId: requestedTaskId, view: requestedView, signature: payload.signature };
     if (liveFailures) {
       stateElement.textContent = statusText(parsed);
       stateElement.classList.remove("error");
@@ -1337,14 +1360,24 @@ async function refreshLive(): Promise<void> {
   } finally { liveRunning = false; }
 }
 
-function scheduleLive(delay = LIVE_REFRESH_MS): void {
+function scheduleLive(delay?: number): void {
   if (liveTimer !== undefined) window.clearTimeout(liveTimer);
   liveTimer = undefined;
   if (liveClosed || demoMode || (offlineMode && !previewMode) || document.hidden) return;
+  const nextDelay = delay ?? liveRefreshDelay({
+    viewingDashboard: activeTab === "dashboard",
+    dashboardHasActiveWork: dashboardItems.length === 0 || dashboardItems.some(item =>
+      item.plannerRunning || item.campaignStatus === "running" || item.running > 0 || item.queued > 0),
+    taskStatus: snapshot?.taskStatus,
+    campaignStatus: snapshot?.campaignStatus,
+    graphHasActiveWork: Boolean(snapshot && (snapshot.runningIntents > 0 ||
+      snapshot.nodes.some(node => node.kind === "intent" && node.state === "running"))),
+    consecutiveFailures: liveFailures,
+  });
   liveTimer = window.setTimeout(() => {
     liveTimer = undefined;
     void refreshLive().finally(() => { scheduleLive(); });
-  }, delay);
+  }, nextDelay);
 }
 
 document.addEventListener("visibilitychange", () => {

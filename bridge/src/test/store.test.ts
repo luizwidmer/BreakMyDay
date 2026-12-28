@@ -34,10 +34,57 @@ test('task creation is paused metadata with the initial exploration graph', () =
   assert.equal((graph.nodes as unknown[]).length, 2);
   assert.equal((graph.edges as unknown[]).length, 1);
   assert.equal(graph.task_status, 'paused');
+  assert.equal(graph.campaign_status, null);
   store.close();
   const reopened = new GraphStore(path);
   assert.equal(reopened.getTask(String(task.id)).status, 'paused');
   reopened.close();
+});
+
+test('large exploration graphs retain the goal and newest work with only visible links', () => {
+  const store = new GraphStore(':memory:');
+  try {
+    const task = store.createTask({ name: 'Long graph', description: 'Synthetic history',
+      goal: 'Track a long synthetic research chain', mode: 'offline', ...meta });
+    const taskId = String(task.id);
+    const initial = store.explorationGraph(taskId).nodes as Array<{ id: string; type: string }>;
+    const goal = initial.find(node => node.type === 'goal')!;
+    const old = store.addNode({ task_id: taskId, kind: 'fact', state: 'confirmed',
+      payload: { summary: 'Old synthetic observation' }, ...meta });
+    let newest = old;
+    for (let i = 0; i < 1999; i++) {
+      newest = store.addNode({ task_id: taskId, kind: 'fact', state: 'confirmed',
+        payload: { summary: `Synthetic observation ${i}` }, ...meta });
+    }
+    store.addEdge({ task_id: taskId, src: goal.id, dst: String(newest.id),
+      rel: 'derived_from', ...meta });
+    store.addEdge({ task_id: taskId, src: String(old.id), dst: String(newest.id),
+      rel: 'derived_from', ...meta });
+    const asset = store.upsertAsset({ kind: 'app', value: 'synthetic-long-graph',
+      label: 'Synthetic long graph', ...meta });
+    store.linkTaskAsset({ task_id: taskId, asset_id: String(asset.id),
+      in_scope: true, tested: false, ...meta });
+    store.anchorNodeAsset({ task_id: taskId, node_id: String(old.id),
+      asset_id: String(asset.id), ...meta });
+    store.anchorNodeAsset({ task_id: taskId, node_id: String(newest.id),
+      asset_id: String(asset.id), ...meta });
+    const graph = store.explorationGraph(taskId);
+    const nodes = graph.nodes as Array<{ id: string }>;
+    const ids = new Set(nodes.map(node => node.id));
+    assert.equal(nodes.length, 2000);
+    assert.equal(graph.total_nodes, 2002);
+    assert.equal(graph.truncated, true);
+    assert.ok(ids.has(goal.id));
+    assert.ok(ids.has(String(newest.id)));
+    assert.ok(!ids.has(String(old.id)));
+    const edges = graph.edges as Array<{ src: string; dst: string }>;
+    assert.ok(edges.every(edge => ids.has(edge.src) && ids.has(edge.dst)));
+    assert.ok(edges.some(edge => edge.src === goal.id && edge.dst === String(newest.id)));
+    assert.ok(!edges.some(edge => edge.src === String(old.id)));
+    const anchors = graph.anchors as Array<{ node_id: string }>;
+    assert.ok(anchors.some(anchor => anchor.node_id === String(newest.id)));
+    assert.ok(!anchors.some(anchor => anchor.node_id === String(old.id)));
+  } finally { store.close(); }
 });
 
 test('older campaign databases gain a persistent hypothesis renewal counter', () => {
@@ -49,6 +96,12 @@ test('older campaign databases gain a persistent hypothesis renewal counter', ()
   store.saveCampaign({ task_id: String(task.id),
     scope_summary: 'Only local synthetic source files; no network.',
     planner_prompt: 'Review one bounded source path.', workspace_dir: process.cwd() });
+  store.addNode({ task_id: String(task.id), kind: 'intent', state: 'running',
+    payload: { summary: 'Synthetic worker still running' }, ...meta });
+  assert.equal(store.explorationGraph(String(task.id)).campaign_status, 'running');
+  assert.equal(store.coverageGraph(String(task.id)).campaign_status, 'running');
+  assert.equal(store.explorationGraph(String(task.id)).running_intents, 1);
+  assert.equal(store.coverageGraph(String(task.id)).running_intents, 1);
   store.close();
   const oldDb = new DatabaseSync(path);
   oldDb.exec('ALTER TABLE campaigns DROP COLUMN hypothesis_renewals');

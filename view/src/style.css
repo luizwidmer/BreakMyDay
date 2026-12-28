@@ -54,7 +54,8 @@ h1, h2, h3, h4, strong { font-weight: 650; }
 .state::before, .dashboard-card-status::before {
   content: ""; width: 6px; height: 6px; flex: none; background: currentColor; border-radius: 50%;
 }
-.state.paused, .dashboard-card[data-status="paused"] .dashboard-card-status { color: var(--brand); background: var(--warm); }
+.state.paused, .dashboard-card[data-status="paused"] .dashboard-card-status,
+.dashboard-card[data-status="attention"] .dashboard-card-status { color: var(--brand); background: var(--warm); }
 .state.error, .dashboard-error { color: var(--error); border-color: color-mix(in srgb, var(--error) 35%, var(--border)); background: color-mix(in srgb, var(--error) 7%, var(--panel)); }
 .truncation { padding: 8px var(--gutter); border-bottom: 1px solid var(--border); color: var(--brand); background: var(--warm); font-size: 12px; font-weight: 600; }
 .view-actions { display: flex; align-items: center; gap: 8px; }
@@ -115,7 +116,9 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: .95; }
 .dashboard-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .dashboard-card h3 { margin: 0; font-size: 16px; letter-spacing: -.015em; line-height: 1.4; }
 .dashboard-card-status { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 999px; background: var(--surface); color: var(--muted); font-size: 11px; font-weight: 600; text-transform: capitalize; }
-.dashboard-card[data-status="open"] .dashboard-card-status { background: color-mix(in srgb, var(--accent) 12%, var(--panel)); color: var(--accent); }
+.dashboard-card[data-status="active"] .dashboard-card-status { background: color-mix(in srgb, var(--accent) 12%, var(--panel)); color: var(--accent); }
+.dashboard-card[data-status="failed"] .dashboard-card-status { background: color-mix(in srgb, var(--error) 10%, var(--panel)); color: var(--error); }
+.dashboard-card[data-status="complete"] .dashboard-card-status { background: color-mix(in srgb, #0f766e 12%, var(--panel)); color: light-dark(#0f766e, #5eead4); }
 .dashboard-card-goal { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: -6px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
 .dashboard-card-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
 .dashboard-card-meta span, .knowledge-card-meta span { padding: 3px 7px; border-radius: 5px; color: var(--muted); background: var(--surface); font-size: 11px; }

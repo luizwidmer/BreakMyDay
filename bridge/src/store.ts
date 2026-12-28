@@ -200,6 +200,8 @@ CREATE TABLE IF NOT EXISTS graph_nodes (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_graph_nodes_task ON graph_nodes(task_id,id);
+CREATE INDEX IF NOT EXISTS idx_graph_nodes_running_intents ON graph_nodes(task_id)
+  WHERE kind='intent' AND state='running';
 CREATE TABLE IF NOT EXISTS graph_edges (
   task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
   src_id INTEGER NOT NULL REFERENCES graph_nodes(id) ON DELETE CASCADE,
@@ -211,6 +213,7 @@ CREATE TABLE IF NOT EXISTS graph_edges (
   CHECK (src_id <> dst_id),
   PRIMARY KEY (task_id,src_id,rel,dst_id)
 );
+CREATE INDEX IF NOT EXISTS idx_graph_edges_task_dst ON graph_edges(task_id,dst_id,rel,src_id);
 CREATE TABLE IF NOT EXISTS activity (
   id INTEGER PRIMARY KEY,
   task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
@@ -262,6 +265,7 @@ CREATE TABLE IF NOT EXISTS node_anchors (
   created_at TEXT NOT NULL,
   PRIMARY KEY(node_id,asset_id)
 );
+CREATE INDEX IF NOT EXISTS idx_node_anchors_task_node ON node_anchors(task_id,node_id,asset_id);
 CREATE TABLE IF NOT EXISTS provider_profiles (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -1165,9 +1169,26 @@ export class GraphStore {
   explorationGraph(taskIdInput: string | number): Row {
     const task = this.getTask(taskIdInput);
     const taskId = positiveId(taskIdInput, 'task_id');
+    const runningIntents = Number(asRow(this.db.prepare("SELECT COUNT(*) AS n FROM graph_nodes WHERE task_id=? AND kind='intent' AND state='running'").get(taskId)).n);
     const totalNodes = Number(asRow(this.db.prepare('SELECT COUNT(*) AS n FROM graph_nodes WHERE task_id=?').get(taskId)).n);
     const totalEdges = Number(asRow(this.db.prepare('SELECT COUNT(*) AS n FROM graph_edges WHERE task_id=?').get(taskId)).n);
-    const nodes = this.db.prepare('SELECT * FROM graph_nodes WHERE task_id=? ORDER BY id LIMIT 2000').all(taskId).map(n => ({
+    // Pin the root and show the newest nodes once a long campaign exceeds the
+    // bounded snapshot. The old first-page query hid all future research.
+    const pinned = totalNodes > 2000
+      ? this.db.prepare("SELECT * FROM graph_nodes WHERE task_id=? AND kind IN ('begin','goal') ORDER BY id LIMIT 2")
+        .all(taskId).map(asRow) : [];
+    const recent = totalNodes > 2000
+      ? this.db.prepare('SELECT * FROM graph_nodes WHERE task_id=? ORDER BY id DESC LIMIT ?')
+        .all(taskId, 2000 - pinned.length).map(asRow)
+      : this.db.prepare('SELECT * FROM graph_nodes WHERE task_id=? ORDER BY id LIMIT 2000')
+        .all(taskId).map(asRow);
+    const visibleRows = [...new Map([...pinned, ...recent].map(row => [Number(row.id), row])).values()]
+      .sort((a, b) => Number(a.id) - Number(b.id));
+    const pinnedIds = pinned.map(row => Number(row.id));
+    const floor = totalNodes > 2000 ? Math.min(...recent.map(row => Number(row.id))) : 0;
+    const visible = (column: string) => `(${column}>=?${pinnedIds.length
+      ? ` OR ${column} IN (${pinnedIds.map(() => '?').join(',')})` : ''})`;
+    const nodes = visibleRows.map(n => ({
       id: String(n.id), type: n.kind, payload: safeStoredPayload(n.payload), priority: n.priority, state: n.state,
       origin: n.origin, actor: n.actor, provenance: n.provenance, version: n.version, ts: n.created_at,
       worker_model_override: n.kind === 'intent' && n.worker_model != null ? safeStoredText(n.worker_model) : null,
@@ -1176,11 +1197,35 @@ export class GraphStore {
       requested_worker_access_program: n.kind === 'intent'
         ? n.worker_access_program_override ?? task.worker_access_program : null,
     }));
-    const edges = this.db.prepare('SELECT * FROM graph_edges WHERE task_id=? ORDER BY src_id,dst_id LIMIT 5000').all(taskId)
+    const rootEdges = totalNodes > 2000 && pinnedIds.length > 1
+      ? this.db.prepare(`SELECT src_id,dst_id,rel FROM graph_edges WHERE task_id=?
+          AND src_id IN (${pinnedIds.map(() => '?').join(',')})
+          AND dst_id IN (${pinnedIds.map(() => '?').join(',')})`)
+        .all(taskId, ...pinnedIds, ...pinnedIds) : [];
+    const recentEdgeRows = totalNodes > 2000
+      ? this.db.prepare(`SELECT src_id,dst_id,rel FROM graph_edges WHERE task_id=?
+          AND ${visible('src_id')} AND ${visible('dst_id')}
+          ORDER BY dst_id DESC LIMIT ?`).all(taskId, floor, ...pinnedIds, floor, ...pinnedIds,
+          5000 - rootEdges.length)
+      : this.db.prepare('SELECT src_id,dst_id,rel FROM graph_edges WHERE task_id=? ORDER BY dst_id DESC LIMIT 5000')
+        .all(taskId);
+    const edgeRows = [...new Map([...rootEdges, ...recentEdgeRows]
+      .map(edge => [`${edge.src_id}:${edge.rel}:${edge.dst_id}`, edge])).values()];
+    const edges = edgeRows.sort((a, b) => Number(a.src_id) - Number(b.src_id)
+      || Number(a.dst_id) - Number(b.dst_id))
       .map(e => ({ src: String(e.src_id), dst: String(e.dst_id), rel: e.rel }));
-    const anchors = this.db.prepare('SELECT node_id,asset_id FROM node_anchors WHERE task_id=? ORDER BY node_id,asset_id LIMIT 5000').all(taskId)
+    const anchorRows = totalNodes > 2000
+      ? this.db.prepare(`SELECT node_id,asset_id FROM node_anchors WHERE task_id=? AND ${visible('node_id')}
+          ORDER BY node_id DESC LIMIT 5000`).all(taskId, floor, ...pinnedIds)
+      : this.db.prepare('SELECT node_id,asset_id FROM node_anchors WHERE task_id=? ORDER BY node_id DESC LIMIT 5000')
+        .all(taskId);
+    const anchors = anchorRows.sort((a, b) => Number(a.node_id) - Number(b.node_id)
+      || Number(a.asset_id) - Number(b.asset_id))
       .map(a => ({ node_id: String(a.node_id), asset_id: String(a.asset_id) }));
-    return { graph_kind: 'exploration', task_id: String(taskId), task_status: task.status, paused: task.paused, task_version: task.version,
+    return { graph_kind: 'exploration', task_id: String(taskId), task_status: task.status,
+      campaign_status: this.getCampaign(taskId)?.status ?? null,
+      running_intents: runningIntents,
+      paused: task.paused, task_version: task.version,
       planner_model: task.planner_model, worker_model: task.worker_model,
       max_parallel_workers: task.max_parallel_workers,
       context_mode: task.context_mode,
@@ -1385,6 +1430,7 @@ export class GraphStore {
   coverageGraph(taskIdInput: string | number): Row {
     const task = this.getTask(taskIdInput);
     const taskId = positiveId(taskIdInput, 'task_id');
+    const runningIntents = Number(asRow(this.db.prepare("SELECT COUNT(*) AS n FROM graph_nodes WHERE task_id=? AND kind='intent' AND state='running'").get(taskId)).n);
     const visible = `WITH RECURSIVE visible(id) AS (
       SELECT asset_id FROM task_assets WHERE task_id=?
       UNION SELECT e.dst_id FROM asset_edges e JOIN visible v ON e.src_id=v.id WHERE e.rel='contains'
@@ -1402,7 +1448,10 @@ export class GraphStore {
       .map(e => ({ src: `a:${e.src_id}`, dst: `a:${e.dst_id}`, rel: e.rel }));
     const totalEdges = Number(asRow(this.db.prepare(`${visible} SELECT COUNT(*) AS n FROM asset_edges
       WHERE src_id IN (SELECT id FROM visible) AND dst_id IN (SELECT id FROM visible)`).get(taskId)).n);
-    return { graph_kind: 'coverage', task_id: String(taskId), task_status: task.status, paused: task.paused, task_version: task.version,
+    return { graph_kind: 'coverage', task_id: String(taskId), task_status: task.status,
+      campaign_status: this.getCampaign(taskId)?.status ?? null,
+      running_intents: runningIntents,
+      paused: task.paused, task_version: task.version,
       planner_model: task.planner_model, worker_model: task.worker_model,
       max_parallel_workers: task.max_parallel_workers,
       planner_access_program: task.planner_access_program, worker_access_program: task.worker_access_program,

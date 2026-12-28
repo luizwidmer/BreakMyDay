@@ -54,6 +54,235 @@ test('pause all stops active campaign jobs while dispatch pause leaves them runn
   } finally { store.close(); }
 });
 
+test('a slow planner launch does not block other campaigns or duplicate the same task', async () => {
+  const store = new GraphStore(':memory:');
+  try {
+    const meta = { actor: 'test', provenance: 'synthetic independent campaign fixture' };
+    const ids = ['Slow provider', 'Fast provider'].map(name => {
+      const task = store.createTask({ name, description: 'Owned synthetic fixture',
+        goal: 'Review a finite local handoff', mode: 'offline',
+        planner_model: 'gpt-6-sol', worker_model: 'gpt-6-luna', ...meta });
+      const taskId = String(task.id);
+      store.setTaskStatus({ task_id: taskId, status: 'open', reason: 'synthetic test',
+        expected_version: Number(task.version), ...meta });
+      store.saveCampaign({ task_id: taskId, scope_summary: 'Owned synthetic fixture only; no network',
+        planner_prompt: 'Assign one bounded source question', workspace_dir: process.cwd() });
+      return taskId;
+    });
+    const jobs = new Map<string, Record<string, unknown>>();
+    const launches: string[] = [];
+    let releaseSlow!: () => void;
+    const slowStart = new Promise<void>(resolveStart => { releaseSlow = resolveStart; });
+    const runtime = {
+      status: (jobId: string) => jobs.get(jobId)!,
+      capacity: () => ({ max_parallel_workers: 1, active_workers: 0, available_slots: 1 }),
+      launch: async () => { throw new Error('external route not expected'); },
+      launchOpenAI: async (input: Record<string, unknown>) => {
+        const id = String(input.task_id);
+        launches.push(id);
+        if (id === ids[0]) await slowStart;
+        const job = { job_id: `planner-${id}`, status: 'running', task_id: id, role: 'planner' };
+        jobs.set(job.job_id, job);
+        return job;
+      },
+    };
+    const controller = new CampaignController(store, runtime as never, {} as PlannerDispatch);
+    const firstTick = controller.tick();
+    try {
+      await new Promise(resolveImmediate => setImmediate(resolveImmediate));
+      assert.deepEqual(launches, ids, 'the second campaign launches despite the first provider delay');
+      await controller.tick();
+      assert.deepEqual(launches, ids, 'an overlapping tick does not launch a second planner for either task');
+    } finally {
+      releaseSlow();
+      await firstTick;
+      controller.close();
+    }
+    assert.equal(store.listCampaignJobs(ids[0]).length, 1);
+    assert.equal(store.listCampaignJobs(ids[1]).length, 1);
+  } finally { store.close(); }
+});
+
+test('pausing during planner startup aborts and discards a late planner after quick resume', async () => {
+  const store = new GraphStore(':memory:');
+  try {
+    const meta = { actor: 'test', provenance: 'synthetic planner startup pause fixture' };
+    const task = store.createTask({ name: 'Delayed planner', description: 'Owned synthetic fixture',
+      goal: 'Review a finite local handoff', mode: 'offline',
+      planner_model: 'gpt-6-sol', worker_model: 'gpt-6-luna', ...meta });
+    const taskId = String(task.id);
+    store.setTaskStatus({ task_id: taskId, status: 'open', reason: 'synthetic test',
+      expected_version: Number(task.version), ...meta });
+    const campaign = { task_id: taskId, scope_summary: 'Owned synthetic fixture only; no network',
+      planner_prompt: 'Assign one finite local question', workspace_dir: process.cwd() };
+    store.saveCampaign(campaign);
+    const jobs = new Map<string, Record<string, unknown>>();
+    const cancelled: string[] = [];
+    let launchSignal: AbortSignal | undefined;
+    let releaseStartup!: () => void;
+    const startup = new Promise<void>(resolveStartup => { releaseStartup = resolveStartup; });
+    let launches = 0;
+    const runtime = {
+      status: (jobId: string) => jobs.get(jobId)!,
+      cancel: (jobId: string) => {
+        cancelled.push(jobId);
+        const job = jobs.get(jobId)!;
+        job.status = 'cancelled';
+        return job;
+      },
+      capacity: () => ({ max_parallel_workers: 1, active_workers: 0, available_slots: 1 }),
+      launch: async () => { throw new Error('external route not expected'); },
+      launchOpenAI: async (input: Record<string, unknown>) => {
+        const number = ++launches;
+        if (number === 1) {
+          launchSignal = input.signal as AbortSignal;
+          await startup;
+        }
+        const job = { job_id: `planner-${number}`, task_id: taskId,
+          role: 'planner', status: 'running' };
+        jobs.set(job.job_id, job);
+        return job;
+      },
+    };
+    const controller = new CampaignController(store, runtime as never, {} as PlannerDispatch);
+    const firstTick = controller.tick();
+    try {
+      await new Promise(resolveImmediate => setImmediate(resolveImmediate));
+      assert.equal(launchSignal?.aborted, false);
+      controller.pause(taskId, 'Stop delayed startup', true);
+      assert.equal(launchSignal?.aborted, true);
+      controller.start(campaign);
+    } finally {
+      releaseStartup();
+      await firstTick;
+    }
+    await controller.tick();
+    assert.deepEqual(cancelled, ['planner-1']);
+    assert.equal(launches, 2, 'the resumed campaign starts a fresh planner');
+    assert.deepEqual(store.listCampaignJobs(taskId).map(row => row.job_id), ['planner-2']);
+    assert.equal(controller.status(taskId).status, 'running');
+    controller.close();
+  } finally { store.close(); }
+});
+
+test('a late planner stays tracked until cancellation succeeds after quick resume', async () => {
+  const store = new GraphStore(':memory:');
+  try {
+    const meta = { actor: 'test', provenance: 'synthetic cancellation retry fixture' };
+    const task = store.createTask({ name: 'Cancellation retry', description: 'Owned synthetic fixture',
+      goal: 'Review a finite local handoff', mode: 'offline',
+      planner_model: 'gpt-6-sol', worker_model: 'gpt-6-luna', ...meta });
+    const taskId = String(task.id);
+    store.setTaskStatus({ task_id: taskId, status: 'open', reason: 'synthetic test',
+      expected_version: Number(task.version), ...meta });
+    const campaign = { task_id: taskId, scope_summary: 'Owned synthetic fixture only; no network',
+      planner_prompt: 'Assign one finite local question', workspace_dir: process.cwd() };
+    store.saveCampaign(campaign);
+    const jobs = new Map<string, Record<string, unknown>>();
+    let releaseStartup!: () => void;
+    const startup = new Promise<void>(resolveStartup => { releaseStartup = resolveStartup; });
+    let launches = 0;
+    let cancelAttempts = 0;
+    const runtime = {
+      status: (jobId: string) => jobs.get(jobId)!,
+      cancel: (jobId: string) => {
+        cancelAttempts++;
+        if (cancelAttempts <= 2) throw new Error('synthetic cancellation transport failure');
+        const job = jobs.get(jobId)!;
+        job.status = 'cancelled';
+        return job;
+      },
+      capacity: () => ({ max_parallel_workers: 1, active_workers: 0, available_slots: 1 }),
+      launch: async () => { throw new Error('external route not expected'); },
+      launchOpenAI: async () => {
+        const number = ++launches;
+        if (number === 1) await startup;
+        const job = { job_id: `planner-${number}`, task_id: taskId,
+          role: 'planner', status: 'running' };
+        jobs.set(job.job_id, job);
+        return job;
+      },
+    };
+    const controller = new CampaignController(store, runtime as never, {} as PlannerDispatch);
+    const firstTick = controller.tick();
+    try {
+      await new Promise(resolveImmediate => setImmediate(resolveImmediate));
+      controller.pause(taskId, 'Stop delayed startup', true);
+      controller.start(campaign);
+    } finally {
+      releaseStartup();
+      await firstTick;
+    }
+    assert.equal(cancelAttempts, 1);
+    assert.deepEqual(store.listCampaignJobs(taskId).map(row => row.job_id), ['planner-1'],
+      'failed cancellation must leave the late job visible and unhandled');
+    await controller.tick();
+    assert.equal(cancelAttempts, 2);
+    assert.equal(launches, 1, 'no fresh planner may start while the late job remains active');
+    assert.equal(store.listCampaignJobs(taskId).length, 1);
+    await controller.tick();
+    assert.equal(cancelAttempts, 3);
+    assert.equal(store.listCampaignJobs(taskId).length, 0,
+      'successful cancellation settles the stale job without applying its packet');
+    assert.equal(controller.status(taskId).status, 'running');
+    await controller.tick();
+    assert.equal(launches, 2, 'the resumed campaign can launch a fresh planner after settlement');
+    assert.deepEqual(store.listCampaignJobs(taskId).map(row => row.job_id), ['planner-2']);
+    controller.close();
+  } finally { store.close(); }
+});
+
+test('capacity shrink after planning requests a fresh packet instead of stopping the campaign', async () => {
+  const store = new GraphStore(':memory:');
+  try {
+    const meta = { actor: 'test', provenance: 'synthetic capacity race fixture' };
+    const task = store.createTask({ name: 'Capacity race', description: 'Owned synthetic fixture',
+      goal: 'Review a finite local handoff', mode: 'offline',
+      planner_model: 'gpt-6-sol', worker_model: 'gpt-6-luna', ...meta });
+    const taskId = String(task.id);
+    store.setTaskStatus({ task_id: taskId, status: 'open', reason: 'synthetic test',
+      expected_version: Number(task.version), ...meta });
+    store.saveCampaign({ task_id: taskId, scope_summary: 'Owned synthetic fixture only; no network',
+      planner_prompt: 'Assign independent finite local questions', workspace_dir: process.cwd() });
+    const jobs = new Map<string, Record<string, unknown>>();
+    let launches = 0;
+    let available = 2;
+    const runtime = {
+      status: (jobId: string) => jobs.get(jobId)!,
+      capacity: () => ({ max_parallel_workers: 2, active_workers: 2 - available,
+        available_slots: available }),
+      launch: async () => { throw new Error('external route not expected'); },
+      launchOpenAI: async () => {
+        const job = { job_id: `planner-${++launches}`, task_id: taskId,
+          role: 'planner', status: 'running' };
+        jobs.set(job.job_id, job);
+        return job;
+      },
+    };
+    const dispatch = { apply: async () => {
+      throw new Error('planner packet exceeds current free worker slots; request a fresh planner decision');
+    } } as unknown as PlannerDispatch;
+    let now = 1_000;
+    const controller = new CampaignController(store, runtime as never, dispatch, () => now);
+    await controller.tick();
+    const planner = jobs.get('planner-1')!;
+    planner.status = 'completed';
+    planner.final_summary = JSON.stringify({ decision: 'NEXT_INTENTS',
+      rationale: 'Two independent synthetic source questions were ready when capacity was two.',
+      intents: [intent, { ...intent, summary: 'Trace a separate synthetic cache handoff' }] });
+    available = 1;
+    await controller.tick();
+    assert.equal(controller.status(taskId).status, 'running');
+    assert.match(String(controller.status(taskId).last_message), /Worker capacity changed/);
+    await controller.tick();
+    assert.equal(launches, 1, 'capacity race retries are debounced');
+    now += 10_000;
+    await controller.tick();
+    assert.equal(launches, 2, 'a fresh planner turn can use the remaining slot');
+    controller.close();
+  } finally { store.close(); }
+});
+
 test('daemon campaign dispatches planner packet, ingests worker hint, replans, and pauses for review', async () => {
   const dir = mkdtempSync(join(process.cwd(), '.test-tmp-campaign-'));
   const store = new GraphStore(join(dir, 'state.sqlite'));

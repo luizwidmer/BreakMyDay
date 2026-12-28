@@ -33,9 +33,14 @@ localhost URL.
 | **Knowledge** | Reusable, source-linked lessons shared across tasks. |
 | **Model settings** | Planner and worker models, access programs, providers, worker slots, context, and pause controls. |
 
-Visible views refresh about every 2.5 seconds. Wide branches grow horizontally;
-dragged graph positions and the viewport remain stable during updates. Opening
-a view never starts research or contacts a target.
+Views with active work refresh about every 2.5 seconds; idle or paused views
+refresh about every 10 seconds. Wide branches grow horizontally, and dragged
+positions and the viewport remain stable during updates. After 2,000 nodes,
+the exploration view keeps the goal and newest work visible, marks the snapshot
+as truncated, and retains older nodes in local storage. Opening a view never
+starts research or contacts a target.
+Dashboard task badges distinguish active planners and workers from queued,
+paused, review, and stopped states. Search also matches the visible badge text.
 
 ## How a campaign runs
 

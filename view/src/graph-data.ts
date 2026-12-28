@@ -27,6 +27,8 @@ export interface GraphSnapshot {
   taskId: string;
   source: string;
   taskStatus: string;
+  campaignStatus: string;
+  runningIntents: number;
   paused: boolean | null;
   nodes: DisplayNode[];
   edges: DisplayEdge[];
@@ -155,6 +157,15 @@ function unwrapResult(result: unknown): JsonObject {
   throw new Error("The graph tool did not return nodes and edges.");
 }
 
+/** Compare live graph content before allocating display nodes for an unchanged DTO. */
+export function graphPayload(result: unknown): { raw: JsonObject; signature: string } {
+  const raw = unwrapResult(result);
+  if (!Array.isArray(raw.nodes) || !Array.isArray(raw.edges)) {
+    throw new Error("The graph response is missing nodes or edges.");
+  }
+  return { raw, signature: JSON.stringify(raw) };
+}
+
 /** Parse both the current local graph-state tools and the upstream ARTEX DTOs. */
 export function parseGraphResult(result: unknown, kind: GraphKind, requestedTaskId = ""): GraphSnapshot {
   const raw = unwrapResult(result);
@@ -188,6 +199,8 @@ export function parseGraphResult(result: unknown, kind: GraphKind, requestedTask
     taskId: str(raw.task_id) || requestedTaskId,
     source: str(raw.source) || "Local graph state",
     taskStatus: str(raw.task_status) || "unknown",
+    campaignStatus: str(raw.campaign_status) || "unknown",
+    runningIntents: count(raw.running_intents, 0),
     paused: bool(raw.paused),
     nodes,
     edges,

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import { test } from 'node:test';
+import { setTimeout as wait } from 'node:timers/promises';
 import { daemonEndpoint } from '../daemon-endpoint.js';
 import { GraphStore } from '../store.js';
 import { stopTestDaemon } from './daemon-helper.js';
@@ -93,6 +94,46 @@ test('daemon keeps graph state and its process across MCP client restarts', { ti
     await first?.close();
     await second?.close();
     if (existsSync(daemonEndpoint(database).descriptorPath)) await stopTestDaemon(database);
+    rmSync(target, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
+test('cold wrapper retries a stale descriptor token and answers initialize', { timeout: 25000 }, async () => {
+  const dir = mkdtempSync(join(process.cwd(), '.test-tmp-stale-auth-'));
+  const target = resolve(dir);
+  if (!target.startsWith(resolve(process.cwd()) + sep)) throw new Error('unsafe daemon test directory');
+  const database = join(dir, 'state.sqlite');
+  const descriptorPath = daemonEndpoint(database).descriptorPath;
+  const daemon = spawn(process.execPath, [join(process.cwd(), 'dist', 'daemon.js')], {
+    cwd: process.cwd(), env: { ...process.env, ARTEX_STATE_DB: database, ARTEX_DAEMON_TEST_MODE: '1' },
+    stdio: 'ignore', windowsHide: true,
+  });
+  const daemonExit = once(daemon, 'exit');
+  let originalDescriptor: string | undefined;
+  let transport: ReturnType<typeof client> | undefined;
+  try {
+    for (let attempt = 0; attempt < 100 && !existsSync(descriptorPath); attempt++) await wait(50);
+    assert.ok(existsSync(descriptorPath), 'synthetic daemon published its descriptor');
+    originalDescriptor = readFileSync(descriptorPath, 'utf8');
+    const descriptor = JSON.parse(originalDescriptor) as { token: string };
+    const staleToken = descriptor.token === 'A'.repeat(43) ? 'B'.repeat(43) : 'A'.repeat(43);
+    writeFileSync(descriptorPath, JSON.stringify({ ...descriptor, token: staleToken }));
+
+    transport = client(database);
+    const initialization = transport.request('initialize', { protocolVersion: '2025-11-25',
+      capabilities: {}, clientInfo: { name: 'stale-auth-retry-test', version: '1' } });
+    await wait(200);
+    writeFileSync(descriptorPath, originalDescriptor);
+    assert.ok((await initialization).capabilities);
+    transport.notify('notifications/initialized');
+    const health = await transport.request('tools/call', { name: 'artex_health', arguments: {} });
+    assert.equal((health.structuredContent as { daemon_pid: number }).daemon_pid, daemon.pid);
+  } finally {
+    if (originalDescriptor && existsSync(descriptorPath)) writeFileSync(descriptorPath, originalDescriptor);
+    await transport?.close();
+    if (existsSync(descriptorPath)) await stopTestDaemon(database);
+    else daemon.kill();
+    await daemonExit;
     rmSync(target, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });

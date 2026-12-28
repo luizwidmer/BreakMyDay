@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.7.52 — 2026-12-28
+
+- Let independent campaigns advance while another planner starts slowly. Retry
+  after a worker-capacity race instead of stopping the campaign, and keep a
+  late planner visible until cancellation or settlement succeeds.
+- Show the goal and newest work in long exploration graphs, with edges and
+  asset anchors limited to visible nodes. Refresh active views quickly while
+  reducing idle graph reads and avoiding repeated layout work on search.
+- Give dashboard tasks clear planner, worker, pause, review, and stopped states;
+  search includes the displayed state. Release completed worker diffs and
+  terminal runtime resources, and prune old handled job metadata.
+- Retry the first MCP connection when a daemon socket closes before
+  authentication, so a stale descriptor cannot leave initialization unanswered.
+
 ## 0.7.48 — 2026-12-27
 
 - Stop repeated high-effort planner turns when the graph has not changed and

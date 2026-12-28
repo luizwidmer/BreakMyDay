@@ -496,28 +496,32 @@ function ExplorationGraphInner({
   const nodesById = React.useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   // Collapsed view: folded members removed, their edges rewired onto the digest.
   const { viewNodes, viewEdges } = React.useMemo(() => collapseDigestGraph(nodes, edges), [nodes, edges]);
+  const layout = React.useMemo(() => computeLayout(viewNodes, viewEdges), [viewNodes, viewEdges]);
   const isEmpty = viewNodes.length === 0;
 
   React.useEffect(() => {
     setSelected((cur) => (cur ? (nodesById.get(cur.id) ?? cur) : cur));
+  }, [nodesById]);
+
+  React.useEffect(() => {
+    const query = searchQuery.trim().toLocaleLowerCase();
+    setRfNodes(() => viewNodes.map((n) => {
+      const matches = !query || [n.id, n.type, n.state, nodeSummary(n)].join(" ").toLocaleLowerCase().includes(query);
+      return {
+        id: n.id,
+        type: "explore" as const,
+        position: manualPositions.current.get(n.id) ?? layout.get(n.id) ?? { x: 0, y: 0 },
+        data: { node: n, dimmed: Boolean(query) && !matches, match: Boolean(query) && matches },
+        sourcePosition: Position.Right,
+        targetPosition: Position.Left,
+      };
+    }));
+  }, [viewNodes, layout, searchQuery, setRfNodes]);
+
+  React.useEffect(() => {
     const liveTargets = new Set(
       viewNodes.filter((n) => !n.inherited && n.type === "intent" && n.state === "running").map((n) => n.id),
     );
-    const layout = computeLayout(viewNodes, viewEdges);
-    const query = searchQuery.trim().toLocaleLowerCase();
-    setRfNodes(() => {
-      return viewNodes.map((n) => {
-        const matches = !query || [n.id, n.type, n.state, nodeSummary(n)].join(" ").toLocaleLowerCase().includes(query);
-        return {
-          id: n.id,
-          type: "explore" as const,
-          position: manualPositions.current.get(n.id) ?? layout.get(n.id) ?? { x: 0, y: 0 },
-          data: { node: n, dimmed: Boolean(query) && !matches, match: Boolean(query) && matches },
-          sourcePosition: Position.Right,
-          targetPosition: Position.Left,
-        };
-      });
-    });
     setRfEdges(
       viewEdges.map((e, i) => {
         const color = relColor[e.rel] ?? "#94a3b8";
@@ -536,7 +540,7 @@ function ExplorationGraphInner({
         } satisfies RFEdge;
       }),
     );
-  }, [viewNodes, viewEdges, nodesById, searchQuery, setRfNodes, setRfEdges]);
+  }, [viewNodes, viewEdges, setRfEdges]);
 
   return (
     <>

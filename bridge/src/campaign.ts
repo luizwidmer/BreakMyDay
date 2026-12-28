@@ -15,21 +15,24 @@ type Runtime = {
   capacity(taskId: string): Snapshot;
   cancel(jobId: string): Snapshot;
   launch(input: { task_id: string; role: 'planner'; prompt: string; scope_summary: string;
-    workspace_dir: string; expected_version: number; access_mode: 'approve_for_me' }): Promise<Snapshot>;
+    workspace_dir: string; expected_version: number; access_mode: 'approve_for_me';
+    signal?: AbortSignal }): Promise<Snapshot>;
   launchOpenAI(input: { task_id: string; role: 'planner'; prompt: string; scope_summary: string;
     workspace_dir: string; expected_version: number; access_mode: 'approve_for_me';
-    reasoning_effort?: Effort }): Promise<Snapshot>;
+    reasoning_effort?: Effort; signal?: AbortSignal }): Promise<Snapshot>;
 };
 
 /** The daemon relays validated planner decisions without requiring the lead chat on each turn. */
 export class CampaignController {
   private timer: NodeJS.Timeout | undefined;
-  private ticking = false;
+  private readonly activeTaskTicks = new Set<string>();
   private completionBatches = new Map<string, { first: number; last: number }>();
   private plannerRetries = new Map<string, { attempts: number; nextAt: number }>();
   private refillPending = new Set<string>();
   private plannedWorkerLimits = new Map<string, number>();
   private activeDispatches = new Map<string, AbortController>();
+  private activePlannerStarts = new Map<string, AbortController>();
+  private latePlannerCancellationPending = new Set<string>();
   constructor(private readonly store: GraphStore, private readonly workers: Runtime,
     private readonly dispatch: PlannerDispatch, private readonly now: () => number = Date.now) {}
 
@@ -92,6 +95,7 @@ export class CampaignController {
     this.plannedWorkerLimits.delete(taskId);
     const paused = this.store.setCampaignState(taskId, 'paused', reason);
     this.activeDispatches.get(taskId)?.abort(stopRunning ? 'stop_all' : 'dispatch_only');
+    this.activePlannerStarts.get(taskId)?.abort(stopRunning ? 'stop_all' : 'dispatch_only');
     this.store.invalidatePendingCampaignPlanners(taskId);
     if (!stopRunning) return { ...paused, interrupted_jobs: 0, interruption_failures: 0 };
     let interrupted = 0;
@@ -131,28 +135,43 @@ export class CampaignController {
   }
 
   async tick(): Promise<void> {
-    if (this.ticking) return;
-    this.ticking = true;
-    try {
-      for (const campaign of this.store.listRunningCampaigns()) {
-        const taskId = String(campaign.task_id);
+    // A slow provider launch for one task must not block another task's worker
+    // results or its next planner turn. The guard is per task so interval ticks
+    // can continue servicing unrelated campaigns while one launch is pending.
+    const runs: Promise<void>[] = [];
+    for (const campaign of this.store.listRunningCampaigns()) {
+      const taskId = String(campaign.task_id);
+      if (this.activeTaskTicks.has(taskId)) continue;
+      this.activeTaskTicks.add(taskId);
+      runs.push((async () => {
         try { await this.tickCampaign(taskId); }
         catch (error) {
           const message = error instanceof Error ? error.message : 'unknown campaign error';
-          this.store.setCampaignState(taskId, 'error', `Planner queue stopped: ${message.slice(0, 900)}`);
-        }
-      }
-      for (const campaign of this.store.listNonrunningCampaignsWithJobs()) {
-        const taskId = String(campaign.task_id);
+          if (this.store.getCampaign(taskId)?.status === 'running') {
+            this.store.setCampaignState(taskId, 'error', `Planner queue stopped: ${message.slice(0, 900)}`);
+          } else {
+            this.store.appendActivity({ task_id: taskId, kind: 'campaign_tick_failed_after_pause',
+              summary: `Paused campaign turn failed: ${message.slice(0, 500)}`,
+              actor: 'BreakMyDay campaign', provenance: 'persistent planner loop' });
+          }
+        } finally { this.activeTaskTicks.delete(taskId); }
+      })());
+    }
+    for (const campaign of this.store.listNonrunningCampaignsWithJobs()) {
+      const taskId = String(campaign.task_id);
+      if (this.activeTaskTicks.has(taskId)) continue;
+      this.activeTaskTicks.add(taskId);
+      runs.push(Promise.resolve().then(() => {
         try { this.settleNonrunningJobs(taskId); }
         catch (error) {
           const message = error instanceof Error ? error.message : 'unknown job settlement error';
           this.store.appendActivity({ task_id: taskId, kind: 'campaign_settlement_failed',
             summary: `Could not collect a completed job while dispatch is paused: ${message.slice(0, 500)}`,
             actor: 'BreakMyDay campaign', provenance: 'nonrunning job settlement' });
-        }
-      }
-    } finally { this.ticking = false; }
+        } finally { this.activeTaskTicks.delete(taskId); }
+      }));
+    }
+    await Promise.all(runs);
   }
 
   private settleNonrunningJobs(taskId: string): void {
@@ -170,8 +189,10 @@ export class CampaignController {
         }
         continue;
       }
+      snapshot = this.retryLatePlannerCancellation(jobId, snapshot);
       const status = String(snapshot.status);
       if (!['completed', 'failed', 'cancelled'].includes(status)) continue;
+      this.latePlannerCancellationPending.delete(jobId);
       this.store.recordCampaignUsage(jobId, snapshot.usage);
       if (row.role === 'worker') this.ingestWorker(taskId, snapshot);
       else this.store.appendActivity({ task_id: taskId, kind: 'campaign_planner_held',
@@ -179,6 +200,13 @@ export class CampaignController {
         actor: 'BreakMyDay campaign', provenance: 'nonrunning job settlement' });
       this.store.markCampaignJobHandled(jobId);
     }
+  }
+
+  private retryLatePlannerCancellation(jobId: string, snapshot: Snapshot): Snapshot {
+    if (!this.latePlannerCancellationPending.has(jobId) ||
+        ['completed', 'failed', 'cancelled'].includes(String(snapshot.status))) return snapshot;
+    try { return this.workers.cancel(jobId); }
+    catch { return snapshot; }
   }
 
   private ingestWorker(taskId: string, snapshot: Snapshot): void {
@@ -290,6 +318,16 @@ export class CampaignController {
         return;
       }
       const message = error instanceof Error ? error.message : 'planner dispatch failed';
+      if (message === 'planner packet exceeds current free worker slots; request a fresh planner decision') {
+        // Capacity can change after the planner saw its snapshot. Keep the
+        // campaign running and request a new packet for the current free slots
+        // rather than treating a valid old packet as a fatal planner error.
+        this.refillPending.add(taskId);
+        this.plannerRetries.set(taskId, { attempts: 0, nextAt: this.now() + 10_000 });
+        this.store.setCampaignState(taskId, 'running',
+          'Worker capacity changed during planning; requesting a fresh bounded packet in 10 seconds.');
+        return;
+      }
       if (/^(?:planner intent needs one to four distinct existing parents|planner intent parent must be a goal, intent, fact, or hint|follow-up intent must cite a prior fact, intent, or hint|node not found in task)$/.test(message)) {
         this.retryInvalidPlannerPacket(taskId, message);
         return;
@@ -363,9 +401,19 @@ export class CampaignController {
     let plannerFinished = false;
     for (const row of this.store.listCampaignJobs(taskId)) {
       const jobId = String(row.job_id);
-      const snapshot = this.workers.status(jobId);
+      const snapshot = this.retryLatePlannerCancellation(jobId, this.workers.status(jobId));
       const status = String(snapshot.status);
-      if (!['completed', 'failed', 'cancelled'].includes(status)) continue;
+      if (!['completed', 'failed', 'cancelled'].includes(status)) {
+        if (this.latePlannerCancellationPending.has(jobId)) {
+          const message = `Late planner job ${jobId.slice(0, 80)} could not be interrupted yet; retrying cancellation before new dispatch.`;
+          if (this.store.getCampaign(taskId)?.last_message !== message) {
+            this.store.setCampaignState(taskId, 'running', message);
+          }
+          return;
+        }
+        continue;
+      }
+      this.latePlannerCancellationPending.delete(jobId);
       this.store.recordCampaignUsage(jobId, snapshot.usage);
       if (row.role === 'worker') {
         this.ingestWorker(taskId, snapshot);
@@ -374,7 +422,12 @@ export class CampaignController {
       } else {
         plannerFinished = true;
         try {
-          if (status !== 'completed') {
+          if (row.task_version !== this.store.getTask(taskId).version) {
+            this.plannerRetries.delete(taskId);
+            this.store.appendActivity({ task_id: taskId, kind: 'campaign_planner_stale',
+              summary: `Planner job ${jobId} was discarded because task settings changed or dispatch paused`,
+              actor: 'BreakMyDay campaign', provenance: 'persistent planner loop' });
+          } else if (status !== 'completed') {
             const error = String(snapshot.error ?? '');
             const transient = status === 'failed' && [
               'Codex provider request timed out', 'Codex provider network connection failed',
@@ -391,11 +444,6 @@ export class CampaignController {
               this.store.setCampaignState(taskId, 'error',
                 `Planner job ${jobId} ${status}; inspect its job status.`);
             }
-          } else if (row.task_version !== this.store.getTask(taskId).version) {
-            this.plannerRetries.delete(taskId);
-            this.store.appendActivity({ task_id: taskId, kind: 'campaign_planner_stale',
-              summary: `Planner job ${jobId} was discarded because task settings changed during planning`,
-              actor: 'BreakMyDay campaign', provenance: 'persistent planner loop' });
           } else {
             this.plannerRetries.delete(taskId);
             await this.processPlanner(taskId, snapshot);
@@ -457,20 +505,65 @@ export class CampaignController {
     // Stable planner rules and packet format already live in developer
     // instructions. Keep recurring user turns to the brief and new feedback.
     const prompt = `${String(campaign.planner_prompt)}${formatFeedback}${renewalFeedback}${backlogFeedback}${refillFeedback}`;
+    const startupAbort = new AbortController();
+    this.activePlannerStarts.set(taskId, startupAbort);
     const launch = { task_id: taskId, role: 'planner' as const, prompt,
       scope_summary: String(campaign.scope_summary), workspace_dir: String(campaign.workspace_dir),
-      expected_version: Number(task.version), access_mode: 'approve_for_me' as const };
-    const snapshot = parseExternalModelRef(String(task.planner_model))
-      ? await this.workers.launch(launch)
-      : await this.workers.launchOpenAI({ ...launch,
-        reasoning_effort: campaign.planner_effort ? String(campaign.planner_effort) as Effort : undefined });
+      expected_version: Number(task.version), access_mode: 'approve_for_me' as const,
+      signal: startupAbort.signal };
+    let snapshot: Snapshot;
+    try {
+      snapshot = parseExternalModelRef(String(task.planner_model))
+        ? await this.workers.launch(launch)
+        : await this.workers.launchOpenAI({ ...launch,
+          reasoning_effort: campaign.planner_effort ? String(campaign.planner_effort) as Effort : undefined });
+    } catch (error) {
+      if (!startupAbort.signal.aborted) throw error;
+      this.store.appendActivity({ task_id: taskId, kind: 'campaign_planner_stale',
+        summary: 'Planner startup was discarded after dispatch paused',
+        actor: 'BreakMyDay campaign', provenance: 'planner startup pause' });
+      return;
+    } finally {
+      if (this.activePlannerStarts.get(taskId) === startupAbort) this.activePlannerStarts.delete(taskId);
+    }
     const jobId = String(snapshot.job_id ?? '');
+    if (startupAbort.signal.aborted || this.store.getCampaign(taskId)?.status !== 'running' ||
+        this.store.getTask(taskId).version !== task.version) {
+      if (jobId) {
+        this.store.trackCampaignJob({ task_id: taskId, job_id: jobId, role: 'planner',
+          prompt_chars: Number.isSafeInteger(snapshot.prompt_chars) ? Number(snapshot.prompt_chars) : undefined });
+        let settled = ['completed', 'failed', 'cancelled'].includes(String(snapshot.status));
+        if (!['completed', 'failed', 'cancelled'].includes(String(snapshot.status))) {
+          try {
+            const cancelled = this.workers.cancel(jobId);
+            settled = ['completed', 'failed', 'cancelled'].includes(String(cancelled.status));
+          }
+          catch {
+            this.store.appendActivity({ task_id: taskId, kind: 'campaign_cancel_failed',
+              summary: `Late planner job ${jobId} could not be interrupted after dispatch paused; inspect its status`,
+              actor: 'BreakMyDay campaign', provenance: 'planner startup pause' });
+          }
+        }
+        this.store.recordCampaignUsage(jobId, snapshot.usage);
+        if (settled) this.store.markCampaignJobHandled(jobId);
+        else {
+          this.latePlannerCancellationPending.add(jobId);
+          if (this.store.getCampaign(taskId)?.status === 'running') {
+            this.store.setCampaignState(taskId, 'running',
+              `Late planner job ${jobId.slice(0, 80)} could not be interrupted yet; retrying cancellation before new dispatch.`);
+          }
+        }
+      }
+      this.store.appendActivity({ task_id: taskId, kind: 'campaign_planner_stale',
+        summary: `Planner job ${jobId || 'without an ID'} was discarded after dispatch paused or task settings changed`,
+        actor: 'BreakMyDay campaign', provenance: 'planner startup pause' });
+      return;
+    }
     if (!jobId) throw new Error('planner launch returned no job ID');
     this.store.trackCampaignJob({ task_id: taskId, job_id: jobId, role: 'planner',
       task_version: Number(task.version),
       prompt_chars: Number.isSafeInteger(snapshot.prompt_chars) ? Number(snapshot.prompt_chars) : undefined });
     this.plannedWorkerLimits.set(taskId, Number(capacity.max_parallel_workers));
-    if (this.store.getCampaign(taskId)?.status !== 'running') this.workers.cancel(jobId);
     this.store.appendActivity({ task_id: taskId, kind: 'campaign_planner_started',
       summary: `Planner job ${jobId} is managing available worker slots`,
       actor: 'BreakMyDay campaign', provenance: 'persistent planner loop' });

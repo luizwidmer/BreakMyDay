@@ -263,12 +263,15 @@ class AppServerSession {
 
   private read(chunk: string): void {
     this.buffer += chunk;
-    if (this.buffer.length > 4_000_000) { this.close(); this.finish('Codex protocol message exceeded limit'); return; }
+    let consumed = 0;
     for (;;) {
-      const index = this.buffer.indexOf('\n');
+      const index = this.buffer.indexOf('\n', consumed);
       if (index < 0) break;
-      const line = this.buffer.slice(0, index).trim();
-      this.buffer = this.buffer.slice(index + 1);
+      if (index - consumed > 4_000_000) {
+        this.close(); this.finish('Codex protocol message exceeded limit'); return;
+      }
+      const line = this.buffer.slice(consumed, index).trim();
+      consumed = index + 1;
       if (!line) continue;
       let message: JsonObject;
       try { message = object(JSON.parse(line)); }
@@ -286,6 +289,12 @@ class AppServerSession {
       } else if (typeof message.method === 'string') {
         this.onEvent(message);
       }
+    }
+    // Slice once per chunk, rather than copying the remaining stream after
+    // every event in a burst of Codex notifications.
+    this.buffer = this.buffer.slice(consumed);
+    if (this.buffer.length > 4_000_000) {
+      this.close(); this.finish('Codex protocol message exceeded limit');
     }
   }
 
@@ -358,7 +367,51 @@ export class ExternalWorkerManager {
   private readonly jobs = new Map<string, Job>();
   private readonly slots = new WorkerSlots();
   private readonly nativePreflights = new Map<string, { until: number; names: Promise<string[]> }>();
+  private lastJobPrune = 0;
   constructor(private readonly store: GraphStore, private readonly skillCatalogPath?: string) {}
+
+  private releaseRuntime(job: Job): void {
+    // Snapshots retain metadata, not the child process, approval diffs, proxy
+    // closure (which holds the external key), or disposable Codex home.
+    job.session = undefined;
+    job.file_changes.clear();
+    job.pending_approval = undefined;
+    job.secret_key = undefined;
+    const proxy = job.proxy;
+    job.proxy = undefined;
+    void proxy?.close().catch(() => undefined);
+    const home = job.codex_home;
+    job.codex_home = undefined;
+    if (home) {
+      try { removeIsolatedHome(home); } catch { /* no key is stored there */ }
+    }
+  }
+
+  private pruneJobs(now = Date.now()): void {
+    if (this.jobs.size < 100 || now - this.lastJobPrune < 300_000) return;
+    this.lastJobPrune = now;
+    const terminal = [...this.jobs.values()].filter(job =>
+      job.status === 'completed' || job.status === 'failed' || job.status === 'cancelled');
+    const byTask = new Map<string, Job[]>();
+    for (const job of terminal) {
+      const task = job.task_id ?? '';
+      const group = byTask.get(task) ?? [];
+      group.push(job);
+      byTask.set(task, group);
+    }
+    for (const [taskId, group] of byTask) {
+      group.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+      let unhandled = new Set<string>();
+      try {
+        if (taskId) unhandled = new Set(this.store.listCampaignJobs(taskId).map(row => String(row.job_id)));
+      } catch { continue; } // Optional pruning must not block dispatch if storage is unavailable.
+      for (const job of group.slice(50)) {
+        const updatedAt = Date.parse(job.updated_at);
+        if (!Number.isFinite(updatedAt) || now - updatedAt < 86_400_000 || unhandled.has(job.id)) continue;
+        this.jobs.delete(job.id);
+      }
+    }
+  }
 
   private preflightKey(binary: string, env: NodeJS.ProcessEnv, cwd: string): string {
     return `${binary}\u0000${env.CODEX_HOME ?? ''}\u0000${cwd}`;
@@ -448,12 +501,14 @@ export class ExternalWorkerManager {
   listJobs(taskId: string): Record<string, unknown> {
     if (!/^[1-9]\d*$/.test(taskId)) throw new Error('invalid task ID');
     this.store.getTask(taskId);
+    this.pruneJobs();
     return { jobs: [...this.jobs.values()].filter(job => job.task_id === taskId)
       .sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 50)
       .map(job => this.snapshot(job)) };
   }
 
   capacity(taskId: string): ReturnType<WorkerSlots['capacity']> {
+    this.pruneJobs();
     const task = this.store.getTask(taskId);
     return this.slots.capacity(taskId, Number(task.max_parallel_workers), this.jobs.values());
   }
@@ -539,10 +594,7 @@ export class ExternalWorkerManager {
       reason => { if (job.pending_turn) this.finalizeTurn(job);
         else if (!['completed', 'failed', 'cancelled'].includes(job.status)) {
         job.error = reason; this.update(job, 'failed', 'Codex harness stopped');
-      } job.secret_key = undefined; void job.proxy?.close();
-        if (job.codex_home) {
-          try { removeIsolatedHome(job.codex_home); } catch { /* no key is stored there */ }
-        } });
+      } this.releaseRuntime(job); });
     job.session = session;
     try {
       await session.request('initialize', { clientInfo: { name: 'artex-codex', title: 'BreakMyDay', version: PLUGIN_VERSION },
@@ -632,7 +684,7 @@ export class ExternalWorkerManager {
       this.update(job, outcome.status === 'interrupted' ? 'cancelled' : 'failed', 'Codex turn ended');
     }
     job.session?.close();
-    job.secret_key = undefined;
+    this.releaseRuntime(job);
   }
 
   private onEvent(job: Job, message: JsonObject): void {
@@ -658,6 +710,9 @@ export class ExternalWorkerManager {
       }
     } else if (method === 'item/completed') {
       const item = object(params.item);
+      // The approval request has already consumed this item's reviewable diff.
+      // Keep only active file changes during an unbounded worker turn.
+      if (item.type === 'fileChange') job.file_changes.delete(String(item.id));
       if (item.type === 'agentMessage') job.final_summary = hideSecret(job, item.text,
         job.role === 'planner' ? 65536 : 4000);
       const action = item.type === 'commandExecution' || item.type === 'fileChange' || item.type === 'mcpToolCall';

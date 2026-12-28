@@ -1,11 +1,21 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseGraphResult, shortLabel } from "./graph-data.ts";
+import { graphPayload, parseGraphResult, shortLabel } from "./graph-data.ts";
+
+test("live graph signature includes campaign state and ignores transport wrapping", () => {
+  const base = { task_id: "9", nodes: [], edges: [], campaign_status: "running" };
+  const running = graphPayload({ structuredContent: base });
+  const wrapped = graphPayload({ content: [{ type: "text", text: JSON.stringify(base) }] });
+  const paused = graphPayload({ structuredContent: { ...base, campaign_status: "paused" } });
+  assert.equal(running.signature, wrapped.signature);
+  assert.notEqual(running.signature, paused.signature);
+  assert.throws(() => graphPayload({ isError: true, structuredContent: base }));
+});
 
 test("parses ARTEX exploration DTOs from MCP structured content", () => {
   const graph = parseGraphResult({
     structuredContent: {
-      task_id: "3", task_status: "paused", paused: true,
+      task_id: "3", task_status: "paused", campaign_status: "paused", running_intents: 2, paused: true,
       nodes: [
         { id: "1", type: "goal", payload: '{"text":"Check an owned lab"}', state: "active", origin: "human", ts: "2026-12-04T00:00:00Z" },
         { id: "2", type: "intent", payload: '{"summary":"Verify owner control"}', state: "done", origin: "planner", ts: "2026-12-04T00:00:01Z" },
@@ -17,6 +27,8 @@ test("parses ARTEX exploration DTOs from MCP structured content", () => {
   assert.equal(graph.edges[0].label, "spawns");
   assert.equal(graph.skippedEdges, 1);
   assert.equal(graph.paused, true);
+  assert.equal(graph.campaignStatus, "paused");
+  assert.equal(graph.runningIntents, 2);
 });
 
 test("parses coverage child-to-parent edges and scope status", () => {

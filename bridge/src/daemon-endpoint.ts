@@ -48,6 +48,7 @@ export async function connectDaemon(descriptor: DaemonDescriptor, timeoutMs = 15
     const socket = connect(descriptor.pipe);
     let settled = false;
     let header = '';
+    const closedBeforeAuth = () => fail(new Error('BreakMyDay daemon socket closed during authentication'));
     const fail = (error: Error) => {
       if (settled) return;
       settled = true;
@@ -56,6 +57,8 @@ export async function connectDaemon(descriptor: DaemonDescriptor, timeoutMs = 15
     };
     socket.setTimeout(timeoutMs, () => fail(new Error('BreakMyDay daemon connection timed out')));
     socket.once('error', fail);
+    socket.once('end', closedBeforeAuth);
+    socket.once('close', closedBeforeAuth);
     socket.once('connect', () => socket.write(`AUTH ${descriptor.token}\n`));
     socket.on('data', chunk => {
       if (settled) return;
@@ -68,6 +71,8 @@ export async function connectDaemon(descriptor: DaemonDescriptor, timeoutMs = 15
       socket.setTimeout(0);
       socket.removeAllListeners('data');
       socket.removeListener('error', fail);
+      socket.removeListener('end', closedBeforeAuth);
+      socket.removeListener('close', closedBeforeAuth);
       const remainder = header.slice(newline + 1);
       socket.pause();
       if (remainder) socket.unshift(Buffer.from(remainder));

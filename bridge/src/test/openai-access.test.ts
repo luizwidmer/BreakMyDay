@@ -51,8 +51,11 @@ test('turn usage waits for authoritative thread totals after completion', () => 
       onEvent: (job: Record<string, unknown>, event: Record<string, unknown>) => void;
     };
     let closed = 0;
+    let proxyClosed = 0;
+    const changes = new Map([['item', [{ path: 'synthetic.txt', kind: 'add', diff: '+fixture' }]]]);
     const job: Record<string, unknown> = { role: 'worker', status: 'running', tool_failure: false,
-      session: { close: () => { closed++; } } };
+      session: { close: () => { closed++; } }, file_changes: changes,
+      proxy: { close: async () => { proxyClosed++; } }, secret_key: 'synthetic-local-only' };
     manager.onEvent(job, { method: 'turn/completed', params: { turn: { status: 'completed' } } });
     manager.onEvent(job, { method: 'rawResponse/completed', params: { usage: {
       totalTokens: 40, inputTokens: 30, cachedInputTokens: 5, cacheWriteInputTokens: 0,
@@ -65,6 +68,65 @@ test('turn usage waits for authoritative thread totals after completion', () => 
     assert.equal(job.status, 'completed');
     assert.equal((job.usage as Record<string, number>).totalTokens, 55);
     assert.equal(closed, 1);
+    assert.equal(proxyClosed, 1);
+    assert.equal(changes.size, 0);
+    assert.equal(job.session, undefined);
+    assert.equal(job.proxy, undefined);
+    assert.equal(job.secret_key, undefined);
+  } finally { store.close(); }
+});
+
+test('daemon prunes old terminal jobs but preserves an unhandled campaign result', () => {
+  const store = new GraphStore(':memory:');
+  try {
+    const task = store.createTask({ name: 'Retention fixture', description: 'Synthetic offline jobs',
+      goal: 'Preserve pending worker results', mode: 'offline',
+      actor: 'test', provenance: 'synthetic retention fixture' });
+    const taskId = String(task.id);
+    const manager = new ExternalWorkerManager(store) as unknown as {
+      jobs: Map<string, Record<string, unknown>>;
+      listJobs: (taskId: string) => Record<string, unknown>;
+    };
+    const recent = new Date(Date.now() - 60_000).toISOString();
+    const old = new Date(Date.now() - 2 * 86_400_000).toISOString();
+    for (let index = 0; index < 120; index++) {
+      const id = `job-${index}`;
+      const time = index < 60 ? recent : old;
+      manager.jobs.set(id, { id, task_id: taskId, role: 'worker', status: 'completed',
+        access_mode: 'approve_for_me', profile_id: 'openai', provider_kind: 'openai',
+        requested_model: 'synthetic', last_event: 'done', tool_roundtrip: false,
+        tool_failure: false, prompt_chars: 1, created_at: time, updated_at: time });
+    }
+    store.trackCampaignJob({ task_id: taskId, job_id: 'job-119', role: 'worker' });
+    const listed = manager.listJobs(taskId) as { jobs: unknown[] };
+    assert.equal(listed.jobs.length, 50);
+    assert.equal(manager.jobs.size, 61);
+    assert.equal(manager.jobs.has('job-119'), true, 'unhandled campaign outcome is retained');
+    assert.equal(manager.jobs.has('job-60'), false, 'old handled metadata can be dropped');
+  } finally { store.close(); }
+});
+
+test('completed file-change events release diffs while approval keeps its review copy', () => {
+  const store = new GraphStore(':memory:');
+  try {
+    const manager = new ExternalWorkerManager(store) as unknown as {
+      onEvent: (job: Record<string, unknown>, event: Record<string, unknown>) => void;
+      onRequest: (job: Record<string, unknown>, request: Record<string, unknown>) => void;
+    };
+    const changes = new Map<string, unknown[]>();
+    const job: Record<string, unknown> = { role: 'worker', status: 'running', tool_failure: false,
+      file_changes: changes, session: { respond: () => undefined, reject: () => undefined } };
+    manager.onEvent(job, { method: 'item/started', params: { item: { type: 'fileChange', id: 'f-1',
+      changes: [{ path: 'fixture.txt', kind: 'add', diff: '+synthetic' }] } } });
+    assert.equal(changes.size, 1);
+    manager.onRequest(job, { method: 'item/fileChange/requestApproval', id: 17,
+      params: { itemId: 'f-1' } });
+    assert.equal((job.pending_approval as { files: unknown[] }).files.length, 1);
+    manager.onEvent(job, { method: 'item/completed', params: { item: {
+      type: 'fileChange', id: 'f-1', status: 'completed' } } });
+    assert.equal(changes.size, 0);
+    assert.equal((job.pending_approval as { files: Array<{ diff: string }> }).files[0].diff,
+      '+synthetic', 'pending approval retains its reviewed copy');
   } finally { store.close(); }
 });
 
